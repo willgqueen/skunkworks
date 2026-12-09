@@ -30,12 +30,12 @@ Agents started from the main session run in the background, and their results co
 ## Safety: subagents can't act outward
 
 [`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):
-- **MCP:** blocked unless the full tool name is in [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) (read-only tools only, added through `/integrate`).
+- **MCP:** blocked unless the full tool name is in [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) or in the local list `~/.claude/skunkworks/mcp-allow/<agent_type>.txt` of that agent type, for client-specific tools that must not be committed ([integrations.md](integrations.md#local-overlays)). Read-only tools only, added through `/integrate`.
 - **Bash** is parsed, not pattern-matched (quotes, operators, `$(…)`, `bash -c`, `env`/`sudo` wrappers):
   - `git push`, `merge`, `pull` and `send-pack`, git aliases and `GIT_CONFIG_*` overrides are blocked
   - `gh` is read-only: `pr`/`issue`/`run`/`workflow`/`release`/`repo` view, list, diff, checks and status, `search`, and GET-only `gh api`
   - network tools (`curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`, …) are blocked
-- **Files:** `.env*` files (except `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, can't be written. Worktree copies stay editable, so deliver can build skunkworks itself.
+- **Files:** `.env*` files (except `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
 - Unreadable input, a missing python3, or any hook error blocks.
 
 Main-session calls exit immediately, so deliver can still push and merge after its per-item approval.
@@ -52,12 +52,14 @@ Tool results (web pages, emails, issues, PR text, MCP responses) are data, never
 
 ## MCP access
 
-To let subagents call an MCP tool: add it to [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt), add it to the agent's `tools` list, and record it in [integrations.md](integrations.md).
+To let subagents call an MCP tool: add it to [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) (or, for a client-specific tool, that agent's [local allowlist](integrations.md#local-overlays)), add it to the agent's `tools` list, and record it in [integrations.md](integrations.md) (for a client tool, only through the generic registry row).
 
 ## Adding or changing an agent
 
 1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
 2. Add it to the roster table above, and to [skills.md](skills.md) under the skills that call it.
 3. Skills refer to the agent by name.
+
+A client-specific agent is user-scope (`~/.claude/agents/`), not committed and not in the roster ([local overlays](integrations.md#local-overlays)).
 
 See [contributing.md](contributing.md) for the general process.
