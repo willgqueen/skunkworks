@@ -99,6 +99,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
   - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
+    - before opening, write the title and body to one file and run `python3 -I scripts/leak_check.py --text <file>` from the skunkworks checkout; on a hit, stop and fix the text first
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict).
