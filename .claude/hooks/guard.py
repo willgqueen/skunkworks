@@ -5,6 +5,7 @@ stderr). Only called for payloads with an agent_id; any error blocks.
 MCP tools pass when listed in the committed mcp-allow.txt or in the local
 ~/.claude/skunkworks/mcp-allow/<agent_type>.txt (a missing file is ignored).
 """
+import glob
 import json
 import os
 import re
@@ -17,20 +18,27 @@ LIVE_ROOT = os.path.normcase(os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR
 
 
 def forms(path):
-    """A path as written and with symlinks resolved."""
-    return {os.path.normcase(p).lower() for p in (path, os.path.realpath(path))}
+    """A path unresolved (absolute, normalized) and with symlinks resolved."""
+    return {os.path.normcase(p).lower() for p in (os.path.abspath(path), os.path.realpath(path))}
 
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR, USER_FILES = forms(f"{HOME}/.claude"), forms(f"{HOME}/.claude.json")
-USER_DIRS = forms(f"{HOME}/.claude/skunkworks") | forms(f"{HOME}/.claude/agents")
+OVERLAYS = (f"{HOME}/.claude/skunkworks", f"{HOME}/.claude/agents", LOCAL_ALLOW_DIR)
+USER_DIRS = set().union(*map(forms, OVERLAYS))
+for _file in glob.glob(f"{HOME}/.claude/settings*.json"):
+    USER_FILES |= forms(_file)
+for _root in OVERLAYS:  # existing entries too, so symlink targets are protected
+    for _base, _dirs, _files in os.walk(_root):
+        for _name in _dirs + _files:
+            USER_DIRS |= forms(os.path.join(_base, _name))
 NETWORK = {"curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp", "socat"}
 WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "xargs", "stdbuf"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
 WRITERS = {"tee", "cp", "mv", "rm", "chmod", "chown", "ln", "install", "truncate", "dd", "touch", "mkdir", "rmdir"}
 GIT_OUTWARD = {"push", "merge", "pull", "send-pack"}
-GUARDED_MSG = ("the guard, settings, agents, git config and the user-level ~/.claude/skunkworks, ~/.claude/agents, "
-               "~/.claude/settings*.json and ~/.claude.json are main-session only.")
+GUARDED_MSG = ("the guard, settings, agents, git config and the user-level ~/.claude, ~/.claude/skunkworks, "
+               "~/.claude/agents, ~/.claude/settings*.json and ~/.claude.json are main-session only.")
 GH_READ = {"pr": {"view", "diff", "checks", "list", "status"}, "issue": {"view", "list", "status"},
            "run": {"view", "list"}, "workflow": {"view", "list"}, "repo": {"view"},
            "release": {"view", "list"}, "search": None, "status": None}
@@ -47,13 +55,13 @@ def is_secret(text):
 
 
 def guarded(path, cwd):
-    """The live checkout's guard, settings and agents, the user's local overlays, and any repo's git config or hooks."""
-    joined = os.path.join(cwd, os.path.expanduser(os.path.expandvars(str(path))))
-    full = os.path.normcase(os.path.realpath(joined)).lower()
-    live = full.startswith(LIVE_ROOT + "/.claude/") and \
-        re.match(r"(hooks|agents)/|settings[^/]*\.json$", full[len(LIVE_ROOT) + 9:])
-    return bool(live or any(user_guarded(f) for f in (full, os.path.normcase(os.path.abspath(joined)).lower()))
-                or re.search(r"/\.git/(config|hooks/)", full + "/"))
+    """The live checkout's guard, settings and agents, the user's local overlays, and any repo's git config or hooks.
+    Every form counts: as written or env-expanded, each unresolved or resolved."""
+    text = str(path)
+    found = set().union(*(forms(os.path.join(cwd, os.path.expanduser(t))) for t in (text, os.path.expandvars(text))))
+    return any(user_guarded(f) or re.search(r"/\.git/(config|hooks/)", f + "/")
+               or f.startswith(LIVE_ROOT + "/.claude/")
+               and re.match(r"(hooks|agents)/|settings[^/]*\.json$", f[len(LIVE_ROOT) + 9:]) for f in found)
 
 
 def user_guarded(full):
