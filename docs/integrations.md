@@ -19,7 +19,7 @@ The registry of every MCP server and external API the toolkit uses, and the rule
 
 Skunkworks is public and shared: client-specific names (servers, hosts, orgs, people) never go in committed files. They live in local files outside the repo, under `~/.claude/skunkworks/`.
 
-- **`deny.txt`, the private deny list:** one term per line, `#` comments, case-insensitive. `scripts/leak_check.py` fails on a term in tracked files and paths, commit messages ahead of `origin/main`, the branch name and PR text (`/deliver` checks it before opening a PR). With no list the check is skipped ([testing.md](testing.md#automated-checks)).
+- **`deny.txt`, the private deny list:** one term per line, `#` comments, case-insensitive. It guards skunkworks only. `scripts/leak_check.py` fails on a term in staged files and paths, what commits ahead of `origin/main` add (lines, paths, messages), the branch name and PR text (`/deliver` checks it before opening a skunkworks PR). With no list the check is skipped ([testing.md](testing.md#automated-checks)).
 
 ## Guarding
 

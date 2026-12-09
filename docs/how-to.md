@@ -98,7 +98,7 @@ The board shows the cause. Fix it, then run `/deliver <project> <NNN>`. Deliver 
 `/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR>`, `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md or CLAUDE.md.
 
 ### Run the checks
-`python3 -I scripts/test.py`: unit tests, the skills lint and the docs check. Required before every commit. To test a skill by hand, see [testing.md](testing.md#skill-scenarios).
+`python3 -I scripts/test.py`: unit tests, the skills lint, the docs check and the leak check. Required before every commit. To test a skill by hand, see [testing.md](testing.md#skill-scenarios).
 
 ### Change a skill, agent, template or rule
 Follow [contributing.md](contributing.md). It starts with `/new-item skunkworks <description>`, like any other work.

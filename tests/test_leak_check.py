@@ -4,11 +4,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts/leak_check.py"
-GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+
+def env(**extra):
+    # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **GIT, **extra}
 
 
 class LeakCheck(unittest.TestCase):
@@ -26,7 +33,7 @@ class LeakCheck(unittest.TestCase):
         self.git("checkout", "-q", "-b", "feature")
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo), *args], env=GIT_ENV,
+        return subprocess.run(["git", "-C", str(self.repo), *args], env=env(),
                               check=True, capture_output=True, text=True).stdout
 
     def commit(self, msg, name, content):
@@ -34,10 +41,10 @@ class LeakCheck(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", msg)
 
-    def run_check(self, *args, deny=True):
-        env = {**os.environ, "LEAK_DENY": str(self.deny if deny else self.tmp / "missing.txt")}
-        p = subprocess.run([sys.executable, "-I", str(SCRIPT), *args], env=env,
-                           capture_output=True, text=True, cwd=self.repo)
+    def run_check(self, *args, deny=True, cwd=None):
+        p = subprocess.run([sys.executable, "-I", str(SCRIPT), *args],
+                           env=env(LEAK_DENY=str(self.deny if deny else self.tmp / "missing.txt")),
+                           capture_output=True, text=True, cwd=cwd or self.repo)
         out = p.stdout + p.stderr
         for term in ("acmecorp", "secretproj"):
             self.assertNotIn(term, out.lower())
@@ -109,11 +116,74 @@ class LeakCheck(unittest.TestCase):
 
     def test_repo_option(self):
         self.commit("add b", "b.txt", "acmecorp\n")
-        env = {**os.environ, "LEAK_DENY": str(self.deny)}
-        p = subprocess.run([sys.executable, "-I", str(SCRIPT), "--repo", str(self.repo)],
-                           env=env, capture_output=True, text=True, cwd=self.tmp)
-        self.assertEqual(p.returncode, 1)
-        self.assertIn("b.txt:1", p.stdout)
+        code, out = self.run_check("--repo", str(self.repo), cwd=self.tmp)
+        self.assertEqual(code, 1)
+        self.assertIn("b.txt:1", out)
+
+    def test_staged_content_hit(self):
+        (self.repo / "a.txt").write_text("acmecorp\n")
+        self.git("add", "a.txt")
+        (self.repo / "a.txt").write_text("nothing here\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("a.txt:1", out)
+
+    def test_term_in_intermediate_commit(self):
+        self.commit("add b", "b.txt", "acmecorp\n")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.commit("clean b", "b.txt", "fine\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f"commit {sha}", out)
+        self.assertNotIn("b.txt", out)
+
+    def test_renamed_path_in_commit(self):
+        self.commit("add b", "b.txt", "fine\n")
+        self.git("mv", "b.txt", "secretproj.txt")
+        self.git("commit", "-q", "-m", "rename")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.git("mv", "secretproj.txt", "c.txt")
+        self.git("commit", "-q", "-m", "rename back")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f"commit {sha}", out)
+
+    def test_deleted_but_tracked_file_scanned(self):
+        self.git("checkout", "-q", "main")
+        self.commit("add b", "b.txt", "acmecorp\n")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "-b", "later")
+        (self.repo / "b.txt").unlink()
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("b.txt:1", out)
+
+    def test_symlink_text_hit(self):
+        os.symlink("acmecorp-target", self.repo / "link")
+        self.git("add", "link")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("link:1", out)
+
+    def test_ignores_callers_git_variables(self):
+        index = self.tmp / "hook-index"
+        with mock.patch.dict(os.environ, GIT_INDEX_FILE=str(index), GIT_DIR=str(self.tmp / "none")):
+            self.commit("add b", "b.txt", "acmecorp\n")
+            code, out = self.run_check()
+        self.assertFalse(index.exists())
+        self.assertEqual(code, 1)
+        self.assertIn("b.txt:1", out)
+
+    def test_deny_list_with_bom(self):
+        self.deny.write_text("acmecorp\n", encoding="utf-8-sig")
+        self.commit("add b", "b.txt", "acmecorp\n")
+        self.assertEqual(self.run_check()[0], 1)
+
+    def test_undecodable_deny_list_fails(self):
+        self.deny.write_bytes("acmecorp\n".encode("utf-16"))
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("not valid UTF-8", out)
 
     def test_missing_deny_file(self):
         self.commit("acmecorp", "b.txt", "acmecorp\n")

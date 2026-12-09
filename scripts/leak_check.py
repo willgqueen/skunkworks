@@ -1,6 +1,8 @@
-"""Fail if a term from the private deny list appears in tracked files, commit
-messages ahead of origin/main, or the branch name. Reports locations only,
-never the term (nor a path containing it: `tracked path #N`, N = 1-based
+"""Fail when a term from the private deny list reaches the repo.
+
+Scans staged content and tracked paths (the index), what each commit ahead of
+origin/main adds (lines, paths, message), and the branch name. Reports locations
+only, never the term (nor a path containing it: `tracked path #N`, N = 1-based
 position in `git ls-files`).
 
 Usage:
@@ -19,7 +21,7 @@ DENY = pathlib.Path(os.environ.get("LEAK_DENY") or "~/.claude/skunkworks/deny.tx
 
 
 def load_terms(path):
-    lines = (l.strip() for l in path.read_text(encoding="utf-8", errors="ignore").splitlines())
+    lines = (l.strip() for l in path.read_text(encoding="utf-8-sig").splitlines())
     return [l.lower() for l in lines if l and not l.startswith("#")]
 
 
@@ -32,34 +34,64 @@ def hit_lines(text, terms):
     return [n for n, l in enumerate(text.splitlines(), 1) if hit(l, terms)]
 
 
-def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout
+def git(repo, *args, input=None):
+    return subprocess.run(["git", "-C", str(repo), *args], input=input,
+                          capture_output=True, check=True).stdout
 
 
-def scan_repo(repo, terms):
+def blobs(repo, shas):
+    out = git(repo, "cat-file", "--batch", input="".join(f"{s}\n" for s in shas).encode())
+    pos = 0
+    for _ in shas:
+        nl = out.index(b"\n", pos)
+        head = out[pos:nl].split()
+        if head[-1] == b"missing":
+            pos = nl + 1
+            yield b""
+            continue
+        end = nl + 1 + int(head[2])
+        yield out[nl + 1:end]
+        pos = end + 1
+
+
+def scan_index(repo, terms):
     found = []
-    names = [n for n in git(repo, "ls-files", "-z").decode("utf-8", "ignore").split("\0") if n]
-    for i, name in enumerate(names, 1):
+    entries = [e for e in git(repo, "ls-files", "-s", "-z").decode("utf-8", "ignore").split("\0") if e]
+    meta = [e.partition("\t") for e in entries]
+    blob_shas = [m.split()[1] for m, _, _ in meta if not m.startswith("160000")]
+    data = iter(blobs(repo, blob_shas))
+    for i, (m, _, name) in enumerate(meta, 1):
         label = name
         if hit(name, terms):
             label = f"tracked path #{i}"
             found.append(label)
-        try:
-            data = (repo / name).read_bytes()
-        except OSError:
+        if m.startswith("160000"):
             continue
-        if b"\0" in data:
-            continue
-        found += [f"{label}:{n}" for n in hit_lines(data.decode("utf-8", "ignore"), terms)]
+        blob = next(data)
+        if b"\0" not in blob:
+            found += [f"{label}:{n}" for n in hit_lines(blob.decode("utf-8", "ignore"), terms)]
+    return found
+
+
+def scan_commits(repo, terms):
+    log = git(repo, "-c", "core.quotePath=false", "log", "-p", "-U0", "--no-color", "--no-ext-diff",
+              "--no-textconv", "--format=%x01%h%x00%B%x00", "origin/main..HEAD").decode("utf-8", "ignore")
+    found = []
+    for entry in log.split("\x01")[1:]:
+        sha, body, patch = entry.split("\0", 2)
+        added = [l for l in patch.splitlines() if not l.startswith(("-", " ", "@@"))]
+        if hit(body, terms) or any(hit(l, terms) for l in added):
+            found.append(f"commit {sha}")
+    return found
+
+
+def scan_repo(repo, terms):
+    found = scan_index(repo, terms)
     if subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "origin/main"],
                       capture_output=True).returncode:
         print("leak check: no origin/main, commit scan skipped")
     else:
-        log = git(repo, "log", "--format=%h%x00%B%x01", "origin/main..HEAD").decode("utf-8", "ignore")
-        for entry in log.split("\x01"):
-            sha, _, body = entry.strip().partition("\0")
-            if sha and hit(body, terms):
-                found.append(f"commit {sha}")
+        found += scan_commits(repo, terms)
     if hit(git(repo, "branch", "--show-current").decode("utf-8", "ignore"), terms):
         found.append("branch name")
     return found
@@ -73,7 +105,11 @@ def main(argv=None):
     if not DENY.is_file():
         print("leak check: no deny list, skipped")
         return 0
-    terms = load_terms(DENY)
+    try:
+        terms = load_terms(DENY)
+    except UnicodeDecodeError:
+        print("leak check: deny list is not valid UTF-8")
+        return 1
     if args.text:
         text = args.text.read_text(encoding="utf-8", errors="ignore")
         found = [f"text:{n}" for n in hit_lines(text, terms)]
