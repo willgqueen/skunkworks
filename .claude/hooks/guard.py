@@ -2,6 +2,8 @@
 
 Reads a PreToolUse payload on stdin. Exit 0 allows, exit 2 blocks (reason on
 stderr). Only called for payloads with an agent_id; any error blocks.
+MCP tools pass when listed in the committed mcp-allow.txt or the local
+~/.claude/skunkworks/mcp-allow.txt (a missing local file is ignored).
 """
 import json
 import os
@@ -10,6 +12,7 @@ import shlex
 import sys
 
 ALLOW_FILE = os.environ.get("GUARD_MCP_ALLOW") or os.path.join(os.path.dirname(__file__), "mcp-allow.txt")
+LOCAL_ALLOW_FILE = os.environ.get("GUARD_MCP_ALLOW_LOCAL") or os.path.expanduser("~/.claude/skunkworks/mcp-allow.txt")
 LIVE_ROOT = os.path.normcase(os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())).lower()
 NETWORK = {"curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp", "socat"}
 WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "xargs", "stdbuf"}
@@ -139,12 +142,15 @@ def main():
     if not isinstance(args, dict):
         raise Blocked("guard hook got unexpected tool input.")
     if tool.startswith("mcp__"):
-        try:
-            lines = open(ALLOW_FILE).read().splitlines()
-        except OSError:
-            lines = []
-        if tool not in {l.strip() for l in lines if l.strip() and not l.startswith("#")}:
-            raise Blocked(f"{tool} is not in .claude/hooks/mcp-allow.txt; MCP tools are main-session only unless allowlisted.")
+        allowed = set()
+        for path in (ALLOW_FILE, LOCAL_ALLOW_FILE):
+            try:
+                allowed |= {l.strip() for l in open(path).read().splitlines() if l.strip() and not l.startswith("#")}
+            except OSError:
+                pass
+        if tool not in allowed:
+            raise Blocked(f"{tool} is not in .claude/hooks/mcp-allow.txt or ~/.claude/skunkworks/mcp-allow.txt; "
+                          "MCP tools are main-session only unless allowlisted.")
         return 0
     check_tool(tool, args, cwd)
     if tool == "Bash":

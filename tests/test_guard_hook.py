@@ -9,9 +9,14 @@ HOOK = pathlib.Path(__file__).resolve().parent.parent / ".claude/hooks/guard-sub
 AGENT = {"agent_id": "a", "agent_type": "implementer"}
 
 
-def run(payload, allow=None):
+NO_LOCAL = os.path.join(tempfile.gettempdir(), "guard-test-no-local-allow.txt")
+
+
+def run(payload, allow=None, local=NO_LOCAL):
     data = payload if isinstance(payload, str) else json.dumps(payload)
-    env = {**os.environ, "GUARD_MCP_ALLOW": str(allow)} if allow else None
+    env = {**os.environ, "GUARD_MCP_ALLOW_LOCAL": str(local)}
+    if allow:
+        env["GUARD_MCP_ALLOW"] = str(allow)
     return subprocess.run([str(HOOK)], input=data, capture_output=True, text=True, env=env).returncode
 
 
@@ -56,6 +61,21 @@ class GuardHook(unittest.TestCase):
             allow.flush()
             self.assertEqual(run({**AGENT, "tool_name": "mcp__docs__search", "tool_input": {}}, allow.name), 0)
             self.assertEqual(run({**AGENT, "tool_name": "mcp__docs__search_all", "tool_input": {}}, allow.name), 2)
+
+    def test_local_allowlist(self):
+        def mcp(tool, **paths):
+            return run({**AGENT, "tool_name": tool, "tool_input": {}}, **paths)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            committed, local = pathlib.Path(tmp, "committed.txt"), pathlib.Path(tmp, "local.txt")
+            committed.write_text("mcp__docs__search\n")
+            local.write_text("# comment\n\nmcp__x__read\n")
+            self.assertEqual(mcp("mcp__x__read", allow=committed, local=local), 0)
+            self.assertEqual(mcp("mcp__docs__search", allow=committed, local=local), 0)
+            self.assertEqual(mcp("mcp__x__write", allow=committed, local=local), 2)
+            missing = pathlib.Path(tmp, "missing.txt")
+            self.assertEqual(mcp("mcp__docs__search", allow=committed, local=missing), 0)
+            self.assertEqual(mcp("mcp__x__read", allow=committed, local=missing), 2)
 
     def test_mutating_gh_api_and_push_variants(self):
         for cmd in ["gh api graphql -f query=x", "gh api repos/o/r/issues -F title=x", "gh api repos/o/r --input x.json",
