@@ -14,6 +14,16 @@ import sys
 ALLOW_FILE = os.environ.get("GUARD_MCP_ALLOW") or os.path.join(os.path.dirname(__file__), "mcp-allow.txt")
 LOCAL_ALLOW_DIR = os.environ.get("GUARD_MCP_ALLOW_LOCAL") or os.path.expanduser("~/.claude/skunkworks/mcp-allow")
 LIVE_ROOT = os.path.normcase(os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())).lower()
+
+
+def forms(path):
+    """A path as written and with symlinks resolved."""
+    return {os.path.normcase(p).lower() for p in (path, os.path.realpath(path))}
+
+
+HOME = os.path.expanduser("~")
+CLAUDE_DIR, USER_FILES = forms(f"{HOME}/.claude"), forms(f"{HOME}/.claude.json")
+USER_DIRS = forms(f"{HOME}/.claude/skunkworks") | forms(f"{HOME}/.claude/agents")
 NETWORK = {"curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp", "socat"}
 WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "xargs", "stdbuf"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
@@ -38,14 +48,18 @@ def is_secret(text):
 
 def guarded(path, cwd):
     """The live checkout's guard, settings and agents, the user's local overlays, and any repo's git config or hooks."""
-    full = os.path.normcase(os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path))))).lower()
+    joined = os.path.join(cwd, os.path.expanduser(os.path.expandvars(str(path))))
+    full = os.path.normcase(os.path.realpath(joined)).lower()
     live = full.startswith(LIVE_ROOT + "/.claude/") and \
         re.match(r"(hooks|agents)/|settings[^/]*\.json$", full[len(LIVE_ROOT) + 9:])
-    home = os.path.normcase(os.path.realpath(os.path.expanduser("~"))).lower()
-    user = full.startswith(home + "/.claude/") and \
-        re.match(r"(skunkworks|agents)(/|$)|settings[^/]*\.json$", full[len(home) + 9:])
-    user = user or full == home + "/.claude.json"
-    return bool(live or user or re.search(r"/\.git/(config|hooks/)", full + "/"))
+    return bool(live or any(user_guarded(f) for f in (full, os.path.normcase(os.path.abspath(joined)).lower()))
+                or re.search(r"/\.git/(config|hooks/)", full + "/"))
+
+
+def user_guarded(full):
+    """~/.claude itself, its skunkworks and agents, settings files and ~/.claude.json, resolved or not."""
+    return (full in CLAUDE_DIR | USER_FILES or any(full == d or full.startswith(d + "/") for d in USER_DIRS)
+            or any(full.startswith(c + "/") and re.fullmatch(r"settings[^/]*\.json", full[len(c) + 1:]) for c in CLAUDE_DIR))
 
 
 def check_tool(tool, args, cwd):
