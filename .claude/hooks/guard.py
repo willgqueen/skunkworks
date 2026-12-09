@@ -2,8 +2,8 @@
 
 Reads a PreToolUse payload on stdin. Exit 0 allows, exit 2 blocks (reason on
 stderr). Only called for payloads with an agent_id; any error blocks.
-MCP tools pass when listed in the committed mcp-allow.txt or the local
-~/.claude/skunkworks/mcp-allow.txt (a missing local file is ignored).
+MCP tools pass when listed in the committed mcp-allow.txt or in the local
+~/.claude/skunkworks/mcp-allow/<agent_type>.txt (a missing file is ignored).
 """
 import json
 import os
@@ -12,13 +12,15 @@ import shlex
 import sys
 
 ALLOW_FILE = os.environ.get("GUARD_MCP_ALLOW") or os.path.join(os.path.dirname(__file__), "mcp-allow.txt")
-LOCAL_ALLOW_FILE = os.environ.get("GUARD_MCP_ALLOW_LOCAL") or os.path.expanduser("~/.claude/skunkworks/mcp-allow.txt")
+LOCAL_ALLOW_DIR = os.environ.get("GUARD_MCP_ALLOW_LOCAL") or os.path.expanduser("~/.claude/skunkworks/mcp-allow")
 LIVE_ROOT = os.path.normcase(os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())).lower()
 NETWORK = {"curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp", "socat"}
 WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "xargs", "stdbuf"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
 WRITERS = {"tee", "cp", "mv", "rm", "chmod", "chown", "ln", "install", "truncate", "dd", "touch", "mkdir", "rmdir"}
 GIT_OUTWARD = {"push", "merge", "pull", "send-pack"}
+GUARDED_MSG = ("the guard, settings, agents, git config and the user-level ~/.claude/skunkworks, ~/.claude/agents, "
+               "~/.claude/settings*.json and ~/.claude.json are main-session only.")
 GH_READ = {"pr": {"view", "diff", "checks", "list", "status"}, "issue": {"view", "list", "status"},
            "run": {"view", "list"}, "workflow": {"view", "list"}, "repo": {"view"},
            "release": {"view", "list"}, "search": None, "status": None}
@@ -35,11 +37,15 @@ def is_secret(text):
 
 
 def guarded(path, cwd):
-    """The live checkout's guard, settings and agents, and any repo's git config or hooks."""
+    """The live checkout's guard, settings and agents, the user's local overlays, and any repo's git config or hooks."""
     full = os.path.normcase(os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path))))).lower()
     live = full.startswith(LIVE_ROOT + "/.claude/") and \
         re.match(r"(hooks|agents)/|settings[^/]*\.json$", full[len(LIVE_ROOT) + 9:])
-    return bool(live or re.search(r"/\.git/(config|hooks/)", full + "/"))
+    home = os.path.normcase(os.path.realpath(os.path.expanduser("~"))).lower()
+    user = full.startswith(home + "/.claude/") and \
+        re.match(r"(skunkworks|agents)(/|$)|settings[^/]*\.json$", full[len(home) + 9:])
+    user = user or full == home + "/.claude.json"
+    return bool(live or user or re.search(r"/\.git/(config|hooks/)", full + "/"))
 
 
 def check_tool(tool, args, cwd):
@@ -52,7 +58,7 @@ def check_tool(tool, args, cwd):
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = args.get("file_path") or args.get("notebook_path") or ""
         if guarded(path, cwd):
-            raise Blocked("the guard, settings, agents and git config are main-session only.")
+            raise Blocked(GUARDED_MSG)
 
 
 def commands(text):
@@ -127,7 +133,7 @@ def check_command(tokens, cwd):
     if prog in WRITERS or prog in ("sed", "perl") and any(a.startswith("-i") for a in args):
         targets += [a for a in args if not a.startswith("-")]
     if any(guarded(t, cwd) for t in targets):
-        raise Blocked("the guard, settings, agents and git config are main-session only.")
+        raise Blocked(GUARDED_MSG)
 
 
 def main():
@@ -142,15 +148,17 @@ def main():
     if not isinstance(args, dict):
         raise Blocked("guard hook got unexpected tool input.")
     if tool.startswith("mcp__"):
+        agent_type = data.get("agent_type")
+        local = isinstance(agent_type, str) and re.fullmatch(r"[A-Za-z0-9_-]+", agent_type)
         allowed = set()
-        for path in (ALLOW_FILE, LOCAL_ALLOW_FILE):
+        for path in [ALLOW_FILE] + ([os.path.join(LOCAL_ALLOW_DIR, agent_type + ".txt")] if local else []):
             try:
                 allowed |= {l.strip() for l in open(path).read().splitlines() if l.strip() and not l.startswith("#")}
             except OSError:
                 pass
         if tool not in allowed:
-            raise Blocked(f"{tool} is not in .claude/hooks/mcp-allow.txt or ~/.claude/skunkworks/mcp-allow.txt; "
-                          "MCP tools are main-session only unless allowlisted.")
+            raise Blocked(f"{tool} is not in .claude/hooks/mcp-allow.txt or the local list for "
+                          f"{agent_type if local else 'this agent'}; MCP tools are main-session only unless allowlisted.")
         return 0
     check_tool(tool, args, cwd)
     if tool == "Bash":

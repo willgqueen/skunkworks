@@ -1,5 +1,7 @@
+import atexit
 import json
 import os
+import shutil
 import tempfile
 import pathlib
 import subprocess
@@ -9,12 +11,17 @@ HOOK = pathlib.Path(__file__).resolve().parent.parent / ".claude/hooks/guard-sub
 AGENT = {"agent_id": "a", "agent_type": "implementer"}
 
 
-NO_LOCAL = os.path.join(tempfile.gettempdir(), "guard-test-no-local-allow.txt")
+TMP = pathlib.Path(tempfile.mkdtemp())
+atexit.register(shutil.rmtree, TMP, True)
+NO_LOCAL, HOME = TMP / "no-local", TMP / "home"
+UNSET = object()
 
 
-def run(payload, allow=None, local=NO_LOCAL):
+def run(payload, allow=None, local=NO_LOCAL, home=HOME):
     data = payload if isinstance(payload, str) else json.dumps(payload)
-    env = {**os.environ, "GUARD_MCP_ALLOW_LOCAL": str(local)}
+    env = {**os.environ, "HOME": str(home), "GUARD_MCP_ALLOW_LOCAL": str(local)}
+    if local is UNSET:
+        del env["GUARD_MCP_ALLOW_LOCAL"]
     if allow:
         env["GUARD_MCP_ALLOW"] = str(allow)
     return subprocess.run([str(HOOK)], input=data, capture_output=True, text=True, env=env).returncode
@@ -23,12 +30,12 @@ def run(payload, allow=None, local=NO_LOCAL):
 REPO = HOOK.parents[2]
 
 
-def call(tool, **tool_input):
-    return run({**AGENT, "tool_name": tool, "cwd": str(REPO), "tool_input": tool_input})
+def call(tool, home=HOME, **tool_input):
+    return run({**AGENT, "tool_name": tool, "cwd": str(REPO), "tool_input": tool_input}, home=home)
 
 
-def bash(cmd, agent=True):
-    return run({**(AGENT if agent else {}), "tool_name": "Bash", "cwd": str(HOOK.parents[2]), "tool_input": {"command": cmd}})
+def bash(cmd, agent=True, home=HOME):
+    return run({**(AGENT if agent else {}), "tool_name": "Bash", "cwd": str(REPO), "tool_input": {"command": cmd}}, home=home)
 
 
 class GuardHook(unittest.TestCase):
@@ -62,20 +69,57 @@ class GuardHook(unittest.TestCase):
             self.assertEqual(run({**AGENT, "tool_name": "mcp__docs__search", "tool_input": {}}, allow.name), 0)
             self.assertEqual(run({**AGENT, "tool_name": "mcp__docs__search_all", "tool_input": {}}, allow.name), 2)
 
-    def test_local_allowlist(self):
-        def mcp(tool, **paths):
-            return run({**AGENT, "tool_name": tool, "tool_input": {}}, **paths)
+    def test_local_allowlist_is_per_agent_type(self):
+        def mcp(tool, agent_type="reader", **kw):
+            return run({"agent_id": "a", "agent_type": agent_type, "tool_name": tool, "tool_input": {}}, **kw)
 
         with tempfile.TemporaryDirectory() as tmp:
-            committed, local = pathlib.Path(tmp, "committed.txt"), pathlib.Path(tmp, "local.txt")
+            committed, local = pathlib.Path(tmp, "committed.txt"), pathlib.Path(tmp, "local")
+            local.mkdir()
             committed.write_text("mcp__docs__search\n")
-            local.write_text("# comment\n\nmcp__x__read\n")
+            (local / "reader.txt").write_text("# comment\n\nmcp__x__read\n")
+            (local / "x.txt").write_text("mcp__x__bad\n")
             self.assertEqual(mcp("mcp__x__read", allow=committed, local=local), 0)
             self.assertEqual(mcp("mcp__docs__search", allow=committed, local=local), 0)
+            self.assertEqual(mcp("mcp__docs__search", "other", allow=committed, local=local), 0)
+            self.assertEqual(mcp("mcp__x__read", "other", allow=committed, local=local), 2)
             self.assertEqual(mcp("mcp__x__write", allow=committed, local=local), 2)
-            missing = pathlib.Path(tmp, "missing.txt")
-            self.assertEqual(mcp("mcp__docs__search", allow=committed, local=missing), 0)
-            self.assertEqual(mcp("mcp__x__read", allow=committed, local=missing), 2)
+            self.assertEqual(mcp("mcp__x__read", "implementer", allow=committed, local=local), 2)
+            self.assertEqual(mcp("mcp__x__read", allow=committed, local=pathlib.Path(tmp, "missing")), 2)
+            self.assertEqual(mcp("mcp__docs__search", allow=committed, local=pathlib.Path(tmp, "missing")), 0)
+            payload = {"agent_id": "a", "tool_name": "mcp__x__read", "tool_input": {}}
+            self.assertEqual(run(payload, allow=committed, local=local), 2)
+            for unsafe in ["../x", "reader/../reader", "", 5, None]:
+                with self.subTest(agent_type=unsafe):
+                    self.assertEqual(mcp("mcp__x__bad", unsafe, allow=committed, local=local), 2)
+            (local / "..x.txt").write_text("mcp__x__bad\n")
+            self.assertEqual(mcp("mcp__x__bad", "..x", allow=committed, local=local), 2)
+
+    def test_local_allowlist_defaults_under_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            lists = pathlib.Path(home, ".claude/skunkworks/mcp-allow")
+            lists.mkdir(parents=True)
+            (lists / "reader.txt").write_text("mcp__x__read\n")
+            for agent_type, expected in [("reader", 0), ("other", 2)]:
+                payload = {"agent_id": "a", "agent_type": agent_type, "tool_name": "mcp__x__read", "tool_input": {}}
+                self.assertEqual(run(payload, local=UNSET, home=home), expected)
+
+    def test_user_overlays_are_write_protected(self):
+        with tempfile.TemporaryDirectory() as home:
+            paths = ["~/.claude/skunkworks/x", "~/.claude/skunkworks/mcp-allow/reader.txt", "~/.claude/agents/x.md",
+                     "~/.claude/settings.json", "~/.claude/settings.local.json", "~/.claude.json", f"{home}/.claude/agents/x.md"]
+            for path in paths:
+                for cmd in [f"echo x >> {path}", f"echo x | tee {path}", f"rm -r {path}"]:
+                    for agent, expected in [(True, 2), (False, 0)]:
+                        with self.subTest(cmd=cmd, agent=agent):
+                            self.assertEqual(bash(cmd, agent=agent, home=home), expected)
+                for tool in ["Write", "Edit"]:
+                    with self.subTest(tool=tool, path=path):
+                        self.assertEqual(call(tool, home=home, file_path=path), 2)
+            self.assertEqual(call("Write", home=home, file_path="~/.claude/projects/x"), 0)
+            self.assertEqual(call("Write", home=home, file_path="~/notes.txt"), 0)
+            self.assertEqual(bash("echo x >> ~/.claude/skunkworks-notes", home=home), 0)
+            self.assertEqual(bash("cat ~/.claude/skunkworks/deny.txt", home=home), 0)
 
     def test_mutating_gh_api_and_push_variants(self):
         for cmd in ["gh api graphql -f query=x", "gh api repos/o/r/issues -F title=x", "gh api repos/o/r --input x.json",

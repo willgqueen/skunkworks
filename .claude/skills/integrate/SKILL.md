@@ -12,8 +12,10 @@ Follow [docs/integrations.md](../../../docs/integrations.md). Integrations touch
 2. **Create the item** with **new-item** (`skunkworks` project), recording in its Intent: the purpose, scope (project `.mcp.json` or local), credentials (env var names), the agents that need it, and the outward tools.
 3. Deliver adds:
    - the server config: stdio servers through `scripts/with-env.sh <VARS> -- <command>`, HTTP servers with a headersHelper; variable names (no values) in `.env.local.example`
-   - each read-only tool the agents need, in `.claude/hooks/mcp-allow.txt` and the agent's `tools` list; client-specific tools go in the [local allowlist](../../../docs/integrations.md#local-overlays) instead; outward tools stay main-session only
+   - each read-only tool the agents need, in `.claude/hooks/mcp-allow.txt` and the agent's `tools` list; outward tools stay main-session only
    - the registry row in docs/integrations.md
+
+   For a client-specific server, every piece goes to the [local overlays](../../../docs/integrations.md#local-overlays) instead: server config at local scope (not the project `.mcp.json`), a user-scope agent (not `.claude/agents/`), its per-agent local allowlist, local permission rules, and no env var names or registry row naming the client (a generic row only).
 
    A server that needs software installed or fetched outside the repo (including `npx -y` or `uvx` at startup) is a [host change](../../../docs/criteria.md#building-blocks): name it in the Intent, so deliver's plan asks for it.
 4. **Never** write a credential value into any file but `.env.local`.
