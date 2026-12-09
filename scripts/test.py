@@ -1,4 +1,4 @@
-"""Run every automated check: unit tests, the skills lint and the docs check.
+"""Run every automated check: unit tests, the skills lint, the docs check and the leak check.
 Run before every commit. Usage: python3 -I scripts/test.py
 """
 import pathlib
@@ -10,6 +10,7 @@ STEPS = [
     ["python3", "-I", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
     ["python3", "-I", "scripts/lint_skills.py"],
     ["python3", "-I", "scripts/check_docs.py"],
+    ["python3", "-I", "scripts/leak_check.py"],
 ]
 
 failed = [s for s in STEPS if subprocess.run(s, cwd=ROOT).returncode]

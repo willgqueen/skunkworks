@@ -28,6 +28,7 @@ Numbers marked *(provisional)* are starting guesses. They must be calibrated aga
   - personal data about anyone other than the author's own attribution
   - local machine details: absolute home paths, hostnames
   - internal URLs
+  - in skunkworks: client-specific names on the [private deny list](integrations.md#local-overlays)
 
   Item slugs and plain descriptions of the work are fine.
 

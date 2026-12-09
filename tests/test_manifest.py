@@ -1,8 +1,10 @@
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -17,6 +19,11 @@ def sh(repo, *args):
 
 class Scope(unittest.TestCase):
     def setUp(self):
+        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
+        patch = mock.patch.dict(os.environ, clear=True,
+                                values={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = pathlib.Path(self.tmp.name)
         sh(self.repo, "init", "-q")
