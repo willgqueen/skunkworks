@@ -76,11 +76,18 @@ class LeakCheck(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"tracked path #{n}:2", out)
 
-    def test_binary_file_skipped(self):
+    def test_binary_file_skipped_in_index(self):
         (self.repo / "bin").write_bytes(b"\0acmecorp")
         self.git("add", "bin")
         self.git("commit", "-q", "-m", "binary")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.assertEqual(self.run_check()[0], 0)
+
+    def test_binary_file_in_commit(self):
+        (self.repo / "bin").write_bytes(b"\0acmecorp")
+        self.git("add", "bin")
+        self.git("commit", "-q", "-m", "binary")
+        self.assertEqual(self.run_check()[0], 1)
 
     def test_commit_message_hit(self):
         self.commit("work for SecretProj\n\nbody", "b.txt", "fine\n")
@@ -144,9 +151,80 @@ class LeakCheck(unittest.TestCase):
         sha = self.git("rev-parse", "--short", "HEAD").strip()
         self.git("mv", "secretproj.txt", "c.txt")
         self.git("commit", "-q", "-m", "rename back")
+        back = self.git("rev-parse", "--short", "HEAD").strip()
         code, out = self.run_check()
         self.assertEqual(code, 1)
         self.assertIn(f"commit {sha}", out)
+        self.assertNotIn(f"commit {back}", out)
+
+    def test_deleting_denied_path_is_clean(self):
+        self.git("checkout", "-q", "main")
+        self.commit("add", "secretproj.txt", "acmecorp\n")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "-b", "later")
+        self.git("rm", "-q", "secretproj.txt")
+        self.git("commit", "-q", "-m", "remove")
+        self.assertEqual(self.run_check()[0], 0)
+
+    def test_empty_file_with_denied_path_in_commit(self):
+        self.commit("add", "secretproj.txt", "")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.git("rm", "-q", "secretproj.txt")
+        self.git("commit", "-q", "-m", "remove")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f"commit {sha}", out)
+
+    def test_merge_resolution_scanned(self):
+        self.git("checkout", "-q", "-b", "side")
+        self.commit("side", "s.txt", "fine\n")
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "-q", "--no-ff", "--no-commit", "side")
+        (self.repo / "a.txt").write_text("acmecorp\n")
+        self.git("add", "a.txt")
+        self.git("commit", "-q", "-m", "merge")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.commit("clean a", "a.txt", "nothing here\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out.strip(), f"leak check: denied term at commit {sha}")
+
+    def test_binary_attributed_file_in_commit(self):
+        self.commit("attrs", ".gitattributes", "*.dat -diff\n")
+        self.commit("add", "x.dat", "acmecorp\n")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.commit("clean", "x.dat", "fine\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f"commit {sha}", out)
+
+    def test_control_char_in_commit(self):
+        self.commit("note\x01 here", "b.txt", "x\x01y\nacmecorp\n")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.commit("clean", "b.txt", "fine\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f"commit {sha}", out)
+
+    def test_submodule_skipped_without_misalignment(self):
+        sha = self.git("rev-parse", "HEAD").strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},sub")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{sha},sub2")
+        (self.repo / "z.txt").write_text("ok\nacmecorp\n")
+        self.git("add", "z.txt")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("z.txt:2", out)
+        self.assertNotIn("sub", out)
+
+    def test_missing_object_does_not_crash(self):
+        (self.repo / "n.txt").write_text("fine\n")
+        self.git("add", "-N", "n.txt")
+        (self.repo / "z.txt").write_text("acmecorp\n")
+        self.git("add", "z.txt")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("z.txt:1", out)
 
     def test_deleted_but_tracked_file_scanned(self):
         self.git("checkout", "-q", "main")

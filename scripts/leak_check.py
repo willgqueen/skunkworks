@@ -10,10 +10,12 @@ Usage:
     python3 -I scripts/leak_check.py --text FILE     scan one file (PR title/body)
 The list is ~/.claude/skunkworks/deny.txt, or $LEAK_DENY: one term per line,
 `#` comments and blank lines ignored, matched case-insensitively.
+Hooked amends can't drop a term from HEAD: check the index is clean, then --no-verify or reset --soft HEAD~1.
 """
 import argparse
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 
@@ -74,12 +76,21 @@ def scan_index(repo, terms):
 
 
 def scan_commits(repo, terms):
+    mark = secrets.token_hex(16)
     log = git(repo, "-c", "core.quotePath=false", "log", "-p", "-U0", "--no-color", "--no-ext-diff",
-              "--no-textconv", "--format=%x01%h%x00%B%x00", "origin/main..HEAD").decode("utf-8", "ignore")
+              "--no-textconv", "--text", "--diff-merges=first-parent", f"--format={mark}%h%x00%B%x00",
+              "origin/main..HEAD").decode("utf-8", "ignore")
     found = []
-    for entry in log.split("\x01")[1:]:
+    for entry in log.split(mark)[1:]:
         sha, body, patch = entry.split("\0", 2)
-        added = [l for l in patch.splitlines() if not l.startswith(("-", " ", "@@"))]
+        added, header = [], ""
+        for l in patch.split("\n"):
+            if l.startswith("diff --git "):
+                header = l
+            elif l.startswith("new file mode"):
+                added.append(header)
+            elif l.startswith(("+", "rename to ", "copy to ")):
+                added.append(l)
         if hit(body, terms) or any(hit(l, terms) for l in added):
             found.append(f"commit {sha}")
     return found
