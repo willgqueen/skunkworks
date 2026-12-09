@@ -14,7 +14,7 @@ It runs:
 - the unit tests in `tests/` (board, ledger, manifests, sandbox, docs check, skills lint, guard hook), with fixtures in `tests/fixtures/`
 - `scripts/lint_skills.py`: frontmatter, no model names in skills, log lines in the vocabulary, a scenario for every skill, the [context size budgets](criteria.md#context)
 - `scripts/check_docs.py`: links, anchors, and that every skill, agent and template is documented
-- `scripts/leak_check.py`: no term from the private deny list in tracked files, commit messages ahead of `origin/main` or the branch name
+- `scripts/leak_check.py`: no term from the [private deny list](integrations.md#local-overlays) in tracked files, commit messages ahead of `origin/main`, the branch name or PR text (`--text FILE`)
 
 `scripts/install-hooks.sh` installs it as a git pre-commit hook (optional).
 
