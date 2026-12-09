@@ -6,7 +6,7 @@ The registry of every MCP server and external API the toolkit uses, and the rule
 
 | Integration | Kind | Scope | Credentials | Agents allowed | Outward actions | Risk |
 |---|---|---|---|---|---|---|
-| *(none yet)* | | | | | | |
+| Client MCP servers (local overlay) | MCP (plugin + local HTTP) | local | per server (OAuth, personal token, none) | user-scope reader (read tools via the local allowlist) | main session only; ask rules, deny for admin servers | private client data; no web tools for readers |
 
 ## Where things go
 
@@ -20,6 +20,14 @@ The registry of every MCP server and external API the toolkit uses, and the rule
 Skunkworks is public and shared: client-specific names (servers, hosts, orgs, people) never go in committed files. They live in local files outside the repo, under `~/.claude/skunkworks/`.
 
 - **`deny.txt`, the private deny list:** one term per line, `#` comments, case-insensitive. It guards skunkworks only. `scripts/leak_check.py` fails on a term in the index (every tracked file and path), what commits ahead of `origin/main` add (lines, paths, messages), the branch name and PR text (`/deliver` checks it before opening a skunkworks PR). With no list the check is skipped ([testing.md](testing.md#automated-checks)).
+
+Client servers that must not be committed use these overlays:
+
+- **`mcp-allow.txt`, the local MCP allowlist:** same format as `.claude/hooks/mcp-allow.txt`. The guard allows a subagent MCP call listed in either (override path `GUARD_MCP_ALLOW_LOCAL`; a missing file means the committed list only). Read-only tools only.
+- **User-scope agents** (`~/.claude/agents/`): a reader agent for a client's servers lives there, not in `.claude/agents/`. An agent that reads private data gets no web tools, Bash, Edit, Write or Agent (only Read, Grep, Glob and the allowlisted read tools), so nothing it reads can leave the machine.
+- **Local permission rules** (`.claude/settings.local.json`, gitignored): `permissions.ask` for the client's write tools, so the main session prompts even in auto mode; `permissions.deny` for servers that must never be used. Optionally a local PreToolUse hook returns `ask` for any of the client's tools not on the local read list, so tools added later ask by default.
+- **Plugin-provided servers:** named `mcp__plugin_<plugin>_<server>__<tool>`. Enable the plugin at local scope, and review what it ships (manifest, `.mcp.json`, skills, hooks, agents, commands) before relying on it.
+- **Servers added by hand** at local scope (`claude mcp add --scope local`): named `mcp__<server>__<tool>`; internal hostnames stay out of git.
 
 ## Guarding
 
