@@ -36,7 +36,7 @@ A repo calls them from a thin workflow made from [`ci/templates/ci.yml`](../ci/t
 - **Time budget:** as short as possible; put slow suites on a schedule.
 - **Flaky tests:** quarantine and track them; bounded, reported retries only.
 - **Branch protection:** a ruleset on the default branch requiring `ci-ok / ok` from GitHub Actions, set by `/ci` only with your approval per repo.
-- **Auto-delete merged branches:** turn on the repo's "Automatically delete head branches" setting (`delete_branch_on_merge`); deliver only deletes the local branch, so this removes the merged PR branch on `origin`.
+- **Auto-delete merged branches:** turn on the repo's "Automatically delete head branches" setting (`delete_branch_on_merge`); deliver only deletes the local branch, so this removes the merged PR branch on `origin`. Set by `/ci` only with your approval per repo.
 - **Use each language's standard tools**, exposed as the repo's own commands where it has them.
 - `python3 -I scripts/test.py` checks these rules on the files here (pins, downloads, timeouts, permissions, the gate).
 
