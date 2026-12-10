@@ -40,7 +40,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Current phase not drafted yet | Run that phase's skill | claude |
 | Latest line for the phase is `reopened` | Revise the phase doc | claude |
 | Latest line is `drafted` or `revised` | Answer and approve the gate | you |
-| Latest line is `approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
+| Latest line is `approved`, `auto-approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
 | Phase deliver, latest deliver line is `waiting on you: …` | What that line says | you |
 | Phase deliver, latest deliver line is `waiting on items: …` | Wait for those items | items |
 | Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval | claude |
@@ -49,7 +49,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Two overrides: an item whose `depends_on` items aren't done or dropped waits on **items**, and an initiative's row adds `children: <done>/<total>`. The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items**; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved` or `deliver authorized: standing` line, adds `review auto-decisions in the PR`. The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 

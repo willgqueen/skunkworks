@@ -102,6 +102,21 @@ class NextActionTable(unittest.TestCase):
     def test_failed_review_asks_to_fix(self):
         self.expect("038", "Fix the findings (/deliver), or accept them", "you")
 
+    def test_auto_approved_counts_as_approved(self):
+        self.expect("045", "Run /develop", "claude")
+
+    def test_reopened_after_auto_approval(self):
+        self.expect("046", "Revise define.md (/define)", "claude")
+
+    def test_standing_authorization_counts(self):
+        self.expect("047", "Resume /deliver", "claude")
+
+    def test_auto_decisions_flagged_at_merge(self):
+        self.expect("048", "Merge, or resume /deliver · review auto-decisions in the PR", "you")
+        self.expect("049", "merge PR u · review auto-decisions in the PR", "you")
+        self.expect("007", "Merge, or resume /deliver", "you")
+        self.expect("012", "AC3 pending (needs a GPU)", "you")
+
     def test_render_and_json_fields(self):
         items, problems = board.collect(FIXTURE, self.TODAY, self.CRITERIA)
         self.assertIn("| ↳ ↳ 036 |", board.render(items, problems, 0, []))
