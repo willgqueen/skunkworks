@@ -35,6 +35,15 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.items["040"]["changes"][0], ("2026-10-02", "Add backoff helper", "aaa1111"))
         self.assertNotIn("(aaa1111) (aaa1111)", ledger.render([self.items["040"]]))
 
+    def test_recommitted_task_is_one_entry(self):
+        self.assertEqual(self.items["045"]["changes"], [
+            ("2026-10-07", "Fix the thing", "edc95bf, 52bc91d"),
+            ("2026-10-05", "Other thing", "1111111")])
+        self.assertEqual(self.items["045"]["date"], "2026-10-07")
+
+    def test_outcome_skips_headings(self):
+        self.assertEqual(self.items["046"]["changes"], [("2026-10-08", "Shipped without task commits.", "")])
+
     def test_sensitive_patterns(self):
         for line in ["sk-ant-api03-abcdefghijklmnopqrst", "github_pat_11ABCDEFGHIJKLMNOPQRSTU", "ghs_abcdefghijklmnopqrstuv",
                      "glpat-abcdefghijklmnopqrstu", "password=hunter2", "Bearer abcdefghijklmnop", "~/notes",

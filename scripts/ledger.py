@@ -36,12 +36,20 @@ def entries(workspace):
         folder = path.parent
         deliver = (folder / "deliver.md").read_text() if (folder / "deliver.md").exists() else ""
         develop = (folder / "develop.md").read_text() if (folder / "develop.md").exists() else ""
-        tasks = {n: re.sub(r"\s+\(`?[0-9a-f]{7,40}`?\)$", "", t)
+        sha = r"`?[0-9a-f]{7,40}`?"
+        tasks = {n: re.sub(rf"\s+\({sha}(?:,\s*{sha})*\)$", "", t)
                  for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", section(deliver, "Tasks"), re.M)}
-        changes, notes = [], []
+        changes, notes, committed = [], [], {}
         for date, line in log:
             if m := re.match(r"task (\d+) committed (\S+)", line):
-                changes.append((date, tasks.get(m.group(1), f"Task {m.group(1)}"), m.group(2)))
+                n, ref = m.groups()
+                if n in committed:  # recommitted: one entry, dated at the last commit, all shas
+                    k = committed[n]
+                    refs = changes[k][2].split(", ")
+                    changes[k] = (date, changes[k][1], ", ".join(refs + [ref] * (ref not in refs)))
+                else:
+                    committed[n] = len(changes)
+                    changes.append((date, tasks.get(n, f"Task {n}"), ref))
             elif m := re.match(r"merged (\S+)", line):
                 changes.append((date, "Merged", m.group(1)))
             elif line.startswith("ledger: "):
@@ -49,7 +57,7 @@ def entries(workspace):
         done = [d for d, l in log if board.is_done_line(l)]
         if not changes and meta["status"] == "done":
             # Items closed without per-task commit lines (bootstrap): one unlinked entry from the Outcome.
-            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith("<!--")]
+            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith(("<!--", "#"))]
             changes.append((done[-1] if done else log[-1][0], outcome[0] if outcome else "Done", ""))
         if not changes:
             continue
