@@ -43,28 +43,26 @@ def entries(workspace):
         for date, line in log:
             if m := re.match(r"task (\d+) committed (\S+)", line):
                 n, ref = m.groups()
-                if n in committed:  # recommitted: one entry, dated at the last commit, all shas
-                    k = committed[n]
-                    refs = changes[k][2].split(", ")
-                    changes[k] = (date, changes[k][1], ", ".join(refs + [ref] * (ref not in refs)))
-                else:
-                    committed[n] = len(changes)
-                    changes.append((date, tasks.get(n, f"Task {n}"), ref))
+                if n not in committed:
+                    committed[n] = (tasks.get(n, f"Task {n}"), [])
+                    changes.append(committed[n])
+                if ref not in [r for _, r in committed[n][1]]:
+                    committed[n][1].append((date, ref))
             elif m := re.match(r"merged (\S+)", line):
-                changes.append((date, "Merged", m.group(1)))
+                changes.append(("Merged", [(date, m.group(1))]))
             elif line.startswith("ledger: "):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
         if not changes and meta["status"] == "done":
             # Items closed without per-task commit lines (bootstrap): one unlinked entry from the Outcome.
-            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith(("<!--", "#"))]
-            changes.append((done[-1] if done else log[-1][0], outcome[0] if outcome else "Done", ""))
+            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith(("<!--", "#", "|"))]
+            changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
         if not changes:
             continue
         decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "repos": meta.get("repos", ""), "changes": changes,
-                      "notes": notes, "decisions": decisions, "date": max(c[0] for c in changes)})
+                      "notes": notes, "decisions": decisions, "date": max(d for _, cs in changes for d, _ in cs)})
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
 
@@ -84,7 +82,11 @@ SENSITIVE = re.compile("|".join([
 def render(items, since=None, until=None, project=None):
     out = []
     for i in items:
-        changes = [c for c in i["changes"] if (not since or c[0] >= since) and (not until or c[0] <= until)]
+        changes = []  # (date of the latest in-range commit, summary, in-range shas)
+        for summary, commits in i["changes"]:
+            hit = [(d, r) for d, r in commits if (not since or d >= since) and (not until or d <= until)]
+            if hit:
+                changes.append((max(d for d, _ in hit), summary, ", ".join(r for _, r in hit if r)))
         if not changes or (project and i["project"] != project):
             continue
         repos = ", ".join(re.findall(r"[\w.-]+", i["repos"] or "")) or "no repo"

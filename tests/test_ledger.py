@@ -16,33 +16,46 @@ class Ledger(unittest.TestCase):
 
     def test_one_entry_per_task_and_merge(self):
         self.assertEqual(self.items["040"]["changes"], [
-            ("2026-10-02", "Add backoff helper", "aaa1111"),
-            ("2026-10-02", "Retry webhook sends", "bbb2222"),
-            ("2026-10-03", "Merged", "ccc3333")])
+            ("Add backoff helper", [("2026-10-02", "aaa1111")]),
+            ("Retry webhook sends", [("2026-10-02", "bbb2222")]),
+            ("Merged", [("2026-10-03", "ccc3333")])])
 
     def test_decisions_and_notes(self):
         self.assertEqual(self.items["040"]["decisions"], ["Backoff library"])
         self.assertEqual(self.items["040"]["notes"], ["first use of backoff helper"])
 
     def test_done_item_without_commits_falls_back(self):
-        self.assertEqual(self.items["034"]["changes"], [("2026-10-23", "Done", "")])
+        self.assertEqual(self.items["034"]["changes"], [("Done", [("2026-10-23", "")])])
 
     def test_bootstrap_item_uses_outcome_and_done_suffix(self):
-        self.assertEqual(self.items["041"]["changes"], [("2026-10-05", "Shipped in PR 9.", "")])
+        self.assertEqual(self.items["041"]["changes"], [("Shipped in PR 9.", [("2026-10-05", "")])])
 
     def test_task_sha_not_doubled(self):
         # Task 1 is ticked as "Add backoff helper (aaa1111)" in the fixture.
-        self.assertEqual(self.items["040"]["changes"][0], ("2026-10-02", "Add backoff helper", "aaa1111"))
+        self.assertIn("- 2026-10-02 Add backoff helper (aaa1111)\n", ledger.render([self.items["040"]]))
         self.assertNotIn("(aaa1111) (aaa1111)", ledger.render([self.items["040"]]))
 
     def test_recommitted_task_is_one_entry(self):
+        # 52bc91d is logged twice and shown once.
         self.assertEqual(self.items["045"]["changes"], [
-            ("2026-10-07", "Fix the thing", "edc95bf, 52bc91d"),
-            ("2026-10-05", "Other thing", "1111111")])
+            ("Fix the thing", [("2026-10-04", "edc95bf"), ("2026-10-07", "52bc91d")]),
+            ("Other thing", [("2026-10-05", "1111111")])])
         self.assertEqual(self.items["045"]["date"], "2026-10-07")
+        out = ledger.render([self.items["045"]])
+        self.assertIn("- 2026-10-07 Fix the thing (edc95bf, 52bc91d)", out)
+        self.assertEqual(out.count("52bc91d"), 1)
 
-    def test_outcome_skips_headings(self):
-        self.assertEqual(self.items["046"]["changes"], [("2026-10-08", "Shipped without task commits.", "")])
+    def test_recommitted_task_range_sees_each_commit(self):
+        out = ledger.render([self.items["045"]], until="2026-10-05")
+        self.assertIn("- 2026-10-04 Fix the thing (edc95bf)", out)
+        self.assertNotIn("52bc91d", out)
+        out = ledger.render([self.items["045"]], since="2026-10-06")
+        self.assertIn("- 2026-10-07 Fix the thing (52bc91d)", out)
+        self.assertNotIn("edc95bf", out)
+        self.assertNotIn("Other thing", out)
+
+    def test_outcome_skips_headings_and_tables(self):
+        self.assertEqual(self.items["046"]["changes"], [("Shipped without task commits.", [("2026-10-08", "")])])
 
     def test_sensitive_patterns(self):
         for line in ["sk-ant-api03-abcdefghijklmnopqrst", "github_pat_11ABCDEFGHIJKLMNOPQRSTU", "ghs_abcdefghijklmnopqrstuv",
