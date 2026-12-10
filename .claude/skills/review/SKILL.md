@@ -10,7 +10,7 @@ Apply [docs/review-rubric.md](../../../docs/review-rubric.md), [complete coverag
 
 ## 1. Scope and manifest
 
-Create the review folder `workspace/reviews/<date>-<scope>[-<n>]/` (a new one for each review; `<folder>` below) and write the **manifest** (every file in scope) with `python3 -I scripts/manifest.py list … > <folder>/manifest.txt`:
+Create the review folder `workspace/reviews/<date>-<scope>[-<n>]/` (a new one for each review; `<folder>` below). `<scope>` is the item id when reviewing an item, otherwise a short kebab-case slug with no `/` or spaces (`pr-<n>`, `range-<short sha>`, `tree`, `all`). Write the **manifest** (every file in scope) with `python3 -I scripts/manifest.py list … > <folder>/manifest.txt`:
 
 | Scope | Manifest | Diff to save |
 |---|---|---|

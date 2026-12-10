@@ -42,7 +42,7 @@ Run `python3 -I scripts/ledger.py` with `--since`, `--until` and `--project` as 
 
 Run when the board says calibration is due, or on request. One pass covers [calibration](../../../docs/criteria.md#calibration) and consolidation.
 
-1. **Gather evidence.** Run `python3 -I scripts/test.py` and the board yourself, then give each area to a `researcher` agent in parallel (within the cap), with that output and the archived items, review findings and item logs:
+1. **Gather evidence.** Run `python3 -I scripts/test.py` and the board yourself, then give each area to a `researcher` agent in parallel (within the cap), with that output and the archived items, review findings and item logs (evidence is saved in `workspace/reviews/<date>-tidy/`):
    - **calibration:** each *(provisional)* number in criteria.md against what completed items show
    - **toolkit:** contradicting or restated rules, overlapping skills or docs, unused templates or agents, verbosity
    - **backlog and hygiene:** overlapping, [stale](../../../docs/criteria.md#context) or mis-sized items; leftover worktrees; items stuck waiting
