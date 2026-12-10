@@ -1,8 +1,8 @@
 # Criteria
 
-The single source for every condition that skills and the process branch on. Skills link here instead of restating rules. Change a definition here, and every skill that uses it follows.
+The single source for every condition that skills and the process branch on. Skills link here instead of restating rules.
 
-Numbers marked *(provisional)* are starting guesses. They must be calibrated against real work; see [Calibration](#calibration).
+Numbers marked *(provisional)* are starting guesses, to be calibrated against real work ([Calibration](#calibration)).
 
 ## Building blocks
 
@@ -49,7 +49,6 @@ Check for L first, then S. Anything else is M.
   - no new dependencies
   - no risk area
   - one commit
-- **M:** everything else.
 - An initiative is always L.
 
 **Too thin to size:** you can't say what changes or roughly where. Ask one question; don't guess.
@@ -114,10 +113,19 @@ Kind is the type of work, regardless of size.
 
 ## Phase state
 
-- **Phase approved:** `item.md`'s log has a `- <date>: <phase> approved` or `- <date>: <phase> waived: <reason>` line with no later `<phase> reopened` line. Approval and waivers come only from the user.
-- **Waived:** the user explicitly skipped a phase's gate. A waived phase counts as approved, and its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived.
+- **Phase approved:** `item.md`'s log has a `- <date>: <phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened` line. Approval and waivers come only from the user, except [auto-approval](#gate-policy).
+- **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived, except by the [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line. A phase doc that only holds template text (as new-item creates it) is not drafted.
-- **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first, so the old approval no longer counts.
+- **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first.
+
+## Gate policy
+
+project.md's *Gate policy*: `manual` (the default) or `auto`.
+
+- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes with `- <date>: <phase> auto-approved: challenge passed` when the challenger reports `pass` and no needs-user condition holds. Findings are fixed and re-challenged, up to **2** re-runs *(provisional)*; then the user decides.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, or a question only the user can answer (priorities, scope, facts Claude can't find). Other [significant decisions](#decisions) and open questions take the recommendation and are listed in the phase doc's *Auto-decided* section for review at the PR.
+- **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
+- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules; merges, the [merge rule](#merge-rule).
 
 ## Definitions of done
 
@@ -131,7 +139,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
   - review passed, or its findings resolved or explicitly accepted by the user
   - merged into the default branch
   - worktree removed, item archived
-- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs a tool that isn't available, plus a recommendation. Recommended follow-up work is proposed as items.
+- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check), plus a recommendation. Recommended follow-up work is proposed as items.
 - **Initiative:** every child item is done or dropped, and the initiative's own acceptance criteria are verified.
 
 ### By repo setup
@@ -165,7 +173,7 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - **Stale project.md:** last refreshed more than 30 days ago *(provisional)*, or the current work found it wrong.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
 - **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **20,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions are truncated past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; a starting guess, no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or at item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or at item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
 
@@ -178,13 +186,13 @@ Every review, audit, verification or research sweep:
 2. **Accounts for every entry** before reporting: covered, or excluded with a stated reason.
 3. **Reports coverage** as `<covered>/<total>`.
 
-Anything less is **incomplete**, and is reported as incomplete, never as done or passed. An empty scope is reported as such, never as complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)* and run in waves, never sampled or truncated. A missing entry gets at most **two re-runs** before the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary or generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
+Anything less is **incomplete**, never reported as done or passed. An empty scope is reported as such, never as complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)* and run in waves, never sampled or truncated. A missing entry gets at most **two re-runs** before the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary or generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
 
 ## Agents and parallelism
 
-The roster of agents, with each one's role, model, effort and tools, is in [agents.md](agents.md). Skills spawn only agents from the roster. The only model a skill ever passes is the upgrade below; otherwise the agent's frontmatter decides.
+The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skills spawn only agents from the roster. The only model a skill ever passes is the upgrade below.
 
-- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run (a no-op for agents whose default is already opus). Built-in agents (Explore, Plan) keep their own defaults.
+- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run. Built-in agents (Explore, Plan) keep their own defaults.
 - **Parallel cap:** at most **4** agents running at once per skill *(provisional)*.
 - **Fan out** only when all of these hold. Otherwise, work in sequence.
   - the pieces of work are independent: no shared files to edit, no ordering between them, and no shared build output, caches, ports or databases
@@ -195,14 +203,14 @@ The roster of agents, with each one's role, model, effort and tools, is in [agen
   - M: three finders: correctness + tests; design and consistency + compatibility and docs; security + performance and reliability
   - L or a risk area: one finder per dimension, in waves up to the cap
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
-- **Always sequential:** deliver's tasks (one commit per task, in dependency order) and every gate.
+- **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.
 
 ## Calibration
 
-The provisional numbers above are guesses until they're tested against sustained use. Calibrate them using completed items as evidence, not intuition.
+Calibrate the provisional numbers using completed items as evidence, not intuition.
 
-**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either condition suggest calibrating; they don't calibrate on their own.
+**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either condition suggest calibrating, never calibrate on their own.
 
 **Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
 - Starting size vs. final size, and the `re-sized` log lines with their triggers
