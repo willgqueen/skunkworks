@@ -33,7 +33,7 @@ workspace/
   archive/
     <project>/<NNN>-<slug>/   # done or dropped items, moved here intact
   reviews/
-    <date>-<scope>[-n]/       # one per /review: manifest, chunks, coverage lists, saved diff and PR text; <scope> is the item id or a slug (pr-<n>, tree, all); removed when the item closes. Tidy evidence: <date>-tidy, the Tidy item's folder
+    <date>-<scope>[-n]/       # one per /review: manifest, chunks, coverage lists, saved diff and PR text; <scope> as in [/review](../.claude/skills/review/SKILL.md); item reviews are removed when the item closes
   worktrees/
     <repo>/<branch>/          # git worktrees deliver creates per item; removed at close
 ```
