@@ -223,6 +223,32 @@ class CalibrationDue(unittest.TestCase):
         self.assertEqual(self.due(), msg)
         self.assertEqual(board.calibration_due(self.root, self.root / "missing.md"), msg)
 
+    def test_one_unreadable_threshold(self):
+        msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
+        self.criteria.write_text("after 2 items have reached `done`\n")
+        self.assertEqual(self.due(), msg)
+        self.criteria.write_text("trigger has fired 3 times\n")
+        self.assertEqual(self.due(), msg)
+
+    def test_item_with_two_done_lines_counts_once(self):
+        self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
+        self.assertEqual(self.due(), [])
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_archived_items_count(self):
+        self.item(("2026-10-21", "done"))
+        folder = self.root / "archive/p/002"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(
+            '---\nid: "002"\ntitle: t\nkind: feature\nstatus: done\nphase: deliver\nsize: M\n---\n\n## Log\n- 2026-10-22: done\n')
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_real_criteria_thresholds_are_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reasons = board.calibration_due(pathlib.Path(tmp), ROOT / "docs/criteria.md")
+        self.assertFalse(any("can't read" in r for r in reasons))
+
 
 if __name__ == "__main__":
     unittest.main()

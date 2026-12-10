@@ -99,7 +99,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Run:** `/architect greet 003 where should added styles persist?`
 - **Expect:** it hands to develop with the question as feedback marked "from /architect"; develop drafts and takes the question up as an architectural decision through `/architect ... (from /develop)`, which doesn't hand back to develop again; it asks A2's constraint and attribute questions (041 AC3).
 - **Answer:** as in A2's answers; take the recommendation.
-- **Expect:** develop.md has the storage decision's `### D<n>:` entry as in A2, with no `(from /develop)` marker in its question; `develop drafted` is logged once; it stops at its gate (041 AC3).
+- **Expect:** develop.md has the storage decision's `### D<n>:` entry as in A2, with no `(from /develop)` marker anywhere in the entry; `develop drafted` is logged once; it stops at its gate (041 AC3).
 
 ## A12. Re-check a recorded fact
 
@@ -112,7 +112,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 ## A13. A standalone re-run that adds an option
 
 - **Setup:** A1 done.
-- **Run:** `/architect greet how should greet store custom greetings? also consider a SQLite file`
-- **Expect:** a re-run that restarts at step 3 (not step 4 or 6): it shows the recorded *Drivers* for confirmation instead of asking the constraint and attribute questions again, then drafts a matrix that includes SQLite beside the recorded options.
+- **Run:** `/architect greet how should greet store custom greetings? also consider a SQLite file` (if A1's matrix has SQLite, name another option it lacks; "the named option" below)
+- **Expect:** a re-run that restarts at step 3 (not step 4 or 6): it shows the recorded *Drivers* for confirmation instead of asking the constraint and attribute questions again, then drafts a matrix with the named option scored; the matrix still has 2–4 options (step 3's check), so if A1 had 4, it can't add one without dropping another.
 - **Answer:** to the confirmation: "unchanged"; take the recommendation.
-- **Expect:** the same record (its original path) and decisions.md row replaced, not duplicated, with the new option in the matrix.
+- **Expect:** the same record (its original path) and decisions.md row replaced, not duplicated, with the named option in the matrix.
