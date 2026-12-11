@@ -32,7 +32,7 @@ Never install dependencies, run builds or tests, or modify anything in the targe
 ## 3. Write project.md and the architecture folder
 
 - **New project:** create `workspace/projects/<project>/` and `items/`, then fill [templates/workspace/project.md](../../../templates/workspace/project.md).
-- **Existing project** (refresh it when it's [stale](../../../docs/criteria.md#context) or the user asks): rewrite the factual sections from what you just gathered, but keep every entry under *Conventions learned* and the existing *Merge policy*. New projects start with `manual`; only the user changes it. Add new conventions there only when the repo states them (for example, in CLAUDE.md or lint config).
+- **Existing project** (refresh it when it's [stale](../../../docs/criteria.md#context) or the user asks): rewrite the factual sections from what you just gathered, but keep every entry under *Conventions learned* and the existing *Merge policy* and *Gate policy*. New projects start both with `manual`; only the user changes them. Add new conventions there only when the repo states them (for example, in CLAUDE.md or lint config).
 - **Architecture:** if `workspace/projects/<project>/architecture/` is missing (a new project, or one made before it existed), create `overview.md` and `decisions.md` from [templates/workspace/architecture/](../../../templates/workspace/architecture/), filling *What it is* and, only as far as the repo shows, *Context* and *Containers* (services in docker-compose, external APIs named in config). If it exists, rewrite only *What it is*; keep the other sections, which develop writes from approved designs that may not be built yet. Never touch `decisions.md` rows.
 
 Guidelines:

@@ -20,7 +20,7 @@ On a fresh clone, create the workspace first ([README](../README.md#setup)). Rep
 
 ## 4. Start the work
 
-`/hq Add rate limiting to the public endpoints` creates a numbered item with a [kind](criteria.md#kind) and [size](criteria.md#size), and asks before starting its first phase. Say yes, and hq runs the [phases](process.md) in order: discover (the problem and open questions), define (the spec), develop (the design), deliver. It stops at each gate for your approval and carries on after it. Smaller items skip phases.
+`/hq Add rate limiting to the public endpoints` creates a numbered item with a [kind](criteria.md#kind) and [size](criteria.md#size), and asks before starting its first phase. Say yes, and hq runs the [phases](process.md) in order: discover (the problem and open questions), define (the spec), develop (the design), deliver. It stops at each gate for your approval (unless the project's [gate policy](criteria.md#gate-policy) is `auto`) and carries on after it. Smaller items skip phases.
 
 ## 5. Deliver
 

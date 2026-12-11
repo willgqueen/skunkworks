@@ -50,6 +50,9 @@ Ask `/hq` to advance them. Research for each runs in parallel in the background;
 ### Skip a gate
 Say so explicitly, for example "skip to deliver". How a waived phase counts: [criteria.md](criteria.md#phase-state).
 
+### Let the challenger pass gates in a project
+Set *Gate policy* to `auto` in `workspace/projects/<project>/project.md`. The challenger then passes planning gates unless something [needs you](criteria.md#gate-policy), and low-risk items get a standing delivery authorization. You review what it decided at the PR. The default, `manual`, means you approve every gate.
+
 ### Change something after you approved it
 Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again.
 
