@@ -4,7 +4,7 @@ The workspace is the local, gitignored planning area at `workspace/`. Every skil
 
 ## The containment rule
 
-**Nothing from the workspace is ever written into another repo**, including its commit messages, PR text and branch names; item slugs and plain descriptions of the work are fine ([sensitive content](criteria.md#building-blocks)). When working on `~/repos/foo`, skills read foo's code and may change foo's code, but specs, plans, notes, findings and logs go to `workspace/projects/foo/`. Target repos only receive the deliverable itself: code, tests, and the docs that belong to that codebase.
+**Nothing from the workspace is ever written into another repo**, including its commit messages, PR text and branch names; item slugs and plain descriptions of the work, including a PR's *Auto-decided* summary, are fine ([sensitive content](criteria.md#building-blocks)). When working on `~/repos/foo`, skills read foo's code and may change foo's code, but specs, plans, notes, findings and logs go to `workspace/projects/foo/`. Target repos only receive the deliverable itself: code, tests, and the docs that belong to that codebase.
 
 Claude Code always runs from the skunkworks root, so skills refer to the workspace by the relative path `workspace/`. Target repos are reached as additional directories.
 
@@ -63,8 +63,10 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `<phase> waived: <reason>` | hq, only when the user explicitly waives a gate |
 | `discover answers: <summary>` | discover, whenever the user answers open questions |
 | `<phase> approved` | the phase skill, on the user's approval |
+| `<phase> auto-approved: <reason>` | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
+| `<phase> auto-decided: <n>` | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
 | `re-sized <old>→<new>: <condition>` | any skill, on the user's agreement |
-| `deliver authorized: <actions>` | deliver |
+| `deliver authorized: <actions>` / `deliver authorized: standing (<actions>)` | deliver; `standing` under the [gate policy](criteria.md#gate-policy) |
 | `task <n> committed <sha> · <files> files, +<added>/-<deleted>` | deliver |
 | `blocked: <cause>` / `unblocked: <how>` | deliver |
 | `check deferred to <NNN>: <check>` | deliver, in both items |

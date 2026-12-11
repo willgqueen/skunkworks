@@ -36,7 +36,7 @@ Add a line starting with `- ` to `workspace/inbox.md`.
 ## Moving work forward
 
 ### Continue an item
-`/hq <project> <NNN>`. It runs the item's next phase and carries on after each gate you approve, unless a [handoff](process.md#hand-off) trigger fired.
+`/hq <project> <NNN>`. It runs the item's next phase and carries on after each gate you approve (or the challenger passes, under [gate policy `auto`](#let-the-challenger-pass-gates-in-a-project)), unless a [handoff](process.md#hand-off) trigger fired.
 
 ### Run a specific phase yourself
 `/discover`, `/define`, `/develop` or `/deliver`, each with `<project> <NNN>`. Each checks that the item is ready for it and says so if it isn't.
@@ -50,8 +50,11 @@ Ask `/hq` to advance them. Research for each runs in parallel in the background;
 ### Skip a gate
 Say so explicitly, for example "skip to deliver". How a waived phase counts: [criteria.md](criteria.md#phase-state).
 
+### Let the challenger pass gates in a project
+Set *Gate policy* to `auto` in `workspace/projects/<project>/project.md`. The challenger then passes planning gates unless something [needs you](criteria.md#gate-policy), and low-risk items get a standing delivery authorization. You review what it decided at the PR (local only: the merge report). The default, `manual`, means you approve every gate.
+
 ### Change something after you approved it
-Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again.
+Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again (or, under gate policy `auto`, may auto-approve).
 
 ### Split work that's too big
 Skills propose a split when work is [too big](criteria.md#splitting); or run `/split <project> <NNN>`. You [choose](skills.md#split) how it's split.
@@ -62,7 +65,7 @@ Skills recommend a [re-size](criteria.md#size) when a trigger fires, or you can 
 ## Delivery
 
 ### Approve delivery
-`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit.
+`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit. Under [gate policy `auto`](#let-the-challenger-pass-gates-in-a-project), a low-risk item isn't asked for the actions the standing authorization covers; any other outward action is still asked.
 
 ### Let Claude merge in a project
 Set *Merge policy* to `auto` in `workspace/projects/<project>/project.md`. Claude then merges only when the [merge rule](criteria.md#merge-rule) holds. The default, `manual`, means you always merge.

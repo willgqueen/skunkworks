@@ -2,7 +2,7 @@
 
 A reference for every skill in [`.claude/skills/`](../.claude/skills/). Each one is invoked as `/<name>`, and Claude also picks one up on its own when a request matches its description. For task-based recipes, see [how-to.md](how-to.md). For the rules skills apply, see [process.md](process.md) and [criteria.md](criteria.md).
 
-Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve.
+Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it.
 
 ## hq
 
@@ -14,7 +14,7 @@ The front door: shows the board and routes work to the other skills.
 | **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `inbox`, `tidy`, or `ledger [range] [project]` |
 | **Calls** | new-item, discover, define, develop, deliver |
 | **Agents** | researcher and Explore, in parallel, when advancing several items or gathering `tidy` evidence |
-| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve unless a [handoff](process.md#hand-off) trigger fired |
+| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after an auto-approval, unless a [handoff](process.md#hand-off) trigger fired |
 
 ## new-item
 
@@ -89,8 +89,8 @@ The Discover phase: maps the problem without deciding anything.
 |---|---|
 | **Use when** | An L item or any investigation is in Discover |
 | **Arguments** | `<project> <item>` |
-| **Agents** | researcher and Explore, in parallel when the [fan-out rule](criteria.md#agents-and-parallelism) allows |
-| **Gate** | You answer the open questions (answers are written inline as `→ <answer>`) and approve |
+| **Agents** | researcher and Explore, in parallel when the [fan-out rule](criteria.md#agents-and-parallelism) allows; challenger, under `auto` |
+| **Gate** | You answer the open questions (answers are written inline as `→ <answer>`) and approve. Under [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass it instead ([Close the gate](process.md#close-the-gate)) |
 
 ## define
 
@@ -101,7 +101,8 @@ The Define phase: the spec. Says what gets done and how we'll know.
 | **Use when** | An item is in Define (M items start here) |
 | **Arguments** | `<project> <item>` |
 | **Asks** | Scope-changing [gaps](criteria.md#gaps), up to four at a time |
-| **Gate** | Approve the spec. Next: develop (L) or deliver (M, investigations, initiatives) |
+| **Agents** | challenger, under `auto` |
+| **Gate** | Approve the spec. Next: develop (L) or deliver (M, investigations, initiatives). Under [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass it instead ([Close the gate](process.md#close-the-gate)) |
 
 ## develop
 
@@ -113,8 +114,8 @@ The Develop phase for L items: the design and the task list.
 | **Arguments** | `<project> <item>` |
 | **Asks** | Every [significant decision](criteria.md#decisions), with options and a recommendation |
 | **Calls** | architect, for each [architectural decision](criteria.md#decisions) |
-| **Agents** | researcher and Plan |
-| **Gate** | Approve the design. Next: deliver |
+| **Agents** | researcher and Plan; challenger, under `auto` |
+| **Gate** | Approve the design. Next: deliver. Under [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass it instead ([Close the gate](process.md#close-the-gate)) |
 
 ## architect
 
@@ -127,7 +128,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 | **Asks** | The constraints and quality attributes it can't find, and confirmation of recorded drivers it reuses |
 | **Calls** | develop, when an item is named and develop isn't the caller |
 | **Agents** | architect (drafts), then researcher, one per option with facts to check, in parallel |
-| **Gate** | You choose an option (or "explain more"); nothing is recorded before. Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
+| **Gate** | You choose an option (or "explain more"); nothing is recorded before, even under [gate policy](criteria.md#gate-policy) `auto` (it needs you). Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
 
 ## deliver
 
@@ -138,6 +139,6 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` |
 | **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks). Merging follows the [merge rule](criteria.md#merge-rule) |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); under [gate policy](criteria.md#gate-policy) `auto`, a low-risk item's standing authorization covers its list (other outward actions are still asked). Merging follows the [merge rule](criteria.md#merge-rule) |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).

@@ -19,6 +19,10 @@
 manual
 <!-- auto | manual. auto lets deliver merge when docs/criteria.md#merge-rule allows; manual means the user always merges. -->
 
+## Gate policy
+manual
+<!-- manual | auto. auto lets the challenger pass planning gates and low-risk items get a standing deliver authorization: docs/criteria.md#gate-policy. Missing means manual. -->
+
 ## Conventions learned
 <!-- Things discovered while working here that future work should follow. Never dropped on refresh. -->
 

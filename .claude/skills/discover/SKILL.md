@@ -28,7 +28,7 @@ For each repo in `repos`, read its `CLAUDE.md`, then the code and docs around th
 - **Problem:** what's wrong or missing, and for whom, stated without a solution.
 - **Context:** facts that shape the work: relevant code and behavior, constraints (technical, time, dependencies), lessons from earlier items. Note sources.
 - **Options seen:** the directions worth considering, each with its main trade-off. List them without choosing. For an investigation, options are the possible answers or lines of inquiry.
-- **Open questions:** everything the user needs to answer before Define. Phrase each so it can be answered directly, and number them.
+- **Open questions:** everything the user needs to answer before Define. Phrase each so it can be answered directly, and number them. Under gate policy `auto`, those that aren't [needs-user](../../../docs/criteria.md#gate-policy) are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
 
 Anything that looks like a decision goes under *Options seen* or *Open questions*, never into the doc as settled. Don't invent requirements.
 
@@ -48,7 +48,7 @@ Start from [the template](../../../templates/workspace/discover.md) if the file 
 
 ## 6. Gate
 
-Open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to discover.md, the problem in one or two lines, the options, and the numbered open questions. Ask the user to answer the questions and approve, or to request changes. **Stop here.**
+[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to discover.md, the problem in one or two lines, the options, and the numbered open questions. Ask the user to answer the questions and approve, or to request changes. **Stop here.**
 
 **Whenever the user answers open questions** (all or some, with or without approval, alongside requested changes): write each answer next to its question in discover.md (`<question> → <answer>`) and log `- <date>: discover answers: <short summary>`. Answers never live only in chat.
 

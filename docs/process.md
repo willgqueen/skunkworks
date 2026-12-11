@@ -11,7 +11,7 @@ The working method: a **Double Diamond outer frame** with a **spec-driven file p
 | Develop | 2 | Diverge, then converge | How should we build it? | `develop.md` |
 | Deliver | 2 | Converge | Build it, verify it, ship it | `deliver.md` + code |
 
-Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver").
+Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead (see [Close the gate](#close-the-gate)).
 
 ## Sizing
 
@@ -40,16 +40,16 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Current phase not drafted yet | Run that phase's skill | claude |
 | Latest line for the phase is `reopened` | Revise the phase doc | claude |
 | Latest line is `drafted` or `revised` | Answer and approve the gate | you |
-| Latest line is `approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
+| Latest line is `approved`, `auto-approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
 | Phase deliver, latest deliver line is `waiting on you: …` | What that line says | you |
 | Phase deliver, latest deliver line is `waiting on items: …` | Wait for those items | items |
-| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval | claude |
+| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (under a [standing authorization](criteria.md#gate-policy), none for the actions it covers) | claude |
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Two overrides: an item whose `depends_on` items aren't done or dropped waits on **items**, and an initiative's row adds `children: <done>/<total>`. The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items**; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 
@@ -74,6 +74,17 @@ Each phase doc's *In plain terms* section, where its template puts it: a few sen
 ### Update the item
 
 In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a log line: `- <date>: <phase> drafted` (or `<phase> revised`).
+
+### Close the gate
+
+Read project.md's *Gate policy* (missing means `manual`).
+
+- **`manual`:** report and ask as the skill's gate says, then stop.
+- **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
+  - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.
+  - **`pass` with a needs-user condition** (the challenger's, or yours): continue as `manual`, asking only about those.
+  - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms, what was auto-decided and the next step (`/hq <project> <id>` carries on), then stop; [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) does so itself.
+- **Under `auto`, questions** in the phase (including the approval step's offers, except the offer to start the next phase: it isn't asked or taken, including after a fallback-to-`manual` approval, where the report names the next step, `/hq <project> <id>`) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
 
 ### Hand off
 

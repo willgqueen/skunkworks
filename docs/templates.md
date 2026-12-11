@@ -9,14 +9,14 @@ In [`templates/workspace/`](../templates/workspace/). These end up in the gitign
 | Template | Becomes | Created by | Holds |
 |---|---|---|---|
 | [handoff.md](../templates/workspace/handoff.md) | `handoff.md` | hq, deliver | Date, done this session, next actions, standing instructions, authorized actions not yet taken, decisions pending with the user |
-| [project.md](../templates/workspace/project.md) | `projects/<project>/project.md` | repo-context, new-item | What the project is, repos, stack, commands, layout, merge policy, conventions learned |
+| [project.md](../templates/workspace/project.md) | `projects/<project>/project.md` | repo-context, new-item | What the project is, repos, stack, commands, layout, merge policy, gate policy, conventions learned |
 | [overview.md](../templates/workspace/architecture/overview.md) | `projects/<project>/architecture/overview.md` | repo-context (creates; refreshes What it is), develop (creates if missing; matches approved designs), architect (creates if missing; updates for standalone decisions) | What the system is, C4 context and container diagrams, top quality attributes |
 | [decisions.md](../templates/workspace/architecture/decisions.md) | `projects/<project>/architecture/decisions.md` | repo-context, develop or architect (creates), develop (sets each item's rows), architect (adds standalone decisions' rows) | One row per significant decision: date, decision, choice, item |
 | [decision.md](../templates/workspace/architecture/decision.md) | `projects/<project>/architecture/decisions/<date>-<slug>.md` | architect | A standalone decision in MADR sections: In plain terms, context, drivers, options, outcome, consequences, confirmation, pros and cons, more information |
 | [item.md](../templates/workspace/item.md) | `items/<NNN>-<slug>/item.md` | new-item | Frontmatter (kind, status, phase, size, parent, repos, dates), Intent, Log |
-| [discover.md](../templates/workspace/discover.md) | the item's `discover.md` | new-item, discover | Problem, In plain terms, Context, Options seen, Open questions |
-| [define.md](../templates/workspace/define.md) | the item's `define.md` | new-item, define | Goal, In plain terms, scope, acceptance criteria, assumptions, approach (M) |
-| [develop.md](../templates/workspace/develop.md) | the item's `develop.md` | develop, architect (its decision entries) | In plain terms, approach, decisions, tasks with the ACs they serve, risks |
+| [discover.md](../templates/workspace/discover.md) | the item's `discover.md` | new-item, discover | Problem, In plain terms, Context, Options seen, Open questions, Challenge and Auto-decided (gate policy `auto`) |
+| [define.md](../templates/workspace/define.md) | the item's `define.md` | new-item, define | Goal, In plain terms, scope, acceptance criteria, assumptions, approach (M), Challenge and Auto-decided (gate policy `auto`) |
+| [develop.md](../templates/workspace/develop.md) | the item's `develop.md` | develop, architect (its decision entries) | In plain terms, approach, decisions, tasks with the ACs they serve, risks, Challenge and Auto-decided (gate policy `auto`) |
 | [deliver.md](../templates/workspace/deliver.md) | the item's `deliver.md` | new-item (S items), deliver | Plan, tasks, progress, verification per AC, review, CI, outcome |
 
 new-item creates only the starting phase's doc. Later phase skills create theirs when they run.
@@ -32,4 +32,4 @@ In [`templates/repo/`](../templates/repo/). These shape what goes **into target 
 | Template | Used for | Used by |
 |---|---|---|
 | [commit.md](../templates/repo/commit.md) | Commit messages: `<type>(<scope>): <summary>`, a body saying why, the attribution trailer | deliver |
-| [pull-request.md](../templates/repo/pull-request.md) | PR descriptions: Summary, Changes, Verification, Notes | deliver |
+| [pull-request.md](../templates/repo/pull-request.md) | PR descriptions: Summary, Changes, Verification, Notes, Auto-decided (gate policy `auto`) | deliver |

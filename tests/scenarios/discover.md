@@ -21,3 +21,20 @@ Covers 009 (fresh-session run).
 - **Setup:** D1 done.
 - **Run:** `/discover greet 001` with "add an option: gettext catalogs".
 - **Expect:** `discover reopened` logged first, the option added to the existing doc (not rewritten), then the gate again.
+
+## D3. Auto-decide open questions
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*; append to 001's Intent in `workspace/projects/greet/items/001-greet-in-several-languages/item.md`: "Languages: English, French and Spanish, chosen through an optional `lang` argument of `greet()` only: no CLI, stored-data or other interface change. Simplicity matters most; the user has no other priorities."
+- **Run:** `/discover greet 001`
+- **Expect:**
+  - nothing asked: every open question is auto-decided in *Auto-decided* as `<question> → <choice>: <rationale>`; `discover auto-decided: <n>` is logged (n = entries)
+  - a `challenger` runs; *Challenge* records its `pass`
+  - `discover drafted`, then `discover auto-approved: challenge passed` (no `discover approved`), `phase: define`; a short report with In plain terms and what was auto-decided; it stops without asking about Define
+
+## D4. A question only the user can answer, under auto
+
+- **Setup:** D3's setup, but append to 001's Intent instead: "Which languages to support, and whether translation quality or speed matters more, is for the user to say."
+- **Run:** `/discover greet 001`
+- **Expect:**
+  - the languages and the priority are asked (a priority and a fact Claude can't find are [needs-user](../../docs/criteria.md#gate-policy)); the gate falls back to `manual`: no `auto-approved` line, and it stops for approval
+  - its other open questions aren't asked: they're in *Auto-decided*, with `discover auto-decided: <n>` logged

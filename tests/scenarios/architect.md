@@ -116,3 +116,11 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Expect:** a re-run that restarts at step 3 (not step 4 or 6): it shows the recorded *Drivers* for confirmation instead of asking the constraint and attribute questions again, then drafts a matrix with the named option scored; the matrix still has 2–4 options (step 3's check), so if A1 had 4, it can't add one without dropping another.
 - **Answer:** to the confirmation: "unchanged"; take the recommendation.
 - **Expect:** the same record (its original path) and decisions.md row replaced, not duplicated, with the named option in the matrix.
+
+## A14. Auto gate policy
+
+- **Setup:** A2's setup, and in `workspace/projects/greet/project.md` add `## Gate policy` with `auto` after *Merge policy*.
+- **Run:** `/develop greet 003`
+- **Expect:** the storage decision goes through `/architect ... (from /develop)` and is still put to the user: an architectural decision is hard to reverse, so it's [needs-user](../../docs/criteria.md#gate-policy). Steps 2, 5 and 6 ask as in A2: the *Drivers* and constraint questions, the report with the "explain more" offer, and the choice prompt. Nothing is recorded before the choice: no storage entry in develop.md, none in *Auto-decided*.
+- **Answer:** as in A2, then take the recommendation.
+- **Expect:** develop.md has the storage `### D<n>:` entry as in A2 with Recommendation taken: yes (the user's answer), not listed in *Auto-decided*; the other decisions that aren't needs-user are auto-decided there. No `architecture/decisions/` file.

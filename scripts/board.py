@@ -20,7 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
-PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|waived)\b")
+PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 
 
@@ -71,9 +71,9 @@ def next_action(meta, log):
         cause = next((e[len("blocked: "):] for _, e in reversed(log) if e.startswith("blocked:")), "see log")
         return f"Resolve the block ({cause}), then resume", "you"
     events = [m.group(2) for _, e in log if (m := PHASE_EVENT.match(e)) and m.group(1) == phase]
-    # Approved per docs/criteria.md#phase-state: approved or waived, with no later reopened.
+    # Approved per docs/criteria.md#phase-state: approved, auto-approved or waived, with no later reopened.
     # Deliver's authorization can never be waived, so a deliver waiver is ignored.
-    approvals = ("approved",) if phase == "deliver" else ("approved", "waived")
+    approvals = ("approved",) if phase == "deliver" else ("approved", "auto-approved", "waived")
     last_approval = max((i for i, e in enumerate(events) if e in approvals), default=-1)
     last_reopen = max((i for i, e in enumerate(events) if e == "reopened"), default=-1)
     if last_approval > last_reopen:
@@ -85,8 +85,13 @@ def next_action(meta, log):
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
                                                             "PR opened", "waiting on ", "unblocked"))]
         last = deliver_lines[-1] if deliver_lines else ""
+        # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
+        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|deliver authorized: standing\b", e) for _, e in log)
+        where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
+        flag = f" · review auto-decisions in the {where}" if auto else ""
         if last.startswith("waiting on you:"):
-            return last[len("waiting on you: "):].strip() or "See the log", "you"
+            what = last[len("waiting on you: "):].strip() or "See the log"
+            return what + (flag if "merge" in what.lower() else ""), "you"
         if last.startswith("waiting on items:"):
             return f"Wait for items {last[len('waiting on items: '):].strip()}", "items"
         if not any(e.startswith("deliver authorized") for e in deliver_lines):
@@ -96,7 +101,7 @@ def next_action(meta, log):
         if last.startswith("review: failed"):
             return "Fix the findings (/deliver), or accept them", "you"
         if last.startswith("review:"):
-            return "Merge, or resume /deliver", "you"
+            return "Merge, or resume /deliver" + flag, "you"
         return "Resume /deliver", "claude"
     if latest is None:
         return f"Run /{phase}", "claude"

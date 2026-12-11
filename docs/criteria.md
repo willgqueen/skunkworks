@@ -1,6 +1,6 @@
 # Criteria
 
-The single source for every condition that skills and the process branch on. Skills link here instead of restating rules. Change a definition here, and every skill that uses it follows.
+The single source for every condition that skills and the process branch on. Skills link here instead of restating rules.
 
 Numbers marked *(provisional)* are starting guesses. They must be calibrated against real work; see [Calibration](#calibration).
 
@@ -13,7 +13,7 @@ Numbers marked *(provisional)* are starting guesses. They must be calibrated aga
   - Not one: the repo's own setup, meaning packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps for it, like Poetry's), what their own install steps download, and the download caches its package manager fills.
   - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`), or a toolchain the repo pins. Checks run with every tool or toolchain auto-fetch off that the tooling allows (for example `RUSTUP_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `UV_PYTHON_DOWNLOADS=never`, `COREPACK_ENABLE_NETWORK=0`, `npm_config_yes=false`); a fetch that can't be turned off, such as `./gradlew`'s, is a host change to ask about.
   - It needs the user's explicit approval of that change (what, where, and how it's installed); deliver's per-item authorization never covers one.
-- **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends an innovation token, of about three per project *(provisional)*. Each one must be justified by the product's real differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
+- **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends an innovation token, of about three per project *(provisional)*. Each must be justified by the product's real differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
 - **On the standard CI:** the CI caller's three `uses:` lines (stack, `ci-workflow-lint.yml`, `ci-gate.yml`) call skunkworks' workflows from the owner of skunkworks' `origin`.
 - **Owns its CI:** all three of those `uses:` lines call local `./.github/workflows/` files.
 - **Partly owned:** a caller with at least one local `./.github/workflows/` `uses:` line that doesn't own its CI: some lines call skunkworks' workflows (from any owner), or a standard line is missing.
@@ -49,12 +49,11 @@ Check for L first, then S. Anything else is M.
   - no new dependencies
   - no risk area
   - one commit
-- **M:** everything else.
 - An initiative is always L.
 
 **Too thin to size:** you can't say what changes or roughly where. Ask one question; don't guess.
 
-**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition holds any longer for an L item, or all S conditions turn out to hold for an M item. Recommend re-sizing; only change the size with the user's agreement, and log it as `- <date>: re-sized <old>→<new>: <condition that triggered it>`.
+**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition holds any longer for an L item, or all S conditions turn out to hold for an M item. Recommend re-sizing; change the size only with the user's agreement, and log it as `- <date>: re-sized <old>→<new>: <condition that triggered it>`.
 
 ## Splitting
 
@@ -114,10 +113,19 @@ Kind is the type of work, regardless of size.
 
 ## Phase state
 
-- **Phase approved:** `item.md`'s log has a `- <date>: <phase> approved` or `- <date>: <phase> waived: <reason>` line with no later `<phase> reopened` line. Approval and waivers come only from the user.
-- **Waived:** the user explicitly skipped a phase's gate. A waived phase counts as approved, and its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived.
+- **Phase approved:** `item.md`'s log has a `- <date>: <phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened` line. Approval and waivers come only from the user, except [auto-approval](#gate-policy).
+- **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived, except by the [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line. A phase doc that only holds template text (as new-item creates it) is not drafted.
-- **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first, so the old approval no longer counts.
+- **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first.
+
+## Gate policy
+
+project.md's *Gate policy*: `manual` (the default) or `auto`.
+
+- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes (logged `auto-approved: challenge passed`) when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section, reviewed at the PR (local only: the merge report).
+- **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
+- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
 
 ## Definitions of done
 
@@ -164,8 +172,8 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - **Stale item:** `proposed`, with no log line in the last 30 days *(provisional)*; `handoff:` lines don't count.
 - **Stale project.md:** last refreshed more than 30 days ago *(provisional)*, or the current work found it wrong.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **20,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions are truncated past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; a starting guess, no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or at item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **20,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
 
@@ -178,13 +186,13 @@ Every review, audit, verification or research sweep:
 2. **Accounts for every entry** before reporting: covered, or excluded with a stated reason.
 3. **Reports coverage** as `<covered>/<total>`.
 
-Anything less is **incomplete**, and is reported as incomplete, never as done or passed. An empty scope is reported as such, never as complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)* and run in waves, never sampled or truncated. A missing entry gets at most **two re-runs** before the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary or generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
+Anything less is **incomplete**, never reported as done or passed. An empty scope is reported as empty, never complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)* and run in waves, never sampled or truncated. A missing entry gets at most **two re-runs** before the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary, generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
 
 ## Agents and parallelism
 
-The roster of agents, with each one's role, model, effort and tools, is in [agents.md](agents.md). Skills spawn only agents from the roster. The only model a skill ever passes is the upgrade below; otherwise the agent's frontmatter decides.
+The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skills spawn only roster agents, and pass a model only for the upgrade below.
 
-- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run (a no-op for agents whose default is already opus). Built-in agents (Explore, Plan) keep their own defaults.
+- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run. Built-in agents (Explore, Plan) keep their own defaults.
 - **Parallel cap:** at most **4** agents running at once per skill *(provisional)*.
 - **Fan out** only when all of these hold. Otherwise, work in sequence.
   - the pieces of work are independent: no shared files to edit, no ordering between them, and no shared build output, caches, ports or databases
@@ -195,14 +203,14 @@ The roster of agents, with each one's role, model, effort and tools, is in [agen
   - M: three finders: correctness + tests; design and consistency + compatibility and docs; security + performance and reliability
   - L or a risk area: one finder per dimension, in waves up to the cap
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
-- **Always sequential:** deliver's tasks (one commit per task, in dependency order) and every gate.
+- **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.
 
 ## Calibration
 
-The provisional numbers above are guesses until they're tested against sustained use. Calibrate them using completed items as evidence, not intuition.
+Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either condition suggest calibrating; they don't calibrate on their own.
+**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
 
 **Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
 - Starting size vs. final size, and the `re-sized` log lines with their triggers
@@ -214,15 +222,15 @@ The provisional numbers above are guesses until they're tested against sustained
 - `handoff:` log lines per trigger, and slips (corrections, stale specs) before and after them
 - Agent runs per skill, the model used, and, for agents whose default isn't opus, whether upgraded runs found more (review findings, failed verifications) than default runs
 
-**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each change to a number, with its evidence, and lets the user approve. Record approved changes below, describing the evidence rather than citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when the evidence shows they misclassify work.
+**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each number change, with evidence, for approval. Record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
 ### Calibration history
 
 | Date | Change | Evidence |
 |---|---|---|
 | 2026-10-23 | Initial values set | None yet: starting guesses |
-| 2026-10-24 | L condition narrowed: ≥2 modules counts only with a shared contract between them; uniform mechanical edits and docs-only changes don't count | a mechanical rename sized L while other multi-folder items were M; "module" was undefined (tidy, 2026-10-24) |
-| 2026-10-24 | Every provisional number kept | 15 items, all single-repo, one day, no splits or re-sizes: too little spread to move any number (tidy, 2026-10-24) |
-| 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and the ~300-line task size couldn't be checked (tidy, 2026-10-24) |
-| 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy, 2026-10-24) |
-| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from the 2026-10-24 tidy, decided while building the skill test harness; the budget comes from that harness's discover |
+| 2026-10-24 | L condition narrowed: ≥2 modules counts only with a shared contract between them; uniform mechanical edits and docs-only changes don't count | a mechanical rename sized L while other multi-folder items were M; "module" was undefined (tidy) |
+| 2026-10-24 | Every provisional number kept | 15 items, all single-repo, one day, no splits or re-sizes: too little spread to move any number (tidy) |
+| 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and the ~300-line task size couldn't be checked (tidy) |
+| 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy) |
+| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from that tidy, decided while building the skill test harness, whose discover set the budget |

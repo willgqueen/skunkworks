@@ -13,3 +13,9 @@
 <!-- Directions worth considering; no commitment yet. -->
 
 ## Open questions
+
+## Challenge
+<!-- Gate policy auto only: each challenger verdict, its findings and how each was fixed. -->
+
+## Auto-decided
+<!-- Gate policy auto only: <question or decision> → <choice>: <rationale>. -->

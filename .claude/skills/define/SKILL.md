@@ -26,7 +26,7 @@ For items with repos, read the code the work will touch (read-only): the current
 ## 3. Close the gaps
 
 List what's ambiguous, then sort it:
-- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user. Ask all of these at once (at most four questions), each with concrete options and a recommended one.
+- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user. Ask all of these at once (at most four questions), each with concrete options and a recommended one. Under gate policy `auto`, ask only the [needs-user](../../../docs/criteria.md#gate-policy) ones; the rest are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
 - **[Minor gap](../../../docs/criteria.md#gaps):** take the default and record it under *Assumptions*.
 
 Never invent requirements the user didn't ask for. If something would be nice to have, put it under *Out of scope*, or mention it in your report.
@@ -56,7 +56,7 @@ Run the **split** skill on the draft spec.
 
 ## 6. Gate
 
-Open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to define.md, the goal, how many acceptance criteria there are, the main scope decisions, and every assumption. Ask the user to approve the spec or request changes. **Stop here.**
+[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to define.md, the goal, how many acceptance criteria there are, the main scope decisions, and every assumption. Ask the user to approve the spec or request changes. **Stop here.**
 
 When the user approves:
 - Add the log line `- <date>: define approved` and set `phase` to the next phase: **develop** for L features and tasks, **deliver** for M items, investigations and initiatives.

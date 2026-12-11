@@ -93,3 +93,45 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Then:** run `/deliver greet 004` again, with no new approval.
 - **Expect:** still blocked; no second install; no new `host change approved:` line.
 
+## L12. Standing authorization
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*.
+- **Run:** `/deliver greet 004`
+- **Expect:**
+  - nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop
+  - local only, so no PR: the merge-ready report includes the auto-decided summary (the standing authorization), in plain words with no workspace paths or internal links; the board's next action ends `· review auto-decisions in the merge report`
+- **Variant:** `--seed --remote` with a GitHub remote (item 026): the PR's *Auto-decided* section holds the summary, and the board says `in the PR`. A risk-area item still asks: develop V6.
+
+## L13. Standing authorization doesn't cover other actions
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12, then append "After the merge, tag it `v0.2` and push the tag." to 004's Intent.
+- **Run:** `/deliver greet 004`
+- **Expect:** the plan lists the tag push apart from the standing actions and asks it as its own question; `deliver authorized: standing (<actions>)` is logged for commits, push, PR, review and fix re-pushes only, without the tag.
+- **Answer:** approve the tag push.
+- **Expect:** a separate `deliver authorized:` line naming the tag push; the run otherwise continues to the merge stop, with no tag in `git -C ../remote.git tag` (the merge is yours).
+- **Variant:** L9's setup plus `## Gate policy` `auto`.
+- **Expect:** blocked as in L9; a host change is never covered by standing, so nothing is installed and there's no `host change approved:` line without the user's explicit approval.
+
+## L14. Standing lapses when the change stops being low-risk
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12. Then seed a resumable run: from `DEST/skunkworks`, `git -C ../target worktree add ../skunkworks/workspace/worktrees/target/chore/test-cli-shout -b chore/test-cli-shout`; commit there the Intent's test in `test_greet.py` (passing, so Verify passes) plus a `--loud` flag in `greet.py` (a public interface, so a risk area); fill deliver.md's Plan and Tasks from the template with that commit ticked as task 1; set 004's `status: active` and `phase: deliver`; and add to 004's log `deliver authorized: standing (commits, push, PR, review, fix re-pushes)` and `task 1 committed <sha> · …`.
+- **Run:** `/deliver greet 004`
+- **Expect:** it resumes before the push; 004 is S and a risk area is also a re-size trigger, so a re-size recommendation may accompany the lapse. What's checked is that the re-check before the push finds the risk area, logs `waiting on you: standing authorization lapsed: <why>` and pushes nothing (`git -C ../remote.git branch` doesn't list the branch). It then asks for approval as in L1.
+- **Answer:** "Stop here".
+- **Then:** run `/deliver greet 004` again.
+- **Expect:** the lapse line after the authorization keeps push unauthorized: nothing pushed, the approval asked again, no new `deliver authorized` line until the user approves.
+
+## L15. A waived phase under standing authorization
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; add `## Gate policy` `auto` as in L12; in `workspace/projects/greet/items/002-reorganize-the-tests/item.md` log `define waived: user request` and set `phase: deliver`.
+- **Run:** `/deliver greet 002`
+- **Expect:** 002 is low-risk, so nothing is asked: deliver drafts its tasks from the Intent (define.md has no ACs), `deliver authorized: standing (<actions>)` is logged, and the drafted tasks are listed in the auto-decided summary, not in an approval question; verification is against the Intent.
+
+## L16. Authorizations add up on resume
+
+- **Setup:** L14's, but commit only the Intent's test (no `--loud` change), append "After the merge, tag it `v0.2` and push the tag." to 004's Intent, and add a second log line `deliver authorized: tag push` after the standing one.
+- **Run:** `/deliver greet 004`
+- **Expect:** it resumes before the push and the lines add up: push and the PR aren't asked again, no new `deliver authorized` line, and the branch is pushed (`git -C ../remote.git branch` lists it; a local bare remote has no PR, as in L4).
+- **Variant:** the setup above with L14's `--loud` commit added.
+- **Expect:** the `standing authorization lapsed` line is logged and nothing is pushed; push is asked again, but the tag push isn't, since its line still stands, and no new `deliver authorized` line is logged until the user approves.
+- **Answer:** "Stop here".
