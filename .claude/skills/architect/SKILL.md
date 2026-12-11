@@ -49,7 +49,7 @@ Ask the user to choose an option, and offer "explain more". On "explain more", w
 
 ## 6. Choose
 
-The user chooses. Nothing is recorded before that. If they choose none, record nothing; within develop the decision stays open and develop asks how to proceed.
+The user chooses (unless step 1's auto path took the recommendation). Nothing is recorded before that. If they choose none, record nothing; within develop the decision stays open and develop asks how to proceed.
 
 ## 7. Record
 

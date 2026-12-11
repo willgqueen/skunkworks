@@ -80,11 +80,11 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 Read project.md's *Gate policy* (missing means `manual`).
 
 - **`manual`:** report and ask as the skill's gate says, then stop.
-- **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section: the verdict, its findings and how each was fixed.
-  - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`.
-  - **`pass` with a [needs-user](criteria.md#gate-policy) condition** (the challenger's, or one found while drafting): continue as `manual`, asking only about those.
-  - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms and what was auto-decided. Then carry on to the next phase as [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) does.
-- **Under `auto`, questions** in the phase (including the approval step's offers) that aren't [needs-user](criteria.md#gate-policy) take the recommendation instead of being asked, and go in the doc's *Auto-decided* section: `<question or decision> → <choice>: <rationale>`. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
+- **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
+  - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.
+  - **`pass` with a needs-user condition** (the challenger's, or yours): continue as `manual`, asking only about those.
+  - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms and what was auto-decided, then stop; [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) carries on.
+- **Under `auto`, questions** in the phase (including the approval step's offers) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
 
 ### Hand off
 

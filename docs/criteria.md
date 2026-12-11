@@ -2,7 +2,7 @@
 
 The single source for every condition that skills and the process branch on. Skills link here instead of restating rules.
 
-Numbers marked *(provisional)* are starting guesses, to be calibrated against real work ([Calibration](#calibration)).
+Numbers marked *(provisional)* are starting guesses. They must be calibrated against real work; see [Calibration](#calibration).
 
 ## Building blocks
 
@@ -122,8 +122,8 @@ Kind is the type of work, regardless of size.
 
 project.md's *Gate policy*: `manual` (the default) or `auto`.
 
-- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes with `- <date>: <phase> auto-approved: challenge passed` when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged, up to **2** re-runs *(provisional)*; then the user decides.
-- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, or a question only the user can answer (priorities, scope, facts Claude can't find). Other [significant decisions](#decisions) and open questions take the recommendation and are listed in the phase doc's *Auto-decided* section for review at the PR.
+- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes (logged `auto-approved: challenge passed`) when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged, up to **2** re-runs *(provisional)*; then the user decides.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, take the recommendation and go in the phase doc's *Auto-decided* section, reviewed at the PR.
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules; merges, the [merge rule](#merge-rule).
 
@@ -139,7 +139,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
   - review passed, or its findings resolved or explicitly accepted by the user
   - merged into the default branch
   - worktree removed, item archived
-- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check), plus a recommendation. Recommended follow-up work is proposed as items.
+- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs a tool that isn't available, plus a recommendation. Recommended follow-up work is proposed as items.
 - **Initiative:** every child item is done or dropped, and the initiative's own acceptance criteria are verified.
 
 ### By repo setup
@@ -208,9 +208,9 @@ The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skil
 
 ## Calibration
 
-Calibrate the provisional numbers using completed items as evidence, not intuition.
+Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either condition suggest calibrating, never calibrate on their own.
+**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
 
 **Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
 - Starting size vs. final size, and the `re-sized` log lines with their triggers
@@ -222,15 +222,15 @@ Calibrate the provisional numbers using completed items as evidence, not intuiti
 - `handoff:` log lines per trigger, and slips (corrections, stale specs) before and after them
 - Agent runs per skill, the model used, and, for agents whose default isn't opus, whether upgraded runs found more (review findings, failed verifications) than default runs
 
-**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each change to a number, with its evidence, and lets the user approve. Record approved changes below, describing the evidence rather than citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when the evidence shows they misclassify work.
+**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each change to a number, with its evidence, and lets the user approve. Record approved changes below, describing the evidence rather than citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
 ### Calibration history
 
 | Date | Change | Evidence |
 |---|---|---|
 | 2026-10-23 | Initial values set | None yet: starting guesses |
-| 2026-10-24 | L condition narrowed: ≥2 modules counts only with a shared contract between them; uniform mechanical edits and docs-only changes don't count | a mechanical rename sized L while other multi-folder items were M; "module" was undefined (tidy, 2026-10-24) |
-| 2026-10-24 | Every provisional number kept | 15 items, all single-repo, one day, no splits or re-sizes: too little spread to move any number (tidy, 2026-10-24) |
-| 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and the ~300-line task size couldn't be checked (tidy, 2026-10-24) |
-| 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy, 2026-10-24) |
-| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from the 2026-10-24 tidy, decided while building the skill test harness; the budget comes from that harness's discover |
+| 2026-10-24 | L condition narrowed: ≥2 modules counts only with a shared contract between them; uniform mechanical edits and docs-only changes don't count | a mechanical rename sized L while other multi-folder items were M; "module" was undefined (tidy) |
+| 2026-10-24 | Every provisional number kept | 15 items, all single-repo, one day, no splits or re-sizes: too little spread to move any number (tidy) |
+| 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and the ~300-line task size couldn't be checked (tidy) |
+| 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy) |
+| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from that tidy, decided while building the skill test harness, whose discover set the budget |
