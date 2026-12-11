@@ -128,7 +128,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 | **Asks** | The constraints and quality attributes it can't find, and confirmation of recorded drivers it reuses |
 | **Calls** | develop, when an item is named and develop isn't the caller |
 | **Agents** | architect (drafts), then researcher, one per option with facts to check, in parallel |
-| **Gate** | You choose an option (or "explain more"); nothing is recorded before, even under [gate policy](criteria.md#gate-policy) `auto` (architectural decisions need you). Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
+| **Gate** | You choose an option (or "explain more"); nothing is recorded before, even under [gate policy](criteria.md#gate-policy) `auto` (it needs you). Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
 
 ## deliver
 
@@ -139,6 +139,6 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` |
 | **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); under [gate policy](criteria.md#gate-policy) `auto`, a standing authorization for a low-risk item instead. Merging follows the [merge rule](criteria.md#merge-rule) |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); under [gate policy](criteria.md#gate-policy) `auto`, a low-risk item's standing authorization covers its list (other outward actions are still asked). Merging follows the [merge rule](criteria.md#merge-rule) |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).

@@ -115,6 +115,7 @@ class NextActionTable(unittest.TestCase):
         self.expect("048", "Merge, or resume /deliver · review auto-decisions in the PR", "you")
         self.expect("049", "merge PR u · review auto-decisions in the PR", "you")
         self.expect("050", "merge PR v · review auto-decisions in the PR", "you")
+        self.expect("052", "merge branch b · review auto-decisions in the merge report", "you")
         self.expect("007", "Merge, or resume /deliver", "you")
         self.expect("012", "AC3 pending (needs a GPU)", "you")
 

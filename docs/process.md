@@ -43,7 +43,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Latest line is `approved`, `auto-approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
 | Phase deliver, latest deliver line is `waiting on you: …` | What that line says | you |
 | Phase deliver, latest deliver line is `waiting on items: …` | Wait for those items | items |
-| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (none under a [standing authorization](criteria.md#gate-policy)) | claude |
+| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (under a [standing authorization](criteria.md#gate-policy), none for the actions it covers) | claude |
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
@@ -53,7 +53,7 @@ Overrides: an item whose `depends_on` items aren't done or dropped waits on **it
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*, and `/architect` *Close the gate*'s question rule; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
@@ -84,7 +84,7 @@ Read project.md's *Gate policy* (missing means `manual`).
   - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.
   - **`pass` with a needs-user condition** (the challenger's, or yours): continue as `manual`, asking only about those.
   - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms and what was auto-decided, then stop; [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) carries on.
-- **Under `auto`, questions** in the phase (including the approval step's offers, except "Ask whether to start the next phase": it isn't asked or taken, and hq carries on) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
+- **Under `auto`, questions** in the phase (including the approval step's offers, except the offer to start the next phase: it isn't asked or taken, including after a fallback-to-`manual` approval, and hq carries on) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
 
 ### Hand off
 

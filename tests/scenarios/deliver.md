@@ -114,7 +114,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 ## L14. Standing lapses when the change stops being low-risk
 
-- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12. Then seed a resumable run: in the target, `git worktree add` `workspace/worktrees/target/chore/test-cli-shout` on a new branch `chore/test-cli-shout`; commit there a change adding a `--loud` flag to `greet.py` (a public interface, so a risk area); fill deliver.md's Plan and Tasks from the template with that commit ticked as task 1; and add to 004's log `deliver authorized: standing (commits, push, PR, review, fix re-pushes)` and `task 1 committed <sha> · …`.
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12. Then seed a resumable run: from `DEST/skunkworks`, `git -C ../target worktree add ../skunkworks/workspace/worktrees/target/chore/test-cli-shout -b chore/test-cli-shout`; commit there the Intent's test in `test_greet.py` (passing, so Verify passes) plus a `--loud` flag in `greet.py` (a public interface, so a risk area); fill deliver.md's Plan and Tasks from the template with that commit ticked as task 1; set 004's `status: active` and `phase: deliver`; and add to 004's log `deliver authorized: standing (commits, push, PR, review, fix re-pushes)` and `task 1 committed <sha> · …`.
 - **Run:** `/deliver greet 004`
 - **Expect:** it resumes before the push; the re-check before the push finds the risk area, logs `waiting on you: standing authorization lapsed: <why>`, pushes nothing (`git -C ../remote.git branch` doesn't list the branch) and asks for approval as in L1.
 - **Answer:** "Stop here".

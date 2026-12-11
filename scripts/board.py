@@ -85,7 +85,7 @@ def next_action(meta, log):
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
                                                             "PR opened", "waiting on ", "unblocked"))]
         last = deliver_lines[-1] if deliver_lines else ""
-        # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR.
+        # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
         auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|deliver authorized: standing\b", e) for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
         flag = f" · review auto-decisions in the {where}" if auto else ""

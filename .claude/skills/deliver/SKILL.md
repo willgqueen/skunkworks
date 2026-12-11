@@ -23,7 +23,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
   - L feature or task: develop approved
 
   If the item isn't ready, say what's missing and stop.
-- **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. The latest `deliver authorized` line is the one in force; a `standing authorization lapsed` line after it means push isn't authorized until the user approves (then log a normal `deliver authorized: <actions>`).
+- **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. `deliver authorized` lines add up (separate approvals are separate lines); a `standing authorization lapsed` line ends only the standing one: push isn't authorized until the user approves (then log a normal `deliver authorized: <actions>`).
 - **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop.
 
 Refer to acceptance criteria as **AC1, AC2, …**, numbered by their order in define.md.
