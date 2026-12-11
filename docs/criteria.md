@@ -42,9 +42,9 @@ Check for L first, then S. Anything else is M.
   - it spans ≥2 repos, or ≥2 modules and changes a shared contract between them; uniform mechanical edits and docs-only changes don't count (skills and agents are code, not docs)
   - it touches a risk area
   - it needs a new dependency, service or infrastructure
-  - it will likely take more than ~6 tasks *(provisional)*
+  - it will likely take more than ~6 planned tasks (not review-fix tasks) *(provisional)*
 - **S** if *all* of these hold:
-  - the files can be named: ≤3 files in one module *(provisional)*
+  - the files can be named: ≤6 files in one module, or any number for a uniform mechanical edit *(provisional)*
   - the change fits in one sentence
   - no new dependencies
   - no risk area
@@ -58,7 +58,7 @@ Check for L first, then S. Anything else is M.
 ## Splitting
 
 - **Too big for one item** (propose a split) if any of these hold:
-  - more than ~8 tasks *(provisional)*
+  - more than ~8 planned tasks (not review-fix tasks) *(provisional)*
   - more than ~12 acceptance criteria *(provisional)*
   - ≥3 repos *(provisional)*
   - a too-big signal
@@ -169,10 +169,10 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 
 ## Context
 
-- **Stale item:** `proposed`, with no log line in the last 30 days *(provisional)*; `handoff:` lines don't count.
+- **Stale item:** `proposed` or `active`, with no log line in the last 30 days *(provisional)*; `handoff:` lines don't count.
 - **Stale project.md:** last refreshed more than 30 days ago *(provisional)*, or the current work found it wrong.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **20,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **24,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
 - **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
@@ -210,7 +210,7 @@ The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skil
 
 Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 10 items have reached `done` since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
+**When:** after 20 items have reached `done` *and* at least 14 days have passed since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
 
 **Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
 - Starting size vs. final size, and the `re-sized` log lines with their triggers
@@ -234,3 +234,9 @@ Calibrate the provisional numbers from completed items, not intuition.
 | 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and the ~300-line task size couldn't be checked (tidy) |
 | 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy) |
 | 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from that tidy, decided while building the skill test harness, whose discover set the budget |
+| 2026-12-11 | S file cap 3 → 6 files in one module; any number for a uniform mechanical edit | 4 of 10 S items had 4–9 files (mechanical swaps, or code plus tests and docs), and none needed re-sizing (tidy) |
+| 2026-12-11 | The ~6 (L) and ~8 (split) task thresholds count planned tasks, not review-fix tasks | Review-fix tasks inflated totals; planned counts stayed within the caps (tidy) |
+| 2026-12-11 | Calibration trigger 10 → 20 items done, and at least 14 days since the last calibration | Calibrations ran at 15 and 28 items done; 11 items once closed in one day (tidy) |
+| 2026-12-11 | Stale items include `active`, not only `proposed` | Two items waiting on the user went 31 days unflagged because only proposed items counted (tidy) |
+| 2026-12-11 | criteria.md size budget 20,000 → 24,000 characters | Trims to fit 20,000 dropped meaning and had to be restored (tidy) |
+| 2026-12-11 | Other provisional numbers kept | Most have no or thin data: no token, CI-override, repo-count, hand-off or cost data yet (tidy) |
