@@ -35,7 +35,7 @@ A repo calls them from a thin workflow made from [`ci/templates/ci.yml`](../ci/t
 - **`timeout-minutes`** on every job (8 for stage jobs, 2 for the gate, so the critical path stays within 10); **`concurrency`** cancels superseded PR runs.
 - **Time budget:** as short as possible; put slow suites on a schedule.
 - **Flaky tests:** quarantine and track them; bounded, reported retries only.
-- **Branch protection:** a ruleset on the default branch requiring `ci-ok / ok` from GitHub Actions, set by `/ci` only with your approval per repo.
+- **Branch protection:** a ruleset on the default branch requiring `ci-ok / ok` from GitHub Actions, set by `/ci` only with your approval per repo. skunkworks' own `main` also blocks force-push and deletion in the same no-bypass ruleset as `ci-ok`, and a second ruleset requires a PR approved by a code owner ([`CODEOWNERS`](../.github/CODEOWNERS): the owner), bypassed only by the repo admin role in PR-only mode. So others' PRs (Renovate included) need the owner's approval; the owner merges their own through the bypass once `ci-ok / ok` passes, and a failing `ci-ok` blocks every merge.
 - **Auto-delete merged branches:** turn on the repo's "Automatically delete head branches" setting (`delete_branch_on_merge`); deliver only deletes the local branch, so this removes the merged PR branch on `origin`. Set by `/ci` only with your approval per repo.
 - **Use each language's standard tools**, exposed as the repo's own commands where it has them.
 - `python3 -I scripts/test.py` checks these rules on the files here (pins, downloads, timeouts, permissions, the gate).
