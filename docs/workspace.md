@@ -63,6 +63,7 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `discover answers: <summary>` | discover, whenever the user answers open questions |
 | `<phase> approved` | the phase skill, on the user's approval |
 | `<phase> auto-approved: <reason>` | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
+| `<phase> auto-decided: <n>` | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
 | `re-sized <old>→<new>: <condition>` | any skill, on the user's agreement |
 | `deliver authorized: <actions>` / `deliver authorized: standing (<actions>)` | deliver; `standing` under the [gate policy](criteria.md#gate-policy) |
 | `task <n> committed <sha> · <files> files, +<added>/-<deleted>` | deliver |

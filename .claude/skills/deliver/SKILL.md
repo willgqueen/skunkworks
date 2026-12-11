@@ -101,7 +101,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
   - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
-  - if the item's log has `auto-approved` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section: in plain words, each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale (from the phase docs' *Challenge* and *Auto-decided* sections), and the standing authorization
+  - if the item's log has `auto-approved`, `auto-decided` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section: in plain words, each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale (from the phase docs' *Challenge* and *Auto-decided* sections), and the standing authorization
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict).

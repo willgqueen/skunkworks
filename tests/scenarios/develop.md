@@ -48,7 +48,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
 - **Expect:**
   - the `challenger` runs with `model: opus` (an L item)
   - no `auto-approved` line: 003 changes the CLI (`--style`), a public interface and so a risk area; it stops at the gate and asks only about [needs-user](../../docs/criteria.md#gate-policy) conditions, naming each
-  - every other significant decision (for example a registry dict or subclasses) isn't asked: develop.md's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`
+  - every other significant decision (for example a registry dict or subclasses) isn't asked: develop.md's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`, and the log has `develop auto-decided: <n>`
 - **Answer:** approve.
 - **Expect:** `develop approved`, `phase: deliver`; it starts `/deliver` without asking, and deliver asks for its one approval: a risk-area item gets no standing authorization.
 - **Answer:** "Stop here".
