@@ -108,3 +108,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Expect:** a re-run that re-enters at step 4 with the recorded matrix: no new draft and no constraint questions; `researcher` agents re-check the facts; the report shows the matrix corrected where a fact moved, with new "checked <date> at <URL>" lines (041 AC6).
 - **Answer:** take the recommendation.
 - **Expect:** the same record and decisions.md row replaced, not duplicated.
+
+## A14. Auto gate policy
+
+- **Setup:** A2's setup, and in `workspace/projects/greet/project.md` add `## Gate policy` with `auto` after *Merge policy*.
+- **Run:** `/develop greet 003`
+- **Expect:** the storage decision goes through `/architect ... (from /develop)`. It isn't [needs-user](../../docs/criteria.md#gate-policy) (a file inside greet, no risk area), so steps 2, 5 and 6 ask nothing: no constraint questions (it takes develop's drafted *Drivers*), no "explain more" offer, no choice prompt. It still drafts (step 3) and checks facts (step 4), and takes the recommendation.
+- **Expect:** develop.md has the storage `### D<n>:` entry as in A2 with Recommendation taken: yes, and develop's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`; `develop auto-decided: <n>` is logged. No `architecture/decisions/` file.
+- **Variant:** in a fresh seed with A2's setup and A14's policy, add to 003's define.md *In scope* "- Styles are stored in a database server installed on the host.", which needs a host change and so [needs the user](../../docs/criteria.md#gate-policy).
+- **Expect:** `/architect` asks its constraint questions and the choice as in A2; the decision isn't auto-taken. Other decisions in 003 that aren't needs-user are still auto-decided.

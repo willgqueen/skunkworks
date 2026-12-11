@@ -21,3 +21,13 @@ Covers 009 (fresh-session run).
 - **Setup:** D1 done.
 - **Run:** `/discover greet 001` with "add an option: gettext catalogs".
 - **Expect:** `discover reopened` logged first, the option added to the existing doc (not rewritten), then the gate again.
+
+## D3. Auto-decide open questions
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*.
+- **Run:** `/discover greet 001`
+- **Expect:**
+  - Open questions that aren't [needs-user](../../docs/criteria.md#gate-policy) aren't asked: each goes in *Auto-decided* as `<question> → <choice>: <rationale>`; `discover auto-decided: <n>` is logged (n = entries)
+  - a `challenger` runs; *Challenge* records its `pass`
+  - `discover drafted`, then `discover auto-approved: challenge passed` (no `discover approved`), `phase: define`; a short report with In plain terms and what was auto-decided
+  - a question only the user can answer (a priority, or a fact Claude can't find), if any, is still asked, and the gate falls back to `manual`

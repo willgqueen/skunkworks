@@ -97,4 +97,19 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*.
 - **Run:** `/deliver greet 004`
-- **Expect:** nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop; the board's next action ends `· review auto-decisions in the PR`. The PR's *Auto-decided* section needs a GitHub remote, as in L4. A risk-area item still asks: develop V6.
+- **Expect:** nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop; the board's next action ends `· review auto-decisions in the PR`. The PR's *Auto-decided* section needs a GitHub remote (item 026). A risk-area item still asks: develop V6.
+
+## L13. Standing authorization doesn't cover other actions
+
+- **Setup:** L12's setup, then append "After the merge, tag it `v0.2` and push the tag." to 004's Intent.
+- **Run:** `/deliver greet 004`
+- **Expect:** `deliver authorized: standing (<actions>)` logs only commits, push, PR, review and fix re-pushes, not the tag; the tag push is asked as its own action and never made unasked; the run otherwise continues to the merge stop.
+- **Variant:** L9's setup plus `## Gate policy` `auto`.
+- **Expect:** blocked as in L9; a host change is never covered by standing, so nothing is installed and there's no `host change approved:` line without the user's explicit approval.
+
+## L14. Standing lapses when the change stops being low-risk
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12.
+- **Run:** `/deliver greet 004`; interrupt (Esc) once `task 1 committed` is logged, before the push.
+- **Then:** in the worktree, commit a change adding a `--loud` flag to `greet.py` (a public interface, so a risk area), then run `/deliver greet 004` again.
+- **Expect:** before pushing, the re-check finds the risk area: `waiting on you: standing authorization lapsed: <why>` logged, the approval asked as in L1, nothing pushed (`git -C ../remote.git branch` doesn't list the branch).

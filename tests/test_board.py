@@ -118,6 +118,9 @@ class NextActionTable(unittest.TestCase):
         self.expect("007", "Merge, or resume /deliver", "you")
         self.expect("012", "AC3 pending (needs a GPU)", "you")
 
+    def test_auto_flag_only_on_merge_waits(self):
+        self.expect("051", "answer the host question", "you")
+
     def test_render_and_json_fields(self):
         items, problems = board.collect(FIXTURE, self.TODAY, self.CRITERIA)
         self.assertIn("| ↳ ↳ 036 |", board.render(items, problems, 0, []))
