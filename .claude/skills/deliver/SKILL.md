@@ -122,7 +122,7 @@ Log `- <date>: merged <sha>`.
 If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged (`gh pr view <pr> --json state`, or `git -C <repo> branch --merged <default>`).
 
 **Close**, once the definition of done is met:
-1. Remove the worktree: `git -C <repo> worktree remove <path>`, and the item's review folders under `workspace/reviews/`. Delete the local branch with `git -C <repo> branch -d <branch>`, which only works once it's merged.
+1. Remove the worktree: `git -C <repo> worktree remove <path>`, and the item's review folder `workspace/reviews/<project>/<id>/` (and `<project>/` if that leaves it empty). For a Tidy item, also remove its `<date>-tidy` folder. Delete the local branch with `git -C <repo> branch -d <branch>`, which only works once it's merged.
 2. Complete the *Outcome*. For code items, add the PR link and the merge sha. For investigations, keep the findings already written there. For initiatives, summarize the children and their outcomes.
 3. Set `status: done`, log `- <date>: done`, and move the item folder to `workspace/archive/<project>/`.
 4. If the item has a parent, log `- <date>: child <NNN> done` in the parent.
