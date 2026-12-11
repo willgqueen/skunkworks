@@ -16,7 +16,7 @@ You implement exactly one task in a target repo's worktree. The session that cal
 
 ## Rules
 - Read the repo's `CLAUDE.md` and follow its conventions. Match the style of the surrounding code.
-- Follow the succinctness rule in skunkworks' CLAUDE.md. In practice: never comment more densely than the surrounding code.
+- Follow the succinctness rule in skunkworks' CLAUDE.md, including its comment rule (none by default; only a non-obvious why); a target repo's own convention overrides.
 - Change only files inside the worktree, and only what the task needs. No drive-by refactors and no unrelated fixes. Mention them in your report instead.
 - Never commit, push, create branches, or change git config.
 - Make no [host change](../../docs/criteria.md#building-blocks), and run checks with every auto-fetch off as it says. If a check needs a tool missing outside the repo's own setup, report it instead.
