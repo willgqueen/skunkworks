@@ -43,7 +43,7 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
    - **Tasks:** copied from develop.md (L), from define.md's approach (M), or one task from the Intent (S). If the phase that would supply them was [waived](../../../docs/criteria.md#phase-state), draft the tasks here from what does exist (define.md's criteria, or the Intent), and show them in the plan for approval.
    - **Branch:** follow the repo's convention if its CLAUDE.md or CONTRIBUTING states one; otherwise `<type>/<slug>` (`feat` for features; `fix`, `chore` or `refactor` for tasks).
 4. **Show the plan:** definition of done, worktree path, branch, tasks, and every outward action: commits, push, PR, review, and merge, saying whether the [merge rule](../../../docs/criteria.md#merge-rule) can allow deliver to merge or whether the user will. List any [host change](../../../docs/criteria.md#building-blocks) the item's Intent, spec or check commands already need (a fetch that can't be turned off, such as `./gradlew`; never for investigations) as its own question. For each one approved, log `- <date>: host change approved: <what> at <where> via <how>` and make it before [step 4](#4-build-one-task-at-a-time).
-5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit.
+5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. Under [gate policy](../../../docs/criteria.md#gate-policy) `auto`, a low-risk item whose only outward actions are commits, push, PR, review and fix re-pushes isn't asked: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue.
 
 ## 3. Create the worktree
 
@@ -101,6 +101,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
   - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
+  - if the item's log has `auto-approved` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section: in plain words, each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale (from the phase docs' *Challenge* and *Auto-decided* sections), and the standing authorization
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict).

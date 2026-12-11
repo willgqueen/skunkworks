@@ -32,4 +32,4 @@ In [`templates/repo/`](../templates/repo/). These shape what goes **into target 
 | Template | Used for | Used by |
 |---|---|---|
 | [commit.md](../templates/repo/commit.md) | Commit messages: `<type>(<scope>): <summary>`, a body saying why, the attribution trailer | deliver |
-| [pull-request.md](../templates/repo/pull-request.md) | PR descriptions: Summary, Changes, Verification, Notes | deliver |
+| [pull-request.md](../templates/repo/pull-request.md) | PR descriptions: Summary, Changes, Verification, Notes, Auto-decided (gate policy `auto`) | deliver |
