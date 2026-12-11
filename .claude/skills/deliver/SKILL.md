@@ -101,9 +101,9 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
   - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
-  - if the item's log has `auto-approved`, `auto-decided` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section: in plain words, each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale (from the phase docs' *Challenge* and *Auto-decided* sections), the standing authorization, and any tasks drafted after a waived phase
+  - if the item's log has `auto-approved`, `auto-decided` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section (the *auto-decided summary*): each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale, the standing authorization, and any tasks drafted after a waived phase. Summarize in plain words from the phase docs' *Challenge* and *Auto-decided* sections; no workspace paths, file:line locations into workspace docs, internal links or copied planning text ([containment rule](../../../docs/workspace.md#the-containment-rule))
   - log `- <date>: PR opened <url>`
-- **Local only:** no push or PR. The review covers the branch diff.
+- **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict).
   - If the verdict is `incomplete`, run `/review` again, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); if it's still incomplete, stop and log `waiting on you: review incomplete (<what's missing>)`. An incomplete review never counts toward the merge rule.
   - Fix Blocking findings as extra tasks through step 4, or record the user's explicit acceptance.
@@ -118,7 +118,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 
 Log `- <date>: merged <sha>`.
 
-If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. The next run checks whether it was merged (`gh pr view <pr> --json state`, or `git -C <repo> branch --merged <default>`).
+If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged (`gh pr view <pr> --json state`, or `git -C <repo> branch --merged <default>`).
 
 **Close**, once the definition of done is met:
 1. Remove the worktree: `git -C <repo> worktree remove <path>`, and the item's review folders under `workspace/reviews/`. Delete the local branch with `git -C <repo> branch -d <branch>`, which only works once it's merged.

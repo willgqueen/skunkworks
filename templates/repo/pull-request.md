@@ -16,7 +16,7 @@ Check against "Sensitive content" in docs/criteria.md before opening.
 <Follow-ups, known limits, anything a reviewer should look at closely. Leave out if empty.>
 
 ## Auto-decided
-<!-- Only when gates passed or decisions were made without the user. Plain words; no workspace paths, links or planning docs. -->
+<!-- Only when gates passed or decisions were made without the user. Plain words; no workspace paths, links or planning docs (deliver's step 6 rule). -->
 - <Gate passed automatically: what the challenge found and how it was fixed>
 - <Decision → choice: rationale>
 - <Actions authorized without asking>

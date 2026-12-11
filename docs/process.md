@@ -43,7 +43,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Latest line is `approved`, `auto-approved` or `waived` | Run the next phase for the item's size and kind (see [Sizing](#sizing)) | claude |
 | Phase deliver, latest deliver line is `waiting on you: …` | What that line says | you |
 | Phase deliver, latest deliver line is `waiting on items: …` | Wait for those items | items |
-| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval | claude |
+| Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (none under a [standing authorization](criteria.md#gate-policy)) | claude |
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |

@@ -2,7 +2,7 @@
 
 Named for Lockheed's Skunk Works, which was famous for keeping paperwork to a minimum. This one writes everything down.
 
-A control center for software work. Claude Code runs from this repo and takes ideas through discovery, specs, design and delivery in any repo under `~/repos`, the same way every time: tracked as items, decided at gates you approve, and documented as it goes.
+A control center for software work. Claude Code runs from this repo and takes ideas through discovery, specs, design and delivery in any repo under `~/repos`, the same way every time: tracked as items, decided at gates you approve (or, under [gate policy `auto`](docs/criteria.md#gate-policy), that the challenger passes), and documented as it goes.
 
 ## Quick start
 
@@ -52,6 +52,7 @@ Details for each: [docs/skills.md](docs/skills.md).
 | [architecture/](docs/architecture/) | Architecture reference guides |
 | [templates.md](docs/templates.md) | Every template and who uses it |
 | [review-rubric.md](docs/review-rubric.md) | What reviews check, severities, verdict |
+| [challenge-rubric.md](docs/challenge-rubric.md) | What the challenger checks at a planning gate, and its verdict |
 | [process.md](docs/process.md) | The method: phases, gates, sizing, next actions, the phase skills' shared steps |
 | [criteria.md](docs/criteria.md) | Every rule and threshold, and how they're calibrated |
 | [workspace.md](docs/workspace.md) | The local planning workspace and the log vocabulary |
