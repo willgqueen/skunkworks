@@ -128,16 +128,22 @@ def find_workspace(start=ROOT):
     return start / "workspace"
 
 
-def calibration_due(workspace, criteria_path):
+def calibration_due(workspace, criteria_path, today=None):
     """docs/criteria.md#calibration. Reads its thresholds from criteria.md."""
     text = criteria_path.read_text() if criteria_path.exists() else ""
     dates = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \|", text, re.M)
     done_at = re.search(r"after (\d+) items have reached `done`", text)
+    days_at = re.search(r"at least (\d+) days have passed", text)
     fired_at = re.search(r"trigger has fired (\d+) times", text)
-    if not (done_at and fired_at):
+    if not (done_at and days_at and fired_at):
         return ["can't read the calibration thresholds in docs/criteria.md#calibration"]
-    done_at, fired_at = int(done_at.group(1)), int(fired_at.group(1))
+    done_at, days_at, fired_at = int(done_at.group(1)), int(days_at.group(1)), int(fired_at.group(1))
     since = max(dates) if dates else "0000-00-00"
+    today = today or datetime.date.today()
+    try:
+        days_ok = not dates or (today - datetime.date.fromisoformat(since)).days >= days_at
+    except ValueError:
+        return [f"bad calibration date '{since}' in docs/criteria.md#calibration"]
     done, triggers = 0, {}
     for path in item_paths(workspace):
         try:
@@ -150,7 +156,7 @@ def calibration_due(workspace, criteria_path):
             if m and d >= since:
                 triggers[m.group(1)] = triggers.get(m.group(1), 0) + 1
     reasons = []
-    if done >= done_at:
+    if done >= done_at and days_ok:
         reasons.append(f"{done} items done since {since}")
     reasons += [f"re-size trigger '{t}' logged {n} times" for t, n in triggers.items() if n >= fired_at]
     return reasons
@@ -204,7 +210,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
             action += f" · children: {sum(s in closed for s in kids)}/{len(kids)}"
         last = max([d for d, text in log if not text.startswith("handoff:")] or [meta.get("created", "")])
         try:
-            stale = bool(days) and meta["status"] == "proposed" and (today - datetime.date.fromisoformat(last)).days > days
+            stale = bool(days) and meta["status"] in ("proposed", "active") and (today - datetime.date.fromisoformat(last)).days > days
         except ValueError:
             stale = False
             problems.append(f"{path.relative_to(workspace)}: bad date {last!r}")

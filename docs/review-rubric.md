@@ -16,7 +16,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - Fits the existing architecture and the design decisions; no unnecessary new abstraction or dependency.
 - Matches the repo's conventions (CLAUDE.md, linters, surrounding code).
 - No duplication of existing code that could be reused.
-- Succinct: no redundant comments, padded docs or restated rules ([CLAUDE.md](../CLAUDE.md#rules)).
+- Succinct: no comments beyond what CLAUDE.md's comment rule allows, padded docs or restated rules ([CLAUDE.md](../CLAUDE.md#rules)).
 
 ### Tests
 - New or changed behavior has tests that would fail without the change.

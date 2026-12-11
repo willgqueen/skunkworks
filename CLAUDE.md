@@ -22,7 +22,7 @@ The control center for orchestrating software work (ideation → planning → ar
 
 ## Rules
 
-- **Be succinct and direct in everything.** Write the shortest complete version of code, comments, docs, specs and replies. Comment only where the code isn't self-explanatory. No restating, hedging or filler.
+- **Be succinct and direct in everything.** Write the shortest complete version of code, comments, docs, specs and replies. Code comments: none by default; only a non-obvious why (constraint, workaround, external reason), never what the code does, since comments drift from the code; a target repo's own convention overrides. No restating, hedging or filler.
 - Specs, plans, notes and logs live only in `workspace/`; target repos receive only their own code, tests and docs ([containment rule](docs/workspace.md#the-containment-rule)).
 - When working in a target repo, use absolute paths (`git -C <repo>`, or `cd` in the same command), and follow that repo's own `CLAUDE.md`. Read it explicitly, because files in additional directories may not load automatically.
 - Build bottom-up: a new composite workflow should call existing skills, not duplicate them.

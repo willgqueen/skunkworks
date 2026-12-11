@@ -128,14 +128,15 @@ class NextActionTable(unittest.TestCase):
         self.assertIn("| ↳ ↳ 036 |", board.render(items, problems, 0, []))
         self.assertEqual((self.items["032"]["parent"], self.items["032"]["depends_on"]), ("030", ["031"]))
 
-    def test_stale_proposed_items(self):
+    def test_stale_items(self):
         at_30 = {i["id"] for i in board.collect(FIXTURE, self.TODAY + board.datetime.timedelta(days=30), self.CRITERIA)[0] if i["stale"]}
         self.assertNotIn("002", at_30)
         later = board.collect(FIXTURE, self.TODAY + board.datetime.timedelta(days=31), self.CRITERIA)[0]
         stale = {i["id"] for i in later if i["stale"]}
         self.assertIn("002", stale)  # its only recent line is a handoff line
         self.assertIn("043", stale)  # no log lines: falls back to created
-        self.assertNotIn("004", stale)  # active, not proposed
+        self.assertIn("004", stale)  # active items count too
+        self.assertNotIn("001", stale)  # blocked items aren't stale
         self.assertEqual({i for i, item in self.items.items() if item["stale"]}, {"043"})
 
     def test_done_lines(self):
@@ -194,7 +195,7 @@ class NextActionTable(unittest.TestCase):
 
 
 class CalibrationDue(unittest.TestCase):
-    CRITERIA = ("**When:** after 2 items have reached `done` since the last calibration, "
+    CRITERIA = ("**When:** after 2 items have reached `done` since the last calibration and at least 5 days have passed, "
                 "or whenever the same re-size trigger has fired 3 times.\n\n"
                 "| Date | Change | Evidence |\n|---|---|---|\n"
                 "| 2026-10-01 | Initial | none |\n| 2026-10-20 | Kept | none |\n")
@@ -206,6 +207,7 @@ class CalibrationDue(unittest.TestCase):
         self.criteria = self.root / "criteria.md"
         self.criteria.write_text(self.CRITERIA)
         self.count = 0
+        self.today = board.datetime.date(2026, 10, 30)
 
     def item(self, *log):
         self.count += 1
@@ -216,13 +218,21 @@ class CalibrationDue(unittest.TestCase):
             f'---\nid: "{self.count:03d}"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n---\n\n## Log\n{lines}\n')
 
     def due(self):
-        return board.calibration_due(self.root, self.criteria)
+        return board.calibration_due(self.root, self.criteria, self.today)
 
     def test_due_by_done_count_since_latest_calibration(self):
         self.item(("2026-10-05", "done"))  # before the latest calibration
         self.item(("2026-10-20", "done (note)"))
         self.assertEqual(self.due(), [])
         self.item(("2026-10-22", "delivered; done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_done_count_waits_for_the_days(self):
+        self.item(("2026-10-21", "done"))
+        self.item(("2026-10-22", "done"))
+        self.today = board.datetime.date(2026, 10, 24)  # 4 days after the latest calibration
+        self.assertEqual(self.due(), [])
+        self.today = board.datetime.date(2026, 10, 25)
         self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
 
     def test_due_by_repeated_resize_trigger(self):
@@ -237,6 +247,16 @@ class CalibrationDue(unittest.TestCase):
         self.item(("2026-10-21", "re-sized M→L: a"), ("2026-10-05", "re-sized M→L: a"))
         self.assertEqual(self.due(), [])
 
+    def test_no_history_rows(self):
+        self.criteria.write_text(self.CRITERIA.split("\n\n")[0] + "\n")
+        self.item(("2026-10-21", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
+
+    def test_invalid_history_date(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-12-32 | Bad | none |\n")
+        self.assertEqual(self.due(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])
+
     def test_unreadable_thresholds(self):
         msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
         self.criteria.write_text("| 2026-10-01 | Initial | none |\n")
@@ -249,6 +269,8 @@ class CalibrationDue(unittest.TestCase):
         self.assertEqual(self.due(), msg)
         self.criteria.write_text("trigger has fired 3 times\n")
         self.assertEqual(self.due(), msg)
+        self.criteria.write_text("after 2 items have reached `done`\ntrigger has fired 3 times\n")
+        self.assertEqual(self.due(), msg)  # no days threshold
 
     def test_item_with_two_done_lines_counts_once(self):
         self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
