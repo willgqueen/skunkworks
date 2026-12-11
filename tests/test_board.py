@@ -195,7 +195,7 @@ class NextActionTable(unittest.TestCase):
 
 
 class CalibrationDue(unittest.TestCase):
-    CRITERIA = ("**When:** after 2 items have reached `done` and at least 5 days have passed since the last calibration, "
+    CRITERIA = ("**When:** after 2 items have reached `done` since the last calibration and at least 5 days have passed, "
                 "or whenever the same re-size trigger has fired 3 times.\n\n"
                 "| Date | Change | Evidence |\n|---|---|---|\n"
                 "| 2026-10-01 | Initial | none |\n| 2026-10-20 | Kept | none |\n")
