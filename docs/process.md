@@ -49,7 +49,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Overrides: an item whose `depends_on` items aren't done or dropped waits on **items**; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 
