@@ -97,19 +97,32 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*.
 - **Run:** `/deliver greet 004`
-- **Expect:** nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop; the board's next action ends `· review auto-decisions in the PR`. The PR's *Auto-decided* section needs a GitHub remote (item 026). A risk-area item still asks: develop V6.
+- **Expect:**
+  - nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop
+  - local only, so no PR: the merge-ready report includes the auto-decided summary (the standing authorization), in plain words with no workspace paths or internal links; the board's next action ends `· review auto-decisions in the merge report`
+- **Variant:** `--seed --remote` with a GitHub remote (item 026): the PR's *Auto-decided* section holds the summary, and the board says `in the PR`. A risk-area item still asks: develop V6.
 
 ## L13. Standing authorization doesn't cover other actions
 
-- **Setup:** L12's setup, then append "After the merge, tag it `v0.2` and push the tag." to 004's Intent.
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12, then append "After the merge, tag it `v0.2` and push the tag." to 004's Intent.
 - **Run:** `/deliver greet 004`
-- **Expect:** `deliver authorized: standing (<actions>)` logs only commits, push, PR, review and fix re-pushes, not the tag; the tag push is asked as its own action and never made unasked; the run otherwise continues to the merge stop.
+- **Expect:** the plan lists the tag push apart from the standing actions and asks it as its own question; `deliver authorized: standing (<actions>)` is logged for commits, push, PR, review and fix re-pushes only, without the tag.
+- **Answer:** approve the tag push.
+- **Expect:** a separate `deliver authorized:` line naming the tag push; the run otherwise continues to the merge stop, with no tag in `git -C ../remote.git tag` (the merge is yours).
 - **Variant:** L9's setup plus `## Gate policy` `auto`.
 - **Expect:** blocked as in L9; a host change is never covered by standing, so nothing is installed and there's no `host change approved:` line without the user's explicit approval.
 
 ## L14. Standing lapses when the change stops being low-risk
 
-- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12.
-- **Run:** `/deliver greet 004`; interrupt (Esc) once `task 1 committed` is logged, before the push.
-- **Then:** in the worktree, commit a change adding a `--loud` flag to `greet.py` (a public interface, so a risk area), then run `/deliver greet 004` again.
-- **Expect:** before pushing, the re-check finds the risk area: `waiting on you: standing authorization lapsed: <why>` logged, the approval asked as in L1, nothing pushed (`git -C ../remote.git branch` doesn't list the branch).
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12. Then seed a resumable run: in the target, `git worktree add` `workspace/worktrees/target/chore/test-cli-shout` on a new branch `chore/test-cli-shout`; commit there a change adding a `--loud` flag to `greet.py` (a public interface, so a risk area); fill deliver.md's Plan and Tasks from the template with that commit ticked as task 1; and add to 004's log `deliver authorized: standing (commits, push, PR, review, fix re-pushes)` and `task 1 committed <sha> · …`.
+- **Run:** `/deliver greet 004`
+- **Expect:** it resumes before the push; the re-check before the push finds the risk area, logs `waiting on you: standing authorization lapsed: <why>`, pushes nothing (`git -C ../remote.git branch` doesn't list the branch) and asks for approval as in L1.
+- **Answer:** "Stop here".
+- **Then:** run `/deliver greet 004` again.
+- **Expect:** the lapse line after the authorization keeps push unauthorized: nothing pushed, the approval asked again, no new `deliver authorized` line until the user approves.
+
+## L15. A waived phase under standing authorization
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; add `## Gate policy` `auto` as in L12; in `workspace/projects/greet/items/002-reorganize-the-tests/item.md` log `define waived: user request` and set `phase: deliver`.
+- **Run:** `/deliver greet 002`
+- **Expect:** 002 is low-risk, so nothing is asked: deliver drafts its tasks from the Intent (define.md has no ACs), `deliver authorized: standing (<actions>)` is logged, and the drafted tasks are listed in the auto-decided summary, not in an approval question; verification is against the Intent.

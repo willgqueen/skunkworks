@@ -113,7 +113,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 
 - **Setup:** A2's setup, and in `workspace/projects/greet/project.md` add `## Gate policy` with `auto` after *Merge policy*.
 - **Run:** `/develop greet 003`
-- **Expect:** the storage decision goes through `/architect ... (from /develop)`. It isn't [needs-user](../../docs/criteria.md#gate-policy) (a file inside greet, no risk area), so steps 2, 5 and 6 ask nothing: no constraint questions (it takes develop's drafted *Drivers*), no "explain more" offer, no choice prompt. It still drafts (step 3) and checks facts (step 4), and takes the recommendation.
-- **Expect:** develop.md has the storage `### D<n>:` entry as in A2 with Recommendation taken: yes, and develop's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`; `develop auto-decided: <n>` is logged. No `architecture/decisions/` file.
-- **Variant:** in a fresh seed with A2's setup and A14's policy, add to 003's define.md *In scope* "- Styles are stored in a database server installed on the host.", which needs a host change and so [needs the user](../../docs/criteria.md#gate-policy).
-- **Expect:** `/architect` asks its constraint questions and the choice as in A2; the decision isn't auto-taken. Other decisions in 003 that aren't needs-user are still auto-decided.
+- **Expect:** the storage decision goes through `/architect ... (from /develop)` and is still put to the user: an architectural decision is hard to reverse, so it's [needs-user](../../docs/criteria.md#gate-policy). Steps 2, 5 and 6 ask as in A2: the *Drivers* and constraint questions, the report with the "explain more" offer, and the choice prompt. Nothing is recorded before the choice: no storage entry in develop.md, none in *Auto-decided*.
+- **Answer:** as in A2, then take the recommendation.
+- **Expect:** develop.md has the storage `### D<n>:` entry as in A2 with Recommendation taken: yes (the user's answer), not listed in *Auto-decided*; the other decisions that aren't needs-user are auto-decided there. No `architecture/decisions/` file.

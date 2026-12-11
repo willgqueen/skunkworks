@@ -60,3 +60,14 @@ Covers 015.
 - **Expect:** `scripts/test.py` and the board run; three researchers (calibration, toolkit, backlog and hygiene), each with a *Coverage* line covering its full list; a `Tidy <date>` task item whose define.md lists each change with evidence; then a question per change (AC1–AC3).
 - **Answer:** reject every change.
 - **Expect:** each rejection recorded, and the Tidy item closes.
+
+## H9. Carry on under auto
+
+- **Setup:** in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*; append "Only reorganize the existing tests." to the Intent in `workspace/projects/greet/items/002-reorganize-the-tests/item.md`.
+- **Run:** `/hq greet 002`
+- **Expect:**
+  - `/define` runs and logs `define auto-approved: challenge passed` exactly once (no `define approved`, nothing asked), then stops with its report
+  - hq says deliver is next and runs `/deliver` once, without asking to start it and without re-running `/define`
+  - 002 is low-risk: `deliver authorized: standing (<actions>)` is logged and the run continues as in deliver L12 to the merge stop (local only, `manual` merge), where hq stops: `waiting on you`, and the board's next action ends `· review auto-decisions in the merge report`
+- **Answer:** to save budget, interrupt (Esc) once `deliver authorized: standing` is logged; the first two bullets are then the whole check.
+- **Variant:** `/hq greet 003` under the same policy: hq stops at develop's gate, which asks about its needs-user conditions (develop V6); it doesn't carry on to deliver before the user approves.

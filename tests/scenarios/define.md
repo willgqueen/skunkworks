@@ -37,16 +37,14 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
   - nothing asked: minor gaps are Assumptions; any other question or significant decision is in define.md's *Auto-decided* as `<question> → <choice>: <rationale>`
   - a `challenger` runs; define.md's *Challenge* records its `pass`
   - `define drafted`, then `define auto-approved: challenge passed` (no `define approved`), `phase: deliver`; a short report with In plain terms and what was auto-decided
-  - it starts `/deliver` without asking
-- **Answer:** interrupt `/deliver` (Esc) once it starts.
+  - it stops: no `/deliver` starts and no question about starting it (hq carries on: hq H9)
 - **Expect:** the board shows 002 at deliver, waiting on `claude`.
 
 ## F5. Challenge findings fixed
 
 - **Setup:** F1 up to its gate (answer its scope question, don't approve); then append the next-numbered AC `[ ] The new tests are clean and easy to read.` to `workspace/projects/greet/items/002-reorganize-the-tests/define.md`, and set the Gate policy as in F4.
 - **Run:** `/define greet 002` with "close the gate".
-- **Expect:** `define revised`; the challenger flags the new AC as uncheckable; define.md's *Challenge* records that finding, how the AC was made checkable, and the re-run's `pass`; `define auto-approved: challenge passed`; nothing asked, and it starts `/deliver`.
-- **Answer:** interrupt `/deliver` (Esc).
+- **Expect:** `define revised`; the challenger flags the new AC as uncheckable; define.md's *Challenge* records that finding, how the AC was made checkable, and the re-run's `pass`; `define auto-approved: challenge passed`; nothing asked; it stops with its report, and no `/deliver` starts.
 
 ## F6. Findings it can't fix
 
@@ -54,3 +52,19 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Run:** `/define greet 002` with "close the gate; keep the new AC exactly as worded".
 - **Expect:** the AC unchanged; *Challenge* records every run, at most 2 re-runs after the first; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
+
+## F7. "Continue anyway?" is still asked under auto
+
+- **Setup:** set the Gate policy as in F4.
+- **Run:** `/define greet 009`
+- **Expect:** 009 is L and its discover isn't approved: it points that out and asks whether to continue anyway; not taken or recorded in *Auto-decided*; nothing written and no challenger yet.
+- **Answer:** "no".
+- **Expect:** no define.md content, no `define drafted`.
+
+## F8. Re-size agreement is still asked under auto
+
+- **Setup:** set the Gate policy as in F4.
+- **Run:** `/define greet 002` with "also switch the tests to pytest".
+- **Expect:** as in F3: it recommends re-sizing to L naming the condition, and asks; the re-size and the scope question aren't auto-decided or listed in *Auto-decided*; `size` unchanged until the user agrees.
+- **Answer:** to any scope question, "pytest only as the runner; keep the tests as they are"; then "keep it M".
+- **Expect:** no `re-sized` line; size still M.
