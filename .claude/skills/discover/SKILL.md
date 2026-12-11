@@ -54,4 +54,4 @@ Start from [the template](../../../templates/workspace/discover.md) if the file 
 
 When the user approves:
 - Log `- <date>: discover approved` and set `phase: define`.
-- Ask whether to start Define.
+- Name the next step: `/hq <project> <id>`.

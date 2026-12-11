@@ -66,4 +66,4 @@ Run the **split** skill on the task list.
 When the user approves:
 - Add the log line `- <date>: develop approved` and set `phase: deliver`.
 - Update `workspace/projects/<project>/architecture/` (if missing, create it with `overview.md` and `decisions.md` from [templates/workspace/architecture/](../../../templates/workspace/architecture/)): set this item's rows in `decisions.md` to one per [significant decision](../../../docs/criteria.md#decisions) (Date, Decision, Choice, and Item: this item's id), replacing its earlier rows; and make `overview.md`'s *Context* and *Containers* match the approved design, adding any quality attributes it ranked to *Quality attributes* (existing ones kept unless the design re-ranks them).
-- Ask whether to start Deliver.
+- Name the next step: `/hq <project> <id>`.

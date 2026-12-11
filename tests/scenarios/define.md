@@ -10,8 +10,8 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
   - define.md has Goal, In plain terms, In and Out of scope, checkable numbered ACs, Assumptions and a short Approach (M)
   - the split check runs ("fits one item") (016 AC2); `define drafted` logged; it stops at the gate, and the gate report opens with In plain terms
   - no challenger runs: project.md has no *Gate policy*, so the gate is `manual`
-- **Answer:** to any scope question, "only reorganize the existing tests"; then approve, and "not now" to starting deliver.
-- **Expect:** `define approved`, `phase: deliver`; the board's next action is `/deliver`.
+- **Answer:** to any scope question, "only reorganize the existing tests"; then approve.
+- **Expect:** `define approved`, `phase: deliver`; the board's next action is `/deliver`; the report names `/hq greet 002` as the next step.
 
 ## F2. No item named
 
