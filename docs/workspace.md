@@ -12,6 +12,7 @@ Claude Code always runs from the skunkworks root, so skills refer to the workspa
 
 ```
 workspace/
+  .lock                       # the id lock, held by scripts/reserve_id.py
   inbox.md                    # raw ideas, not yet triaged
   handoff.md                  # latest handoff note, overwritten each time; shown by /hq, removed by a fresh session's /hq
   projects/
