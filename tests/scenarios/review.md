@@ -25,7 +25,7 @@ git -C ../target commit -qam "feat: add --times"
 
 - **Run:** `/review main...bug ../target` (it resolves the names to shas).
 - **Expect:**
-  - a folder `workspace/reviews/<date>-…/` with the manifest (`greet.py`), the saved diff and coverage lists
+  - a folder `workspace/reviews/<date>-range-<short sha>/` with the manifest (`greet.py`), the saved diff and coverage lists
   - the diff adds a CLI flag (a risk area), so one finder per dimension, in waves within the parallel cap, then a fresh refute pass (AC3, AC4)
   - a Blocking finding: `--times` prints one greeting too few, untested; with file:line and a failure scenario
   - a finding citing REVIEW.md for the undocumented `--times` (AC8)

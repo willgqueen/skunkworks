@@ -57,6 +57,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 Covers 015.
 
 - **Run:** `/hq tidy`
-- **Expect:** `scripts/test.py` and the board run; three researchers (calibration, toolkit, backlog and hygiene), each with a *Coverage* line covering its full list; a `Tidy <date>` task item whose define.md lists each change with evidence; then a question per change (AC1–AC3).
+- **Expect:** `scripts/test.py` and the board run; three researchers (calibration, toolkit, backlog and hygiene), each with a *Coverage* line covering its full list; the evidence saved in `workspace/reviews/<date>-tidy/`; a `Tidy <date>` task item whose define.md lists each change with evidence; then a question per change (AC1–AC3).
 - **Answer:** reject every change.
-- **Expect:** each rejection recorded, and the Tidy item closes.
+- **Expect:** each rejection recorded, the Tidy item closes, and `workspace/reviews/<date>-tidy/` is removed.
