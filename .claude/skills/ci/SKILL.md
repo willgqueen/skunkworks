@@ -1,6 +1,6 @@
 ---
 name: ci
-description: Set up the standard CI (docs/ci.md) in a GitHub repo through a normal item - detect the stack and existing CI, deliver a caller workflow with the ci-ok gate and Renovate config, then (with approval) require ci-ok in a ruleset; or, with own, move a repo onto its own copy of the shared workflows. Use when a repo has no CI, non-standard CI, has outgrown the shared CI, or the user asks to set up, fix or own CI.
+description: Set up the standard CI (docs/ci.md) in a GitHub repo through a normal item - detect the stack and existing CI, deliver a caller workflow with the ci-ok gate and Renovate config, then (with approval) require ci-ok in a ruleset and turn on merged-branch deletion; or, with own, move a repo onto its own copy of the shared workflows. Use when a repo has no CI, non-standard CI, has outgrown the shared CI, or the user asks to set up, fix or own CI.
 argument-hint: <repo folder name or path> [own]
 ---
 
@@ -19,7 +19,7 @@ Follow [docs/ci.md](../../../docs/ci.md).
 
 ## Require ci-ok
 
-Run `/ci <repo>` again once the adoption item is done, or on a repo that owns its CI, and `ci-ok / ok` has passed on the default branch. Ask the user, for this repo, before adding a ruleset that requires `ci-ok / ok` from GitHub Actions (`integration_id` 15368) on the default branch, through `gh api` from the main session. Never add it without that approval. Log the result in the adoption or own item if there is one; otherwise report it.
+Run `/ci <repo>` again once the adoption item is done, or on a repo that owns its CI, and `ci-ok / ok` has passed on the default branch. Ask the user, for this repo, before adding a ruleset that requires `ci-ok / ok` from GitHub Actions (`integration_id` 15368) on the default branch, through `gh api` from the main session. Never add it without that approval. Also ask, per repo, whether to turn on "Automatically delete head branches", through `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true` from the main session; never set it without that approval. Log the result in the adoption or own item if there is one; otherwise report it.
 
 ## Own
 
