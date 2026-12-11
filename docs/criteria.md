@@ -139,7 +139,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
   - review passed, or its findings resolved or explicitly accepted by the user
   - merged into the default branch
   - worktree removed, item archived
-- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs a tool that isn't available, plus a recommendation. Follow-up work is proposed as items.
+- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs a tool that isn't available, plus a recommendation. Recommended follow-up work is proposed as items.
 - **Initiative:** every child item is done or dropped, and the initiative's own acceptance criteria are verified.
 
 ### By repo setup
@@ -222,7 +222,7 @@ Calibrate the provisional numbers from completed items, not intuition.
 - `handoff:` log lines per trigger, and slips (corrections, stale specs) before and after them
 - Agent runs per skill, the model used, and, for agents whose default isn't opus, whether upgraded runs found more (review findings, failed verifications) than default runs
 
-**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each number change, with evidence, for approval. Record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number are recalibrated the same way when evidence shows they misclassify work.
+**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each number change, with evidence, for approval. Record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
 ### Calibration history
 

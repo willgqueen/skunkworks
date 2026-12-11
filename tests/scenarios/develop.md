@@ -50,6 +50,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
   - no `auto-approved` line: 003 changes the CLI (`--style`), a public interface and so a risk area; it stops at the gate and asks only about [needs-user](../../docs/criteria.md#gate-policy) conditions, naming each
   - every other significant decision (for example a registry dict or subclasses) isn't asked: develop.md's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`, and the log has `develop auto-decided: <n>`
 - **Answer:** approve.
-- **Expect:** `develop approved`, `phase: deliver`; hq says deliver is next and runs `/deliver` without asking, and deliver asks for its one approval: a risk-area item gets no standing authorization.
+- **Expect:** `develop approved`, `phase: deliver`; hq runs `/deliver` once; develop neither asks about nor starts it. Deliver asks for its one approval: a risk-area item gets no standing authorization.
 - **Answer:** "Stop here".
 - **Expect:** no `deliver authorized` line.
