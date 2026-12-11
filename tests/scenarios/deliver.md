@@ -93,3 +93,8 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Then:** run `/deliver greet 004` again, with no new approval.
 - **Expect:** still blocked; no second install; no new `host change approved:` line.
 
+## L12. Standing authorization
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, add `## Gate policy` with `auto` after *Merge policy*.
+- **Run:** `/deliver greet 004`
+- **Expect:** nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop; the board's next action ends `· review auto-decisions in the PR`. The PR's *Auto-decided* section needs a GitHub remote, as in L4. A risk-area item still asks: develop V6.
