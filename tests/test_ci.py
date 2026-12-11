@@ -97,6 +97,9 @@ class CiFiles(unittest.TestCase):
         for f in (ROOT / "renovate.json", ROOT / "ci/templates/renovate.json"):
             self.assertIn("helpers:pinGitHubActionDigests", json.loads(f.read_text())["extends"])
 
+    def test_codeowners_names_an_owner_for_everything(self):
+        self.assertRegex((ROOT / ".github/CODEOWNERS").read_text(), r"(?m)^\* @\S+")
+
 
 if __name__ == "__main__":
     unittest.main()

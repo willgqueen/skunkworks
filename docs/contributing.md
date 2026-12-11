@@ -10,7 +10,7 @@ Above all, be succinct: the shortest complete version, everywhere ([CLAUDE.md](.
 2. **One source for each rule.** Conditions and thresholds live in [criteria.md](criteria.md); routing and the phase skills' shared steps live in [process.md](process.md). Skills, agents and docs link to them and never restate them.
 3. **Build bottom-up.** A new workflow calls existing skills and agents instead of copying their steps.
 4. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
-5. **Reach `main` through a PR.** A ruleset requires `ci-ok / ok` on `main`, with no bypass; deliver opens the PR and you merge it.
+5. **Reach `main` through a PR.** `ci-ok / ok` and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass ([branch protection](ci.md#rules)).
 6. **Keep workspace data in the workspace.** Target repos receive only their own code, tests and docs ([containment rule](workspace.md#the-containment-rule)).
 
 ## Adding or changing a skill
