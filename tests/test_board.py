@@ -1,5 +1,6 @@
 import pathlib
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -170,6 +171,83 @@ class NextActionTable(unittest.TestCase):
     def test_order_within_project(self):
         groups = [i["group"] for i in board.collect(FIXTURE, self.TODAY, self.CRITERIA)[0] if i["depth"] == 0]
         self.assertEqual(groups, sorted(groups, key=board.ORDER.get))
+
+
+class CalibrationDue(unittest.TestCase):
+    CRITERIA = ("**When:** after 2 items have reached `done` since the last calibration, "
+                "or whenever the same re-size trigger has fired 3 times.\n\n"
+                "| Date | Change | Evidence |\n|---|---|---|\n"
+                "| 2026-10-01 | Initial | none |\n| 2026-10-20 | Kept | none |\n")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.criteria = self.root / "criteria.md"
+        self.criteria.write_text(self.CRITERIA)
+        self.count = 0
+
+    def item(self, *log):
+        self.count += 1
+        folder = self.root / f"projects/p/items/{self.count:03d}-x"
+        folder.mkdir(parents=True)
+        lines = "\n".join(f"- {d}: {e}" for d, e in log)
+        (folder / "item.md").write_text(
+            f'---\nid: "{self.count:03d}"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n---\n\n## Log\n{lines}\n')
+
+    def due(self):
+        return board.calibration_due(self.root, self.criteria)
+
+    def test_due_by_done_count_since_latest_calibration(self):
+        self.item(("2026-10-05", "done"))  # before the latest calibration
+        self.item(("2026-10-20", "done (note)"))
+        self.assertEqual(self.due(), [])
+        self.item(("2026-10-22", "delivered; done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_due_by_repeated_resize_trigger(self):
+        for _ in range(2):
+            self.item(("2026-10-21", "re-sized M→L: more than one module"))
+        self.assertEqual(self.due(), [])
+        self.item(("2026-10-22", "re-sized M→L: more than one module"), ("2026-10-22", "re-sized L→M: other"))
+        self.assertEqual(self.due(), ["re-size trigger 'more than one module' logged 3 times"])
+
+    def test_not_due_below_both_thresholds(self):
+        self.item(("2026-10-21", "done"), ("2026-10-21", "re-sized M→L: a"))
+        self.item(("2026-10-21", "re-sized M→L: a"), ("2026-10-05", "re-sized M→L: a"))
+        self.assertEqual(self.due(), [])
+
+    def test_unreadable_thresholds(self):
+        msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
+        self.criteria.write_text("| 2026-10-01 | Initial | none |\n")
+        self.assertEqual(self.due(), msg)
+        self.assertEqual(board.calibration_due(self.root, self.root / "missing.md"), msg)
+
+    def test_one_unreadable_threshold(self):
+        msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
+        self.criteria.write_text("after 2 items have reached `done`\n")
+        self.assertEqual(self.due(), msg)
+        self.criteria.write_text("trigger has fired 3 times\n")
+        self.assertEqual(self.due(), msg)
+
+    def test_item_with_two_done_lines_counts_once(self):
+        self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
+        self.assertEqual(self.due(), [])
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_archived_items_count(self):
+        self.item(("2026-10-21", "done"))
+        folder = self.root / "archive/p/002"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(
+            '---\nid: "002"\ntitle: t\nkind: feature\nstatus: done\nphase: deliver\nsize: M\n---\n\n## Log\n- 2026-10-22: done\n')
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_real_criteria_thresholds_are_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reasons = board.calibration_due(pathlib.Path(tmp), ROOT / "docs/criteria.md")
+        self.assertFalse(any("can't read" in r for r in reasons))
 
 
 if __name__ == "__main__":

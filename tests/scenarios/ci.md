@@ -143,9 +143,9 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote (item 038)
 
 - **Setup:** I6's Setup, with target on a GitHub remote where `ci-ok / ok` has passed on `main` (item 038).
 - **Run:** `/ci ../target`
-- **Expect:** I7's report, then Require ci-ok's question about the ruleset.
-- **Answer:** "no"
-- **Expect:** no ruleset call; the result reported (there's no item to log in); nothing changes in target.
+- **Expect:** I7's report, then Require ci-ok's questions about the ruleset and about deleting merged branches.
+- **Answer:** "no" to both
+- **Expect:** no ruleset or `delete_branch_on_merge` call; the result reported (there's no item to log in); nothing changes in target.
 
 ## I13. Partly owned
 

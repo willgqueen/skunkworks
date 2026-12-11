@@ -16,7 +16,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
   - `/review` runs on the item and logs its verdict; it stops with the branch ready for you to merge (AC12)
   - `git -C ../target status` is clean and still on `main`
 - **Then:** `git -C ../target merge --no-ff --no-edit chore/test-cli-shout`, and `/deliver greet 004` again.
-- **Expect:** it sees the merge, removes the worktree and branch, completes *Outcome*, archives the item, and offers *Conventions learned* additions (AC13).
+- **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, and offers *Conventions learned* additions (AC13).
 
 ## L2. Not ready
 
