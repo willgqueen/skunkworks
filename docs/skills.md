@@ -128,7 +128,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 | **Asks** | The constraints and quality attributes it can't find, and confirmation of recorded drivers it reuses |
 | **Calls** | develop, when an item is named and develop isn't the caller |
 | **Agents** | architect (drafts), then researcher, one per option with facts to check, in parallel |
-| **Gate** | You choose an option (or "explain more"); nothing is recorded before. From develop under [gate policy](criteria.md#gate-policy) `auto`, the recommendation stands unless the decision needs you. Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
+| **Gate** | You choose an option (or "explain more"); nothing is recorded before, even under [gate policy](criteria.md#gate-policy) `auto` (architectural decisions need you). Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
 
 ## deliver
 

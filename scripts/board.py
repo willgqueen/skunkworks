@@ -87,7 +87,8 @@ def next_action(meta, log):
         last = deliver_lines[-1] if deliver_lines else ""
         # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR.
         auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|deliver authorized: standing\b", e) for _, e in log)
-        flag = " · review auto-decisions in the PR" if auto else ""
+        where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
+        flag = f" · review auto-decisions in the {where}" if auto else ""
         if last.startswith("waiting on you:"):
             what = last[len("waiting on you: "):].strip() or "See the log"
             return what + (flag if "merge" in what.lower() else ""), "you"

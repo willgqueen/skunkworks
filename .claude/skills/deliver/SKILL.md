@@ -23,7 +23,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
   - L feature or task: develop approved
 
   If the item isn't ready, say what's missing and stop.
-- **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval.
+- **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. The latest `deliver authorized` line is the one in force; a `standing authorization lapsed` line after it means push isn't authorized until the user approves (then log a normal `deliver authorized: <actions>`).
 - **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop.
 
 Refer to acceptance criteria as **AC1, AC2, …**, numbered by their order in define.md.
@@ -40,10 +40,10 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
 2. **Prerequisites:** for a GitHub remote, run `gh auth status`. If it fails, say so and stop before planning, since pushing will need it.
 3. **Fill deliver.md** from [the template](../../../templates/workspace/deliver.md):
    - **Plan:** the definition of done, worktree, branch and authorized actions.
-   - **Tasks:** copied from develop.md (L), from define.md's approach (M), or one task from the Intent (S). If the phase that would supply them was [waived](../../../docs/criteria.md#phase-state), draft the tasks here from what does exist (define.md's criteria, or the Intent), and show them in the plan for approval (under a [standing authorization](../../../docs/criteria.md#gate-policy), nothing is asked: list them in the PR's *Auto-decided* section).
+   - **Tasks:** copied from develop.md (L), from define.md's approach (M), or one task from the Intent (S). If the phase that would supply them was [waived](../../../docs/criteria.md#phase-state), draft the tasks here from what does exist (define.md's criteria, or the Intent), and show them in the plan for approval (under a [standing authorization](../../../docs/criteria.md#gate-policy), nothing is asked: list them in the auto-decided summary).
    - **Branch:** follow the repo's convention if its CLAUDE.md or CONTRIBUTING states one; otherwise `<type>/<slug>` (`feat` for features; `fix`, `chore` or `refactor` for tasks).
 4. **Show the plan:** definition of done, worktree path, branch, tasks, and every outward action: commits, push, PR, review, and merge, saying whether the [merge rule](../../../docs/criteria.md#merge-rule) can allow deliver to merge or whether the user will. List any [host change](../../../docs/criteria.md#building-blocks) the item's Intent, spec or check commands already need (a fetch that can't be turned off, such as `./gradlew`; never for investigations) as its own question. For each one approved, log `- <date>: host change approved: <what> at <where> via <how>` and make it before [step 4](#4-build-one-task-at-a-time).
-5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. Under [gate policy](../../../docs/criteria.md#gate-policy) `auto`, a low-risk item whose outward actions the [standing authorization](../../../docs/criteria.md#gate-policy) covers isn't asked: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue. Re-check low-risk before each push, fix re-pushes included: if the change now touches a risk area or otherwise isn't low-risk, the authorization lapses: log `- <date>: waiting on you: standing authorization lapsed: <why>` and ask as usual.
+5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. Under [gate policy](../../../docs/criteria.md#gate-policy) `auto`, a low-risk item isn't asked for the actions the [standing authorization](../../../docs/criteria.md#gate-policy) covers: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue. Any other planned outward action is asked as its own approval, and merge follows the [merge rule](../../../docs/criteria.md#merge-rule). Step 6 re-checks low-risk before each push.
 
 ## 3. Create the worktree
 
@@ -95,6 +95,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 ## 6. Publish and review
 
 - **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit `ci-v<n+1>` (`git tag -a ci-v<n+1> -m 'ci-v<n+1>' <merge sha>`) and push the tag; include that in the item's authorized actions ([docs/ci.md](../../../docs/ci.md#rules)).
+- **Before every push** (fix re-pushes included), under a standing authorization, re-check that the item is still [low-risk](../../../docs/criteria.md#gate-policy). If it isn't, the authorization lapses: log `- <date>: waiting on you: standing authorization lapsed: <why>`, push nothing and ask as usual.
 - **skunkworks items:**
   - before every push (including re-pushes after fixes), regenerate the changelog in the worktree (`python3 -I scripts/ledger.py --changelog`), commit it as part of the item, then run `python3 -I scripts/test.py` there; fix a failure with an extra task through step 4, or stop as step 4 describes
   - before opening the PR, write its title and body to one file and run `python3 -I scripts/leak_check.py --text <file>`; on a hit, stop and fix the text first

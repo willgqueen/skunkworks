@@ -13,7 +13,7 @@ Every condition below (architectural and significant decisions, boring technolog
 ## 1. Load
 
 - Read `workspace/projects/<project>/project.md`, and `architecture/overview.md` and `architecture/decisions.md` if they exist.
-- Use an item only when one is named, [resolved](../../../docs/process.md#resolve-the-item) without its active-item fallback, so a call without one stays standalone. Unless the call ends with the literal `(from /develop)`, run the **develop** skill on the item once, with the question as its feedback marked "from /architect", and stop: develop checks the item belongs there and routes the decision back here. If its check turns the item away, tell the user to rerun the question without the item. When the call ends with `(from /develop)`, drop the marker from the question and read the item's `define.md` and `develop.md`. Then, under project.md's gate policy `auto`, a decision that isn't [needs-user](../../../docs/criteria.md#gate-policy) is asked nothing in steps 2, 5 and 6: take the drafted drivers and the recommendation, as [Close the gate](../../../docs/process.md#close-the-gate) says.
+- Use an item only when one is named, [resolved](../../../docs/process.md#resolve-the-item) without its active-item fallback, so a call without one stays standalone. Unless the call ends with the literal `(from /develop)`, run the **develop** skill on the item once, with the question as its feedback marked "from /architect", and stop: develop checks the item belongs there and routes the decision back here. If its check turns the item away, tell the user to rerun the question without the item. When the call ends with `(from /develop)`, drop the marker from the question and read the item's `define.md` and `develop.md`. Under project.md's gate policy `auto` the user is still asked: an architectural decision is hard to reverse, so it's [needs-user](../../../docs/criteria.md#gate-policy).
 - If this decision is already recorded (the item's develop.md entry, or a standalone record for the same question), it's a [re-run](#re-runs).
 
 ## 2. Constraints and quality attributes
@@ -49,7 +49,7 @@ Ask the user to choose an option, and offer "explain more". On "explain more", w
 
 ## 6. Choose
 
-The user chooses (unless step 1's auto path took the recommendation). Nothing is recorded before that. If they choose none, record nothing; within develop the decision stays open and develop asks how to proceed.
+The user chooses. Nothing is recorded before that. If they choose none, record nothing; within develop the decision stays open and develop asks how to proceed.
 
 ## 7. Record
 
