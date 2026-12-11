@@ -1,6 +1,10 @@
+import contextlib
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -92,6 +96,88 @@ class Ledger(unittest.TestCase):
         self.assertIn("Merged (ccc3333)", out)
         self.assertNotIn("aaa1111", out)
         self.assertEqual(ledger.render(list(self.items.values()), project="other"), "No changes in range.")
+
+
+def item_md(id_, status, log):
+    return (f"---\nid: \"{id_}\"\ntitle: T{id_}\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n"
+            f"repos: [r]\ncreated: 2026-10-01\nupdated: 2026-10-03\n---\n\n## Log\n" + "".join(f"- 2026-10-02: {l}\n" for l in log))
+
+
+class Changelog(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        ws = self.root / "workspace"
+        for folder, id_, status, log in [
+                ("projects/skunkworks/items/085-open", "085", "active", ["task 1 committed aaa1111"]),
+                ("projects/skunkworks/items/086-other", "086", "active", ["task 1 committed bbb2222"]),
+                ("projects/skunkworks/items/087-merged", "087", "active", ["task 1 committed ccc3333", "merged ddd4444"]),
+                ("archive/skunkworks/088-done", "088", "done", ["task 1 committed eee5555", "done"]),
+                ("projects/skunkworks/items/089-empty", "089", "active", ["started"]),
+                ("projects/p/items/090-elsewhere", "090", "active", ["task 1 committed fff6666"])]:
+            (ws / folder).mkdir(parents=True)
+            (ws / folder / "item.md").write_text(item_md(id_, status, log))
+        self.ws = ws
+        self.out = self.root / "CHANGELOG.md"
+
+    def run_main(self, *args):
+        err = io.StringIO()
+        with mock.patch.object(ledger, "ROOT", self.root), mock.patch.object(sys, "argv", ["ledger.py", "--workspace", str(self.ws), *args]), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                code = ledger.main()
+            except SystemExit as e:
+                code = e.code
+        return code, err.getvalue()
+
+    def test_item_adds_open_item_to_done_and_merged(self):
+        self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)
+        text = self.out.read_text()
+        for id_ in ("085", "087", "088"):
+            self.assertIn(f"{id_} T{id_}", text)
+        for id_ in ("086", "089", "090"):
+            self.assertNotIn(f"{id_} T{id_}", text)
+
+    def test_padded_and_unpadded_item_match(self):
+        self.run_main("--changelog", "--item", "85")
+        first = self.out.read_text()
+        self.run_main("--changelog", "--item", "085")
+        self.assertEqual(self.out.read_text(), first)
+
+    def test_without_item_only_done_or_merged(self):
+        self.assertEqual(self.run_main("--changelog")[0], 0)
+        text = self.out.read_text()
+        self.assertIn("087 T087", text)
+        self.assertIn("088 T088", text)
+        self.assertNotIn("085 T085", text)
+        self.assertNotIn("086 T086", text)
+
+    def test_unknown_item_writes_nothing(self):
+        for item in ("99", "090", "abc"):
+            with self.subTest(item=item):
+                code, err = self.run_main("--changelog", "--item", item)
+                self.assertEqual(code, 1)
+                self.assertIn("no skunkworks item", err)
+                self.assertFalse(self.out.exists())
+
+    def test_item_without_changelog_is_an_argument_error(self):
+        code, err = self.run_main("--item", "85")
+        self.assertEqual(code, 2)
+        self.assertIn("--item requires --changelog", err)
+
+    def test_plain_ledger_lists_every_item(self):
+        items = ledger.entries(self.ws)
+        out = ledger.render(items)
+        for id_ in ("085", "086", "087", "088", "090"):
+            self.assertIn(f"{id_} T{id_}", out)
+
+    def test_sensitive_and_empty_checks_still_apply(self):
+        items = ledger.entries(self.ws)
+        leaky = [dict(i, notes=["see /Users/someone/notes"]) for i in items]
+        self.assertTrue(ledger.write_changelog(leaky, self.out, "85"))
+        self.assertTrue(ledger.write_changelog([i for i in items if i["project"] != "skunkworks"], self.out, "85"))
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":

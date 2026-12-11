@@ -44,7 +44,7 @@ Scripts live in `scripts/`. They use python3 and the standard library only, and 
 
 ## Recording the change
 
-Deliver regenerates the changelog before every push of a skunkworks item (`python3 -I scripts/ledger.py --changelog`). It refuses to write lines that look sensitive.
+Deliver regenerates the changelog before every push of a skunkworks item (`python3 -I scripts/ledger.py --changelog --item <id>`). It lists done or merged items plus the item being delivered, so unmerged items stay out, and refuses to write lines that look sensitive.
 
 ## Reviewing a change
 

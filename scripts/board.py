@@ -201,10 +201,13 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
         if meta["status"] in closed:
             continue
         action, waiting = next_action(meta, log)
-        # depends_on (docs/criteria.md#splitting): unfinished dependencies come first.
+        # depends_on (docs/criteria.md#splitting): earlier phases proceed; deliver waits for the dependencies.
         pending = [d for d in ids(meta.get("depends_on")) if statuses.get((project, d), ("",))[0] not in closed]
         if pending and meta["status"] != "blocked":
-            action, waiting = f"Wait for items {', '.join(pending)}", "items"
+            if meta["phase"] == "deliver" or action == "Run /deliver":
+                action, waiting = f"Wait for items {', '.join(pending)}", "items"
+            else:
+                action += f" · after {', '.join(pending)}"
         kids = [s for (proj, _), (s, parent) in statuses.items() if proj == project and parent == meta["id"].zfill(3)]
         if kids:
             action += f" · children: {sum(s in closed for s in kids)}/{len(kids)}"

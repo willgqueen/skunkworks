@@ -49,7 +49,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Overrides: an item whose `depends_on` items aren't done or dropped waits on **items**; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 
@@ -84,7 +84,7 @@ Read project.md's *Gate policy* (missing means `manual`).
   - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.
   - **`pass` with a needs-user condition** (the challenger's, or yours): continue as `manual`, asking only about those.
   - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms, what was auto-decided and the next step (`/hq <project> <id>` carries on), then stop; [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) does so itself.
-- **Under `auto`, questions** in the phase (including the approval step's offers, except the offer to start the next phase: it isn't asked or taken, including after a fallback-to-`manual` approval, where the report names the next step, `/hq <project> <id>`) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
+- **Under `auto`, questions** in the phase (including the approval step's offers) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
 
 ### Hand off
 

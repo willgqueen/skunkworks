@@ -80,8 +80,21 @@ class NextActionTable(unittest.TestCase):
     def test_off_path_phase_routes_to_deliver(self):
         self.expect("022", "Run /deliver", "claude")
 
-    def test_unfinished_dependency_waits(self):
-        self.expect("032", "Wait for items 031", "items")
+    def test_unfinished_dependency_keeps_own_action(self):
+        self.expect("032", "Run /define · after 031", "claude")
+        self.expect("054", "Revise define.md (/define) · after 031", "claude")
+        self.expect("055", "Run /develop · after 031", "claude")
+
+    def test_unfinished_dependency_keeps_gate_on_user(self):
+        self.expect("053", "Answer and approve the define gate · after 031", "you")
+
+    def test_unfinished_dependency_waits_at_deliver(self):
+        self.expect("056", "Wait for items 031", "items")
+        self.expect("057", "Wait for items 031", "items")
+        self.expect("058", "Wait for items 031", "items")
+
+    def test_blocked_beats_dependency(self):
+        self.expect("059", "Resolve the block (tests fail), then resume", "you")
 
     def test_done_dependency_is_met(self):
         self.expect("033", "Run /define", "claude")

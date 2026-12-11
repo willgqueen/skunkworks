@@ -6,7 +6,8 @@ Outcome. See docs/how-to.md#see-what-changed.
 
 Usage:
     python3 -I scripts/ledger.py [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project P]
-    python3 -I scripts/ledger.py --changelog     write CHANGELOG.md for skunkworks
+    python3 -I scripts/ledger.py --changelog [--item ID]
+        write CHANGELOG.md for skunkworks: done or merged items, plus item ID if given
 """
 import argparse
 import datetime
@@ -61,7 +62,8 @@ def entries(workspace):
             continue
         decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
-                      "size": meta["size"], "repos": meta.get("repos", ""), "changes": changes,
+                      "size": meta["size"], "status": meta["status"],
+                      "merged": any(s == "Merged" for s, _ in changes), "repos": meta.get("repos", ""), "changes": changes,
                       "notes": notes, "decisions": decisions, "date": max(d for _, cs in changes for d, _ in cs)})
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
@@ -98,9 +100,12 @@ def render(items, since=None, until=None, project=None):
     return "\n".join(out) or "No changes in range."
 
 
-def write_changelog(items, path):
-    """Write skunkworks' entries to path, refusing if any line looks sensitive (docs/criteria.md#building-blocks)."""
-    if not any(i["project"] == "skunkworks" for i in items):
+def write_changelog(items, path, item=None):
+    """Write skunkworks' done or merged entries, plus item, to path, refusing if any line looks sensitive (docs/criteria.md#building-blocks)."""
+    item = item and item.zfill(3)
+    items = [i for i in items if i["project"] == "skunkworks"
+             and (i["status"] == "done" or i["merged"] or i["id"].zfill(3) == item)]
+    if not items:
         return ["no skunkworks entries found: wrong workspace?"]
     body = render(items, project="skunkworks")
     problems = [line for line in body.splitlines() if SENSITIVE.search(line)]
@@ -123,10 +128,20 @@ def main():
     p.add_argument("--until", type=iso_date)
     p.add_argument("--project")
     p.add_argument("--changelog", action="store_true")
+    p.add_argument("--item", help="with --changelog: also include this skunkworks item, however far along")
     a = p.parse_args()
-    items = entries(a.workspace.resolve())
+    if a.item and not a.changelog:
+        p.error("--item requires --changelog")
+    workspace = a.workspace.resolve()
+    item = None
+    if a.item:
+        item = a.item.strip().zfill(3)
+        if ("skunkworks", item) not in board.all_statuses(workspace):
+            print(f"no skunkworks item {a.item} in {workspace}; nothing written", file=sys.stderr)
+            return 1
+    items = entries(workspace)
     if a.changelog:
-        problems = write_changelog(items, ROOT / "CHANGELOG.md")
+        problems = write_changelog(items, ROOT / "CHANGELOG.md", item)
         for p_ in problems:
             print(f"possible sensitive content, not written: {p_}")
         if problems:

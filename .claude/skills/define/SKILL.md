@@ -61,4 +61,4 @@ Run the **split** skill on the draft spec.
 When the user approves:
 - Add the log line `- <date>: define approved` and set `phase` to the next phase: **develop** for L features and tasks, **deliver** for M items, investigations and initiatives.
 - **initiative:** offer to create each Breakdown child that doesn't have an id yet with the **new-item** skill, setting this item as its `parent`.
-- Ask whether to start the next phase.
+- Name the next step: `/hq <project> <id>`.
