@@ -140,7 +140,10 @@ def calibration_due(workspace, criteria_path, today=None):
     done_at, days_at, fired_at = int(done_at.group(1)), int(days_at.group(1)), int(fired_at.group(1))
     since = max(dates) if dates else "0000-00-00"
     today = today or datetime.date.today()
-    days_ok = not dates or (today - datetime.date.fromisoformat(since)).days >= days_at
+    try:
+        days_ok = not dates or (today - datetime.date.fromisoformat(since)).days >= days_at
+    except ValueError:
+        return [f"bad calibration date '{since}' in docs/criteria.md#calibration"]
     done, triggers = 0, {}
     for path in item_paths(workspace):
         try:

@@ -210,11 +210,11 @@ The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skil
 
 Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` *and* at least 14 days have passed since the last calibration *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
 
 **Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
 - Starting size vs. final size, and the `re-sized` log lines with their triggers
-- Actual task count in `deliver.md` against the ~6-task L threshold
+- Planned task count in `deliver.md` (not review-fix tasks) against the ~6 (L) and ~8 (split) thresholds
 - Files and lines changed per task and per item (from deliver's `task <n> committed` log lines)
 - Decisions the user overrode or questions they found unnecessary (from the `develop.md` decisions, standalone records' recommendation taken in `architecture/decisions/`, and the item logs)
 - Explore subagent use, and project.md refreshes that turned out to be needed or not

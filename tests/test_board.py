@@ -136,6 +136,7 @@ class NextActionTable(unittest.TestCase):
         self.assertIn("002", stale)  # its only recent line is a handoff line
         self.assertIn("043", stale)  # no log lines: falls back to created
         self.assertIn("004", stale)  # active items count too
+        self.assertNotIn("001", stale)  # blocked items aren't stale
         self.assertEqual({i for i, item in self.items.items() if item["stale"]}, {"043"})
 
     def test_done_lines(self):
@@ -245,6 +246,16 @@ class CalibrationDue(unittest.TestCase):
         self.item(("2026-10-21", "done"), ("2026-10-21", "re-sized M→L: a"))
         self.item(("2026-10-21", "re-sized M→L: a"), ("2026-10-05", "re-sized M→L: a"))
         self.assertEqual(self.due(), [])
+
+    def test_no_history_rows(self):
+        self.criteria.write_text(self.CRITERIA.split("\n\n")[0] + "\n")
+        self.item(("2026-10-21", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
+
+    def test_invalid_history_date(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-12-32 | Bad | none |\n")
+        self.assertEqual(self.due(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])
 
     def test_unreadable_thresholds(self):
         msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
