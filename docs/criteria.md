@@ -122,7 +122,7 @@ Kind is the type of work, regardless of size.
 
 project.md's *Gate policy*: `manual` (the default) or `auto`.
 
-- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes with `- <date>: <phase> auto-approved: challenge passed` when the challenger reports `pass` and no needs-user condition holds. Findings are fixed and re-challenged, up to **2** re-runs *(provisional)*; then the user decides.
+- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes with `- <date>: <phase> auto-approved: challenge passed` when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged, up to **2** re-runs *(provisional)*; then the user decides.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, or a question only the user can answer (priorities, scope, facts Claude can't find). Other [significant decisions](#decisions) and open questions take the recommendation and are listed in the phase doc's *Auto-decided* section for review at the PR.
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules; merges, the [merge rule](#merge-rule).

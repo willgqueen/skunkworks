@@ -1,0 +1,28 @@
+# Challenge rubric
+
+What the [challenger](../.claude/agents/challenger.md) checks in a planning doc under the [gate policy](criteria.md#gate-policy). Any finding blocks auto-approval. The verdict is `pass` only with no findings and every item for the phase covered.
+
+## discover
+- The problem is stated without a solution.
+- *In plain terms* decides nothing.
+- Every context fact has a source.
+- Options are options: no decision written as settled.
+- Every open question is numbered and directly answerable.
+- Nothing outside the item's intent is added as scope.
+
+## define
+- The goal is an outcome.
+- Every AC is checkable per [work units](criteria.md#work-units).
+- ACs cover the main path, error and edge cases, and regressions where relevant.
+- Scope in and out is concrete.
+- Every assumption is a minor [gap](criteria.md#gaps); scope-changing gaps were asked.
+- No invented requirements.
+- discover's answers are reflected.
+
+## develop
+- Every AC is served by at least one task.
+- Each task is a task per [work units](criteria.md#work-units).
+- Decisions are recorded with their kind; significant ones classified per [decisions](criteria.md#decisions).
+- Every risk has a mitigation.
+- The approach is consistent with define.
+- No spec change smuggled in.
