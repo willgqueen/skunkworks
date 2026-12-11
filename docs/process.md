@@ -11,7 +11,7 @@ The working method: a **Double Diamond outer frame** with a **spec-driven file p
 | Develop | 2 | Diverge, then converge | How should we build it? | `develop.md` |
 | Deliver | 2 | Converge | Build it, verify it, ship it | `deliver.md` + code |
 
-Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver").
+Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead (see [Close the gate](#close-the-gate)).
 
 ## Sizing
 
@@ -53,7 +53,7 @@ Overrides: an item whose `depends_on` items aren't done or dropped waits on **it
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*, and `/architect` *Close the gate*'s question rule; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
@@ -74,6 +74,17 @@ Each phase doc's *In plain terms* section, where its template puts it: a few sen
 ### Update the item
 
 In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a log line: `- <date>: <phase> drafted` (or `<phase> revised`).
+
+### Close the gate
+
+Read project.md's *Gate policy* (missing means `manual`).
+
+- **`manual`:** report and ask as the skill's gate says, then stop.
+- **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section: the verdict, its findings and how each was fixed.
+  - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`.
+  - **`pass` with a [needs-user](criteria.md#gate-policy) condition** (the challenger's, or one found while drafting): continue as `manual`, asking only about those.
+  - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms and what was auto-decided. Then carry on to the next phase as [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) does.
+- **Under `auto`, questions** in the phase (including the approval step's offers) that aren't [needs-user](criteria.md#gate-policy) take the recommendation instead of being asked, and go in the doc's *Auto-decided* section: `<question or decision> → <choice>: <rationale>`.
 
 ### Hand off
 

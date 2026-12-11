@@ -15,7 +15,7 @@
 - **Options considered:**
 - **Matrix:**
 - **Choice:**
-- **Recommendation taken:** yes | no | n/a (minor)
+- **Recommendation taken:** yes | no | auto (gate policy) | n/a (minor)
 - **Consequences:**
 - **Sources:**
 
@@ -25,3 +25,9 @@
 
 ## Risks
 <!-- Each with how it's mitigated or how we'll notice. -->
+
+## Challenge
+<!-- Gate policy auto only: each challenger verdict, its findings and how each was fixed. -->
+
+## Auto-decided
+<!-- Gate policy auto only: <question or decision> → <choice>: <rationale>. -->
