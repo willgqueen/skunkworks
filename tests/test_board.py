@@ -240,6 +240,17 @@ class StaleProjects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(board.stale_projects(FIXTURE, self.TODAY, pathlib.Path(tmp) / "missing.md"), [])
 
+    def test_unreadable_project_md_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = pathlib.Path(tmp)
+            (workspace / "projects/bad").mkdir(parents=True)
+            (workspace / "projects/bad/project.md").write_bytes(b"\xff\xfe\x00")
+            problems = []
+            self.assertEqual(board.stale_projects(workspace, self.TODAY, self.CRITERIA, problems), [])
+            self.assertEqual(len(problems), 1)
+            self.assertTrue(problems[0].startswith("projects/bad/project.md: "))
+            self.assertIn("Problem: projects/bad/project.md: ", board.render([], problems, 0, []))
+
     def test_line_rendered_after_stale_items(self):
         later = self.TODAY + board.datetime.timedelta(days=31)
         items, problems = board.collect(FIXTURE, later, self.CRITERIA)
@@ -255,7 +266,8 @@ class StaleProjects(unittest.TestCase):
     def test_json_and_missing_threshold_problem(self):
         data = json.loads(self.run_main(ROOT, "--json"))
         flagged = {e["project"]: e["refreshed"] for e in data["stale_projects"]}
-        self.assertEqual((flagged["pmissing"], flagged["pnodate"], "pnone" in flagged), ("missing", None, False))
+        self.assertEqual((flagged["p"], flagged["pmissing"], flagged["pnodate"], "pnone" in flagged),
+                         ("2026-09-22", "missing", None, False))
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "docs").mkdir()
             (pathlib.Path(tmp) / "docs/criteria.md").write_text("no thresholds\n")

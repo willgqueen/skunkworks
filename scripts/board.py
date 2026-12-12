@@ -179,22 +179,23 @@ def all_statuses(workspace):
     return found
 
 
+def threshold(criteria_path, pattern):
+    m = re.search(pattern, criteria_path.read_text()) if criteria_path.exists() else None
+    return int(m.group(1)) if m else None
+
+
 def stale_days(criteria_path):
     """docs/criteria.md#context: the stale-item threshold."""
-    m = re.search(r"no log line in the last (\d+) days", criteria_path.read_text()) if criteria_path.exists() else None
-    return int(m.group(1)) if m else None
+    return threshold(criteria_path, r"no log line in the last (\d+) days")
 
 
-def stale_project_days(criteria_path):
-    """docs/criteria.md#context: the stale project.md threshold."""
-    m = re.search(r"last refreshed more than (\d+) days ago", criteria_path.read_text()) if criteria_path.exists() else None
-    return int(m.group(1)) if m else None
-
-
-def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
+def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
     """(project, refreshed date | None | "missing") for each project.md past the threshold, undated or missing.
-    Projects whose Repos section is just "none yet" are skipped."""
-    days = stale_project_days(criteria_path)
+    Projects whose Repos section is just "none yet" are skipped. Appends unreadable files and an unreadable
+    threshold to `problems`."""
+    days = threshold(criteria_path, r"last refreshed more than (\d+) days ago")
+    if days is None and problems is not None:
+        problems.append("can't read the stale project.md threshold in docs/criteria.md#context")
     today = today or datetime.date.today()
     found = []
     for folder in sorted(p for p in workspace.glob("projects/*") if p.is_dir()) if days is not None else []:
@@ -202,7 +203,12 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
         if not path.exists():
             found.append((folder.name, "missing"))
             continue
-        text = path.read_text()
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError) as err:
+            if problems is not None:
+                problems.append(f"{path.relative_to(workspace)}: {err}")
+            continue
         repos = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", text, re.S | re.M)
         if repos and re.sub(r"<!--.*?-->", "", repos.group(1), flags=re.S).strip().casefold() == "none yet":
             continue
@@ -343,9 +349,7 @@ def main():
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md")
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
-    projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md")
-    if stale_project_days(ROOT / "docs/criteria.md") is None:
-        problems.append("can't read the stale project.md threshold in docs/criteria.md#context")
+    projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     if args.json:
         print(json.dumps({"items": items, "inbox": inbox_count(workspace), "calibration_due": calibration,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
