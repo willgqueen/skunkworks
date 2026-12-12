@@ -1,1 +1,2 @@
 - **Stale item:** `proposed` or `active`, with no log line in the last 30 days *(provisional)*.
+- **Stale project.md:** last refreshed more than 30 days ago *(provisional)*, or the current work found it wrong.
