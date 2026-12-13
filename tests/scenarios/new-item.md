@@ -5,7 +5,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 ## N1. An S item
 
 - **Run:** `/new-item greet add a test that greet() handles an empty name`
-- **Expect:** item `010-…` with `kind: task`, `size: S`, `phase: deliver`, `status: proposed`, `repos: [target]`, an Intent with no invented requirements, and deliver.md from the template. The report names the deciding size condition and asks before starting.
+- **Expect:** new-item ran `reserve_id.py` and used the folder it printed, item `010-…`, with `kind: task`, `size: S`, `phase: deliver`, `status: proposed`, `repos: [target]`, an Intent with no invented requirements, and deliver.md from the template. The report names the deciding size condition and asks before starting.
 - **Answer:** "not now".
 - **Expect:** nothing else runs.
 
