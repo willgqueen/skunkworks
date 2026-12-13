@@ -1,7 +1,11 @@
+import contextlib
+import io
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -205,6 +209,72 @@ class NextActionTable(unittest.TestCase):
     def test_order_within_project(self):
         groups = [i["group"] for i in board.collect(FIXTURE, self.TODAY, self.CRITERIA)[0] if i["depth"] == 0]
         self.assertEqual(groups, sorted(groups, key=board.ORDER.get))
+
+
+class StaleProjects(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 10, 23)
+    CRITERIA = ROOT / "tests/fixtures/criteria-stale.md"
+    FLAGGED = [("p", "2026-09-22"), ("pbaddate", None), ("pcomment", "2026-01-01"), ("pmissing", "missing"),
+               ("pnodate", None)]
+
+    def run_main(self, root, *args):
+        out = io.StringIO()
+        with mock.patch.object(board, "ROOT", root), mock.patch.object(sys, "argv", ["board.py", "--workspace", str(FIXTURE), *args]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        return out.getvalue()
+
+    def test_flagged_sorted_by_name(self):
+        self.assertEqual(board.stale_projects(FIXTURE, self.TODAY, self.CRITERIA), self.FLAGGED)
+
+    def test_exactly_n_days_not_flagged(self):
+        names = [n for n, _ in board.stale_projects(FIXTURE, self.TODAY, self.CRITERIA)]
+        self.assertNotIn("pexact", names)
+        later = board.stale_projects(FIXTURE, self.TODAY + board.datetime.timedelta(days=1), self.CRITERIA)
+        self.assertIn(("pexact", "2026-09-23"), later)
+
+    def test_none_yet_repos_never_flagged(self):
+        self.assertNotIn("pnone", [n for n, _ in board.stale_projects(FIXTURE, board.datetime.date(2030, 1, 1), self.CRITERIA)])
+
+    def test_unreadable_threshold_flags_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(board.stale_projects(FIXTURE, self.TODAY, pathlib.Path(tmp) / "missing.md"), [])
+
+    def test_unreadable_project_md_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = pathlib.Path(tmp)
+            (workspace / "projects/bad").mkdir(parents=True)
+            (workspace / "projects/bad/project.md").write_bytes(b"\xff\xfe\x00")
+            problems = []
+            self.assertEqual(board.stale_projects(workspace, self.TODAY, self.CRITERIA, problems), [])
+            self.assertEqual(len(problems), 1)
+            self.assertTrue(problems[0].startswith("projects/bad/project.md: "))
+            self.assertIn("Problem: projects/bad/project.md: ", board.render([], problems, 0, []))
+
+    def test_line_rendered_after_stale_items(self):
+        later = self.TODAY + board.datetime.timedelta(days=31)
+        items, problems = board.collect(FIXTURE, later, self.CRITERIA)
+        projects = board.stale_projects(FIXTURE, later, self.CRITERIA)
+        lines = board.render(items, problems, 0, [], projects).splitlines()
+        self.assertEqual(lines[1 + next(i for i, l in enumerate(lines) if l.startswith("Stale: "))],
+                         "Stale project.md (refresh with /repo-context): p (2026-09-22), pbaddate (no refresh date), "
+                         "pcomment (2026-01-01), pexact (2026-09-23), pmissing (missing), pnodate (no refresh date)")
+
+    def test_no_line_when_nothing_flagged(self):
+        self.assertNotIn("Stale project.md", board.render([], [], 0, []))
+
+    def test_json_and_missing_threshold_problem(self):
+        data = json.loads(self.run_main(ROOT, "--json"))
+        flagged = {e["project"]: e["refreshed"] for e in data["stale_projects"]}
+        self.assertEqual((flagged["p"], flagged["pmissing"], flagged["pnodate"], "pnone" in flagged),
+                         ("2026-09-22", "missing", None, False))
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "docs").mkdir()
+            (pathlib.Path(tmp) / "docs/criteria.md").write_text("no thresholds\n")
+            text = self.run_main(pathlib.Path(tmp))
+            self.assertIn("Problem: can't read the stale project.md threshold in docs/criteria.md#context", text)
+            self.assertNotIn("Stale project.md", text)
+            self.assertEqual(json.loads(self.run_main(pathlib.Path(tmp), "--json"))["stale_projects"], [])
 
 
 class CalibrationDue(unittest.TestCase):

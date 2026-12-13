@@ -179,10 +179,49 @@ def all_statuses(workspace):
     return found
 
 
+def threshold(criteria_path, pattern):
+    m = re.search(pattern, criteria_path.read_text()) if criteria_path.exists() else None
+    return int(m.group(1)) if m else None
+
+
 def stale_days(criteria_path):
     """docs/criteria.md#context: the stale-item threshold."""
-    m = re.search(r"no log line in the last (\d+) days", criteria_path.read_text()) if criteria_path.exists() else None
-    return int(m.group(1)) if m else None
+    return threshold(criteria_path, r"no log line in the last (\d+) days")
+
+
+def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
+    """(project, refreshed date | None | "missing") for each project.md past the threshold, undated or missing.
+    Projects whose Repos section is just "none yet" are skipped. Appends unreadable files and an unreadable
+    threshold to `problems`."""
+    days = threshold(criteria_path, r"last refreshed more than (\d+) days ago")
+    if days is None and problems is not None:
+        problems.append("can't read the stale project.md threshold in docs/criteria.md#context")
+    today = today or datetime.date.today()
+    found = []
+    for folder in sorted(p for p in workspace.glob("projects/*") if p.is_dir()) if days is not None else []:
+        path = folder / "project.md"
+        if not path.exists():
+            found.append((folder.name, "missing"))
+            continue
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError) as err:
+            if problems is not None:
+                problems.append(f"{path.relative_to(workspace)}: {err}")
+            continue
+        repos = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+        if repos and re.sub(r"<!--.*?-->", "", repos.group(1), flags=re.S).strip().casefold() == "none yet":
+            continue
+        m = re.search(r"^_Last refreshed: (\d{4}-\d{2}-\d{2})_", text, re.M)
+        try:
+            age = (today - datetime.date.fromisoformat(m.group(1))).days if m else None
+        except ValueError:
+            age = None
+        if age is None:
+            found.append((folder.name, None))
+        elif age > days:
+            found.append((folder.name, m.group(1)))
+    return found
 
 
 def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
@@ -268,7 +307,7 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration):
+def render(items, problems, inbox, calibration, projects=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -276,6 +315,9 @@ def render(items, problems, inbox, calibration):
     stale = [f"{i['project']}/{i['id']}" for i in items if i["stale"]]
     if stale:
         out.append("Stale: " + ", ".join(stale))
+    if projects:
+        out.append("Stale project.md (refresh with /repo-context): " + ", ".join(
+            f"{name} ({'no refresh date' if value is None else value})" for name, value in projects))
     if calibration:
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
@@ -307,11 +349,13 @@ def main():
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md")
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
+    projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     if args.json:
         print(json.dumps({"items": items, "inbox": inbox_count(workspace), "calibration_due": calibration,
+                          "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "problems": problems}, indent=2))
     else:
-        print(render(items, problems, inbox_count(workspace), calibration))
+        print(render(items, problems, inbox_count(workspace), calibration, projects))
     return 0
 
 
