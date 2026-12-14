@@ -223,6 +223,37 @@ def aged_deferral_days(criteria_path):
     return threshold(criteria_path, r"`check deferred to` line more than \*\*(\d+)\*\* days old")
 
 
+def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
+    """(<project>/<id>, count, oldest date) for open items whose own log holds `check deferred to <its id>` lines,
+    the oldest past the aged-deferral threshold (docs/criteria.md#context). Appends an unreadable threshold to
+    `problems`."""
+    days = aged_deferral_days(criteria_path)
+    if days is None:
+        if problems is not None:
+            problems.append("can't read the aged-deferral threshold in docs/criteria.md#context")
+        return []
+    today = today or datetime.date.today()
+    found = []
+    for path in sorted(item_paths(workspace, archived=False)):
+        try:
+            meta, log = parse_item(path)
+        except ValueError:
+            continue
+        item_id = meta["id"].zfill(3)
+        dates = [d for d, e in log if (m := re.match(r"check deferred to (\d+)\b", e)) and m.group(1).zfill(3) == item_id]
+        if meta["status"] in ("done", "dropped") or not dates:
+            continue
+        try:
+            aged = (today - datetime.date.fromisoformat(min(dates))).days > days
+        except ValueError:
+            aged = False
+            if problems is not None:
+                problems.append(f"{path.relative_to(workspace)}: bad date {min(dates)!r}")
+        if aged:
+            found.append((f"{path.parts[-4]}/{item_id}", len(dates), min(dates)))
+    return found
+
+
 def memory_dir(root, config=None):
     """Claude Code's memory folder for root's main checkout, so a worktree reads the same one."""
     try:
@@ -549,7 +580,8 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=(), memory=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=(), memory=(),
+           deferrals=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -567,6 +599,8 @@ def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), cons
             f"{name} ({'no refresh date' if value is None else value})" for name, value in projects))
     if memory:
         out.append("Stale memory: " + ", ".join(name + " (missing)" * missing for name, missing in memory))
+    if deferrals:
+        out.append("Deferred checks waiting: " + ", ".join(f"{ref} ({n}, oldest {date})" for ref, n, date in deferrals))
     if calibration:
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
@@ -601,6 +635,7 @@ def main():
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     memory = stale_memory(memory_dir(ROOT), criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    deferrals = aged_deferrals(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     entries = inbox_entries(workspace)
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
@@ -610,9 +645,11 @@ def main():
                           "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "stale_memory": [{"file": f, "missing": m} for f, m in memory],
+                          "aged_deferrals": [{"item": r, "count": n, "oldest": d} for r, n, d in deferrals],
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
-        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory,
+                     deferrals))
     return 0
 
 

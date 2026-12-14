@@ -661,7 +661,8 @@ class InboxFlags(unittest.TestCase):
             "after 2 items have reached `done`\nat least 5 days have passed\ntrigger has fired 3 times\n"
             "at least **10** entries\n`on:` date older than **14** days\nkept within the last **30** days\n"
             "open top-level items reach **10**, and the last tidy was at least **7** days ago; "
-            "or the last tidy was at least **30** days ago\nmemory file last modified more than **30** days ago\n")
+            "or the last tidy was at least **30** days ago\nmemory file last modified more than **30** days ago\n"
+            "`check deferred to` line more than **30** days old\n")
         folder = self.root / "workspace/projects/p/items/001-x"
         folder.mkdir(parents=True, exist_ok=True)
         (folder.parent.parent / "project.md").write_text("## Repos\nnone yet\n")
@@ -736,6 +737,7 @@ class InboxFlags(unittest.TestCase):
             self.assertIn(f"Problem: can't read the {name} threshold in docs/criteria.md#context", text)
         self.assertIn("Problem: inbox.md: bad on: date 'bad'", text)
         self.assertIn("Problem: can't read the calibration thresholds in docs/criteria.md#calibration", text)
+        self.assertIn("Problem: can't read the aged-deferral threshold in docs/criteria.md#context", text)
         self.assertNotIn("Calibration due", text)
 
 
@@ -1002,6 +1004,61 @@ class StaleMemory(unittest.TestCase):
             return out.getvalue()
         self.assertIn("\nStale memory: gone.md (missing)\n", run())
         self.assertEqual(json.loads(run("--json"))["stale_memory"], [{"file": "gone.md", "missing": True}])
+
+
+class AgedDeferrals(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 12, 14)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+        self.criteria = self.workspace / "criteria.md"
+        self.criteria.write_text("`check deferred to` line more than **30** days old\n")
+
+    def item(self, item_id, *lines, status="active", folder=None):
+        path = self.workspace / (folder or f"projects/p/items/{item_id}-x")
+        path.mkdir(parents=True)
+        (path / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n---\n\n'
+            "## Log\n" + "".join(f"- {d}: {e}\n" for d, e in lines))
+
+    def aged(self, criteria=None, problems=None):
+        return board.aged_deferrals(self.workspace, self.TODAY, criteria or self.criteria, problems)
+
+    def test_past_and_under_threshold(self):
+        self.item("001", ("2026-11-13", "check deferred to 001 (from 009): a"),
+                  ("2026-12-01", "check deferred to 001 from 008 and 009: b"), ("2026-12-02", "check deferred to 002: c"))
+        self.item("002", ("2026-11-14", "check deferred to 002: d"))
+        self.assertEqual(self.aged(), [("p/001", 2, "2026-11-13")])
+
+    def test_closed_follow_up_has_no_line(self):
+        self.item("001", ("2026-01-01", "check deferred to 001 (from 009): a"), status="done")
+        self.item("002", ("2026-01-01", "check deferred to 002 (from 009): a"), status="dropped")
+        self.item("003", ("2026-01-01", "check deferred to 003 (from 009): a"), folder="archive/p/003-x")
+        self.assertEqual(self.aged(), [])
+
+    def test_counted_once(self):
+        self.item("001", ("2026-10-01", "check deferred to 002: a"))
+        self.item("002", ("2026-10-01", "check deferred to 002 (from 001): a"))
+        self.assertEqual(self.aged(), [("p/002", 1, "2026-10-01")])
+
+    def test_unreadable_threshold(self):
+        self.item("001", ("2020-01-01", "check deferred to 001 (from 009): a"))
+        problems = []
+        self.assertEqual(self.aged(self.workspace / "missing.md", problems), [])
+        self.assertEqual(problems, ["can't read the aged-deferral threshold in docs/criteria.md#context"])
+
+    def test_render_and_json(self):
+        self.assertEqual(board.render([], [], 0, [], deferrals=[("p/001", 2, "2026-11-13"), ("q/004", 1, "2026-10-01")])
+                         .splitlines()[-1], "Deferred checks waiting: p/001 (2, oldest 2026-11-13), q/004 (1, oldest 2026-10-01)")
+        self.assertNotIn("Deferred checks", board.render([], [], 0, []))
+        self.item("001", ("2020-01-01", "check deferred to 001 (from 009): a"))
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["aged_deferrals"], [{"item": "p/001", "count": 1, "oldest": "2020-01-01"}])
 
 
 if __name__ == "__main__":
