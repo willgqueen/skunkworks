@@ -132,7 +132,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 
 ## deliver
 
-The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off). Resumable.
+The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't. Resumable.
 
 | | |
 |---|---|
