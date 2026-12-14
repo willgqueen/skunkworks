@@ -1030,7 +1030,18 @@ class AgedDeferrals(unittest.TestCase):
         self.item("001", ("2026-11-13", "check deferred to 001 (from 009): a"),
                   ("2026-12-01", "check deferred to 001 from 008 and 009: b"), ("2026-12-02", "check deferred to 002: c"))
         self.item("002", ("2026-11-14", "check deferred to 002: d"))
-        self.assertEqual(self.aged(), [("p/001", 2, "2026-11-13")])
+        self.assertEqual(self.aged(), [("p/001", 1, "2026-11-13")])
+
+    def test_counts_only_aged_lines(self):
+        self.item("001", ("2026-10-01", "check deferred to 001 (from 008): a"), ("2026-11-01", "check deferred to 001 (from 009): b"),
+                  ("2026-12-10", "check deferred to 001 (from 007): c"))
+        self.assertEqual(self.aged(), [("p/001", 2, "2026-10-01")])
+
+    def test_bad_date(self):
+        self.item("001", ("2026-13-01", "check deferred to 001 (from 008): a"), ("2026-10-01", "check deferred to 001 (from 009): b"))
+        problems = []
+        self.assertEqual(self.aged(problems=problems), [("p/001", 1, "2026-10-01")])
+        self.assertEqual(problems, ["projects/p/items/001-x/item.md: bad date '2026-13-01'"])
 
     def test_closed_follow_up_has_no_line(self):
         self.item("001", ("2026-01-01", "check deferred to 001 (from 009): a"), status="done")
