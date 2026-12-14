@@ -50,11 +50,13 @@ A project doesn't need a repo yet. An idea can become a project first and gain a
 
 Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`, in place of epic, feature, ticket and spike) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
 
-The `item.md` frontmatter is defined by [templates/workspace/item.md](../templates/workspace/item.md).
+The `item.md` frontmatter is defined by [templates/workspace/item.md](../templates/workspace/item.md). Its `risk:` holds `none` or the [risk areas](criteria.md#building-blocks) the item touches: new-item sets `none` on S items, and define sets it on the rest.
 
 ## Phase docs
 
 Each phase writes one file, and the next phase reads it. [templates.md](templates.md) lists what each holds; [process.md](process.md) says what each phase does.
+
+Under each review round's heading in deliver.md *Review*, review writes `review plan: <case> · <n> finders (<groups>) · <model>`, its [scaling](criteria.md#agents-and-parallelism).
 
 ## Log vocabulary
 
@@ -74,7 +76,7 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `deliver authorized: <actions>` / `deliver authorized: standing (<actions>)` | deliver; `standing` under the [gate policy](criteria.md#gate-policy) |
 | `task <n> committed <sha> · <files> files, +<added>/-<deleted>` | deliver |
 | `blocked: <cause>` / `unblocked: <how>` | deliver |
-| `check deferred to <NNN>: <check>` | deliver, in both items |
+| `check deferred to <NNN>: <check>` / `check deferred to <NNN> (from <origin NNN>): <check>` | deliver: the first in the original item, the second in the follow-up |
 | `PR opened <url>` | deliver |
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
 | `merged <sha>` | deliver |

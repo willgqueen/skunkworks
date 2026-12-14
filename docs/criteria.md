@@ -8,6 +8,8 @@ Numbers marked *(provisional)* are starting guesses. They must be calibrated aga
 
 - **Public interface:** anything used from outside the module or repo that changes it: HTTP/RPC endpoints, CLI commands, flags and output, a library's exported API, config and env var formats, DB schema, event and message formats, on-disk file formats. Internal functions don't count.
 - **Risk area:** stored data (schema, migrations, data backfills), auth, permissions and secrets, payments or money, deletion of user data, deploy and infra config, public interfaces.
+- **Item risk:** item.md's `risk:` is `none` or a list of risk areas. Missing or blank means `none` on an S item and a risk area on M or L.
+- **Generated files** (written only by scripts): `CHANGELOG.md`.
 - **Hard to reverse:** undoing it takes more than reverting the commit. Data has been written or migrated, others already depend on a published interface, there are external side effects (a deploy, a release, sent messages), or other code will be built on top of the choice (framework, datastore, core abstraction).
 - **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings).
   - Not one: the repo's own setup, meaning packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps for it, like Poetry's), what their own install steps download, and the download caches its package manager fills.
@@ -200,10 +202,15 @@ The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skil
   - the pieces of work are independent: no shared files to edit, no ordering between them, and no shared build output, caches, ports or databases
   - none needs the user's input
   - the main session merges the results
-- **Review scaling** (finders per review, *provisional*). A risk area takes precedence over size. Without an item (a PR, range or working tree), use M, or L if the diff touches a risk area.
+- **Review scaling** (finders per review, *provisional*). Without an item (a PR, range or working tree), use M, or L if the diff touches a risk area. With one, the first that applies:
+  1. **Generated-only:** every file in the diff is [generated](#building-blocks): S, even on a risk area.
+  2. **Risk area** ([item risk](#building-blocks)): L.
+  3. **Re-review** (commits after an earlier `passed` or `failed` verdict), scaled by that fix diff: S if its non-generated files meet the [S file condition](#size) (code with its tests and docs is one module), else M.
+  4. The item's size.
+
   - S: one finder covering every dimension
   - M: three finders: correctness + tests; design and consistency + compatibility and docs; security + performance and reliability
-  - L or a risk area: one finder per dimension, in waves up to the cap
+  - L: one finder per dimension, in waves up to the cap
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.

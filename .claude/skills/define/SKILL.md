@@ -52,7 +52,7 @@ Run the **split** skill on the draft spec.
 
 ## 5. Update the item
 
-[Update the item](../../../docs/process.md#update-the-item) with phase `define` (log `define drafted` or `define revised`).
+[Update the item](../../../docs/process.md#update-the-item) with phase `define` (log `define drafted` or `define revised`), and set its `risk:` to `none` or the [risk areas](../../../docs/criteria.md#building-blocks) the spec touches.
 
 ## 6. Gate
 
