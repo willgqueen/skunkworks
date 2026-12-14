@@ -41,6 +41,7 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
 3. **Fill deliver.md** from [the template](../../../templates/workspace/deliver.md):
    - **Plan:** the definition of done, worktree, branch and authorized actions.
    - **Tasks:** copied from develop.md (L), from define.md's approach (M), or one task from the Intent (S). If the phase that would supply them was [waived](../../../docs/criteria.md#phase-state), draft the tasks here from what does exist (define.md's criteria, or the Intent), and show them in the plan for approval (under a [standing authorization](../../../docs/criteria.md#gate-policy), nothing is asked: list them in the auto-decided summary).
+   - **Inbox asks:** for a feature or task, open `workspace/inbox.md` asks tagged `scope:<project>/<id>` for this item are offered as extra tasks in the plan; accepted ones become tasks and their bullets are removed from the inbox. Under a [standing authorization](../../../docs/criteria.md#gate-policy) the plan lists them without adding them (they're left for close). Investigations and initiatives skip this.
    - **Branch:** follow the repo's convention if its CLAUDE.md or CONTRIBUTING states one; otherwise `<type>/<slug>` (`feat` for features; `fix`, `chore` or `refactor` for tasks).
 4. **Show the plan:** definition of done, worktree path, branch, tasks, and every outward action: commits, push, PR, review, and merge, saying whether the [merge rule](../../../docs/criteria.md#merge-rule) can allow deliver to merge or whether the user will. List any [host change](../../../docs/criteria.md#building-blocks) the item's Intent, spec or check commands already need (a fetch that can't be turned off, such as `./gradlew`; never for investigations) as its own question. For each one approved, log `- <date>: host change approved: <what> at <where> via <how>` and make it before [step 4](#4-build-one-task-at-a-time).
 5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. Under [gate policy](../../../docs/criteria.md#gate-policy) `auto`, a low-risk item isn't asked for the actions the [standing authorization](../../../docs/criteria.md#gate-policy) covers: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue. Any other planned outward action is asked as its own approval, and merge follows the [merge rule](../../../docs/criteria.md#merge-rule). Step 6 re-checks low-risk before each push.
@@ -127,7 +128,11 @@ If the merge rule doesn't allow it, report that the PR (or branch) is ready for 
 3. Set `status: done`, log `- <date>: done`, and move the item folder to `workspace/archive/<project>/`.
 4. If the item has a parent, log `- <date>: child <NNN> done` in the parent.
 5. Offer additions to project.md's *Conventions learned* from what this item taught.
-6. [Hand off](../../../docs/process.md#hand-off) (trigger: item close).
+6. **Scoped asks:** offer one choice for each `workspace/inbox.md` ask still tagged `scope:<project>/<id>` for this item; none is removed without a choice:
+   - a new item, through **new-item**, which removes the line
+   - re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`
+   - dropped: the line is removed
+7. [Hand off](../../../docs/process.md#hand-off) (trigger: item close).
 
 ## 8. Investigations
 
