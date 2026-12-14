@@ -1,0 +1,41 @@
+"""Thresholds read from the real docs/criteria.md that no other module tests against it."""
+import pathlib
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import board  # noqa: E402
+import lint_skills  # noqa: E402
+
+CRITERIA = ROOT / "docs/criteria.md"
+
+
+def bullet(name):
+    return next(line for line in CRITERIA.read_text().splitlines() if line.startswith(f"- **{name}"))
+
+
+class RealCriteria(unittest.TestCase):
+    def test_stale_item_days(self):
+        days = board.stale_days(CRITERIA)
+        self.assertGreater(days, 0)
+        self.assertIn(f"{days} days", bullet("Stale item"))
+
+    def test_stale_project_days(self):
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            board.stale_projects(pathlib.Path(tmp), criteria_path=CRITERIA, problems=problems)
+        self.assertEqual(problems, [])
+
+    def test_size_budgets(self):
+        limits, unreadable = lint_skills.budgets(ROOT)
+        self.assertEqual((unreadable, set(limits)), ([], set(lint_skills.BUDGETS)))
+        for name, limit in limits.items():
+            with self.subTest(name=name):
+                self.assertGreater(limit, 0)
+                self.assertIn(f"**{limit:,} ", bullet("Size budgets"))
+
+
+if __name__ == "__main__":
+    unittest.main()
