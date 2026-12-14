@@ -26,6 +26,29 @@ class CheckDocs(unittest.TestCase):
         for word in ("undocumented", "ghost", "orphan.md"):
             self.assertTrue(any(word in p for p in problems), word)
 
+    def roster(self, row):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / ".claude/agents").mkdir(parents=True)
+            (root / "docs").mkdir()
+            (root / ".claude/agents/a.md").write_text("---\nname: a\nmodel: opus\neffort: high\ntools: Read, Grep\n---\nx\n")
+            (root / "docs/agents.md").write_text(f"| [a](../.claude/agents/a.md) | custom | Role. | {row} | b |\n"
+                                                 "| Explore | built-in | R. | built-in default | read-only | c |\n")
+            return check_docs.check_roster(root)
+
+    def test_roster_matches(self):
+        self.assertEqual(self.roster("opus · high | Grep, Read"), [])
+
+    def test_roster_mismatch(self):
+        for row, field in (("sonnet · high | Read, Grep", "model"), ("opus · low | Read, Grep", "effort"),
+                           ("opus · high | Read, Grep, Bash", "tools")):
+            problems = self.roster(row)
+            self.assertEqual(len(problems), 1, row)
+            self.assertIn(f"a {field}:", problems[0])
+
+    def test_real_roster_matches(self):
+        self.assertEqual(check_docs.check_roster(), [])
+
     def test_fixtures_excluded_from_repo_scan(self):
         self.assertFalse(any("tests/fixtures" in str(f) for f in check_docs.tracked_markdown()))
 
