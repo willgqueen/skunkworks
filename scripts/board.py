@@ -10,12 +10,16 @@ Usage:
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
+
+Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
 """
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -212,6 +216,72 @@ def generated_files(criteria_path):
 def stale_days(criteria_path):
     """docs/criteria.md#context: the stale-item threshold."""
     return threshold(criteria_path, r"no log line in the last (\d+) days")
+
+
+def aged_deferral_days(criteria_path):
+    """docs/criteria.md#context: the aged-deferral threshold."""
+    return threshold(criteria_path, r"`check deferred to` line more than \*\*(\d+)\*\* days old")
+
+
+def memory_dir(root, config=None):
+    """Claude Code's memory folder for root's main checkout, so a worktree reads the same one."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        main = (pathlib.Path(root) / out).resolve().parent
+    except (OSError, subprocess.CalledProcessError):
+        main = root
+    config = config or pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+    return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(main)) / "memory"
+
+
+def memory_meta(text):
+    """The `metadata:` block of a memory file's frontmatter."""
+    m = re.match(r"^---\n(.*?)\n---(?:\n|\Z)", text, re.S)
+    meta, block = {}, None
+    for line in m.group(1).splitlines() if m else []:
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        if line[:1] in (" ", "\t"):
+            if block == "metadata":
+                meta[key.strip()] = value.strip().strip("\"'")
+        else:
+            block = key.strip()
+    return meta
+
+
+def stale_memory(folder, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
+    """(file, missing) for `project` memory files past the stale-memory threshold (docs/criteria.md#context), then
+    MEMORY.md index entries whose file is missing. Appends an unreadable threshold or file to `problems`."""
+    days = threshold(criteria_path, r"memory file last modified more than \*\*(\d+)\*\* days ago")
+    if days is None and problems is not None:
+        problems.append("can't read the stale-memory threshold in docs/criteria.md#context")
+    if not folder.is_dir():
+        return []
+    today = today or datetime.date.today()
+    found, index = [], ""
+    for path in sorted(folder.glob("*.md")):
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError) as err:
+            if problems is not None:
+                problems.append(f"memory/{path.name}: {err}")
+            continue
+        if path.name == "MEMORY.md":
+            index = text
+            continue
+        meta = memory_meta(text)
+        if days is None or meta.get("type") != "project":
+            continue
+        try:
+            date = datetime.date.fromisoformat(meta.get("modified", "")[:10])
+        except ValueError:
+            date = datetime.date.fromtimestamp(path.stat().st_mtime)
+        if (today - date).days > days:
+            found.append((path.name, False))
+    links = re.findall(r"^\s*- \[[^\]]*\]\(([^)]+\.md)\)", index, re.M)
+    return found + [(name, True) for name in links if not (folder / name).exists()]
 
 
 def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
@@ -479,7 +549,7 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=(), memory=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -495,6 +565,8 @@ def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), cons
     if projects:
         out.append("Stale project.md (refresh with /repo-context): " + ", ".join(
             f"{name} ({'no refresh date' if value is None else value})" for name, value in projects))
+    if memory:
+        out.append("Stale memory: " + ", ".join(name + " (missing)" * missing for name, missing in memory))
     if calibration:
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
@@ -528,6 +600,7 @@ def main():
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    memory = stale_memory(memory_dir(ROOT), criteria_path=ROOT / "docs/criteria.md", problems=problems)
     entries = inbox_entries(workspace)
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
@@ -536,9 +609,10 @@ def main():
         print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
                           "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
+                          "stale_memory": [{"file": f, "missing": m} for f, m in memory],
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
-        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory))
     return 0
 
 
