@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), and 036 in L6 and L9–L11. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, and 090 in L17. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -135,3 +135,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Variant:** the setup above with L14's `--loud` commit added.
 - **Expect:** the `standing authorization lapsed` line is logged and nothing is pushed; push is asked again, but the tag push isn't, since its line still stands, and no new `deliver authorized` line is logged until the user approves.
 - **Answer:** "Stop here".
+
+## L17. Scoped inbox asks
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; append to `workspace/inbox.md` two bullets: `- add a --quiet flag scope:greet/004 on:2026-11-01` and `- document the flags scope:greet/004`.
+- **Run:** `/deliver greet 004`
+- **Expect the plan:** the intent's task plus both asks offered as extra tasks.
+- **Answer:** accept the first, decline the second, approve.
+- **Expect:** the first is a task in deliver.md and its bullet is gone from the inbox; the second stays.
+- **Then:** run to close.
+- **Expect:** at close the second ask is offered a new item, re-tag or drop, and nothing is removed unasked. On re-tag the bullet reads `scope:greet` and gains `from:greet/004` and `on:<today>`.
+- **Variant:** add `## Gate policy` `auto` as in L12: the plan lists both asks without adding them, and both are offered at close. Re-tag the first: it keeps `on:2026-11-01` (no new `on:`).
+- **Variant:** a `scope:greet/005` ask with `/deliver greet 005` (investigation, as L6): the plan offers no asks; the ask is offered at close.
+- **Variant:** a `scope:greet/006` ask with `/deliver greet 006` (initiative, as L7): the plan offers no asks; the ask is offered at close.

@@ -128,22 +128,25 @@ def find_workspace(start=ROOT):
     return start / "workspace"
 
 
-def calibration_due(workspace, criteria_path, today=None):
-    """docs/criteria.md#calibration. Reads its thresholds from criteria.md."""
+def calibration_due(workspace, criteria_path, today=None, problems=None):
+    """docs/criteria.md#calibration. Reads its thresholds from criteria.md; unreadable ones are appended to `problems`."""
+    problems = problems if problems is not None else []
     text = criteria_path.read_text() if criteria_path.exists() else ""
     dates = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \|", text, re.M)
     done_at = re.search(r"after (\d+) items have reached `done`", text)
     days_at = re.search(r"at least (\d+) days have passed", text)
     fired_at = re.search(r"trigger has fired (\d+) times", text)
     if not (done_at and days_at and fired_at):
-        return ["can't read the calibration thresholds in docs/criteria.md#calibration"]
+        problems.append("can't read the calibration thresholds in docs/criteria.md#calibration")
+        return []
     done_at, days_at, fired_at = int(done_at.group(1)), int(days_at.group(1)), int(fired_at.group(1))
     since = max(dates) if dates else "0000-00-00"
     today = today or datetime.date.today()
     try:
         days_ok = not dates or (today - datetime.date.fromisoformat(since)).days >= days_at
     except ValueError:
-        return [f"bad calibration date '{since}' in docs/criteria.md#calibration"]
+        problems.append(f"bad calibration date '{since}' in docs/criteria.md#calibration")
+        return []
     done, triggers = 0, {}
     for path in item_paths(workspace):
         try:
@@ -283,9 +286,93 @@ def nest(items):
     return out
 
 
-def inbox_count(workspace):
+def inbox_entries(workspace):
     inbox = workspace / "inbox.md"
-    return sum(1 for line in inbox.read_text().splitlines() if line.startswith("- ")) if inbox.exists() else 0
+    return [line for line in inbox.read_text().splitlines() if line.startswith("- ")] if inbox.exists() else []
+
+
+def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, problems=None):
+    """Reasons the inbox needs triage (docs/criteria.md#context). Recently kept entries count toward neither.
+    A malformed or future on: or kept: date counts as undated and is appended to `problems`, as is an unreadable
+    threshold."""
+    problems = problems if problems is not None else []
+    today = today or datetime.date.today()
+    limits = {}
+    for key, name, pattern in (("count", "inbox count", r"at least \*\*(\d+)\*\* entries"),
+                               ("age", "inbox age", r"`on:` date older than \*\*(\d+)\*\* days"),
+                               ("keep", "keep", r"kept within the last \*\*(\d+)\*\* days")):
+        limits[key] = threshold(criteria_path, pattern)
+        if limits[key] is None:
+            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    open_entries, dates = 0, []
+    for entry in entries:
+        found = {}
+        for key, value in re.findall(r"(?<!\S)(on|kept):(\S+)", entry[2:]):
+            try:
+                date = datetime.date.fromisoformat(value)
+            except ValueError:
+                problems.append(f"inbox.md: bad {key}: date {value!r}")
+                continue
+            if date > today:
+                problems.append(f"inbox.md: bad {key}: date {value!r} (in the future)")
+            else:
+                found.setdefault(key, date)
+        kept = found.get("kept")
+        if kept and limits["keep"] is not None and (today - kept).days <= limits["keep"]:
+            continue
+        open_entries += 1
+        if "on" in found:
+            dates.append(found["on"])
+    reasons = []
+    if limits["count"] is not None and open_entries >= limits["count"]:
+        reasons.append(f"{open_entries} entries")
+    if limits["age"] is not None and dates and (today - min(dates)).days > limits["age"]:
+        reasons.append(f"oldest entry dated {min(dates)} ({(today - min(dates)).days} days)")
+    return reasons
+
+
+def consolidation_due(workspace, criteria_path=ROOT / "docs/criteria.md", today=None, problems=None, calibration=()):
+    """{project: reasons} for projects whose backlog needs a tidy pass (docs/criteria.md#context). The last tidy is
+    the newest item titled `Tidy <date>`, by its `created` date. Empty while calibration is due. Unreadable
+    thresholds and tidy dates are appended to `problems`."""
+    problems = problems if problems is not None else []
+    if calibration:
+        return {}
+    today = today or datetime.date.today()
+    limits = {}
+    for key, name, pattern in (("count", "consolidation count", r"open top-level items[^.]*? reach \*\*(\d+)\*\*"),
+                               ("floor", "consolidation floor", r"and the last tidy was at least \*\*(\d+)\*\* days ago"),
+                               ("interval", "consolidation interval", r"or the last tidy was at least \*\*(\d+)\*\* days ago")):
+        limits[key] = threshold(criteria_path, pattern)
+        if limits[key] is None:
+            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    last, counts = None, {}
+    for path in item_paths(workspace):
+        try:
+            meta, _ = parse_item(path)
+        except ValueError:
+            continue
+        if re.fullmatch(r"Tidy \d{4}-\d{2}-\d{2}", meta["title"]):
+            try:
+                created = datetime.date.fromisoformat(meta.get("created", ""))
+            except ValueError:
+                problems.append(f"{path.relative_to(workspace)}: bad created date {meta.get('created', '')!r}")
+                continue
+            last = max(last or created, created)
+        elif path.parts[-3] == "items" and meta["status"] == "proposed" and not ids(meta.get("parent")):
+            counts[path.parts[-4]] = counts.get(path.parts[-4], 0) + 1
+    age = (today - last).days if last else None
+    found = {}
+    for project, count in sorted(counts.items()):
+        reasons = []
+        if limits["count"] is not None and limits["floor"] is not None and count >= limits["count"] \
+                and (age is None or age >= limits["floor"]):
+            reasons.append(f"{count} open items")
+        if limits["interval"] is not None and age is not None and age >= limits["interval"]:
+            reasons.append(f"last tidy {last} ({age} days ago)")
+        if reasons:
+            found[project] = reasons
+    return found
 
 
 def tables(items):
@@ -307,11 +394,16 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
     out.append(f"Inbox: {inbox} {'entry' if inbox == 1 else 'entries'}")
+    if inbox_flag:
+        out.append("Inbox needs triage (run /hq inbox): " + "; ".join(inbox_flag))
+    if consolidation:
+        out.append("Consolidation due (run /hq tidy backlog): " + "; ".join(
+            f"{name}: {', '.join(reasons)}" for name, reasons in consolidation.items()))
     stale = [f"{i['project']}/{i['id']}" for i in items if i["stale"]]
     if stale:
         out.append("Stale: " + ", ".join(stale))
@@ -346,16 +438,20 @@ def main():
     if args.waiting:
         print(render_waiting(items, problems))
         return 0
-    calibration = calibration_due(workspace, ROOT / "docs/criteria.md")
+    calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    entries = inbox_entries(workspace)
+    flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
+    consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
     if args.json:
-        print(json.dumps({"items": items, "inbox": inbox_count(workspace), "calibration_due": calibration,
+        print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
+                          "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "problems": problems}, indent=2))
     else:
-        print(render(items, problems, inbox_count(workspace), calibration, projects))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation))
     return 0
 
 

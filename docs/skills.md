@@ -6,12 +6,12 @@ Every phase skill follows the same shape: **load → ground → work → write �
 
 ## hq
 
-The front door: shows the board and routes work to the other skills.
+The front door: shows the board and routes work to the other skills. The board flags when [inbox triage or consolidation is due](criteria.md#context); `inbox` and `tidy backlog` clear them.
 
 | | |
 |---|---|
-| **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to triage the inbox, to see what changed (`ledger`), or to calibrate and tidy (`tidy`) |
-| **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `inbox`, `tidy`, or `ledger [range] [project]` |
+| **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to triage the inbox, to see what changed (`ledger`), to calibrate and tidy (`tidy`), or to consolidate the backlog (`tidy backlog`) |
+| **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `inbox`, `tidy [backlog]`, or `ledger [range] [project]` |
 | **Calls** | new-item, discover, define, develop, deliver |
 | **Agents** | researcher and Explore, in parallel, when advancing several items or gathering `tidy` evidence |
 | **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired |

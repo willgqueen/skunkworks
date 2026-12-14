@@ -5,7 +5,7 @@ Short recipes for everyday tasks. Each one names the command and what to expect.
 ## Seeing what's going on
 
 ### See all open work and what's next
-`/hq`. The board lists every open item with its next action and who it's waiting on, items waiting on you first. It ends with the inbox count, any stale items, any stale or missing project.md, and, when due, a calibration reminder. If a [handoff note](process.md#hand-off) is waiting, `/hq` shows it first; a fresh session's `/hq` also removes it. Outside a session: `python3 -I scripts/board.py`.
+`/hq`. The board lists every open item with its next action and who it's waiting on, items waiting on you first. It ends with the inbox count, any stale items, any stale or missing project.md, and, when due, a calibration reminder, "Inbox needs triage (run /hq inbox)" or "Consolidation due (run /hq tidy backlog)" ([thresholds](criteria.md#context)). If a [handoff note](process.md#hand-off) is waiting, `/hq` shows it first; a fresh session's `/hq` also removes it. Outside a session: `python3 -I scripts/board.py`.
 
 ### See what changed
 `/hq ledger` (or `python3 -I scripts/ledger.py --since YYYY-MM-DD --project <p>`): one entry per committed task or merge. skunkworks' own changes are also in [CHANGELOG.md](../CHANGELOG.md).
@@ -28,10 +28,10 @@ Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` h
 `/new-item <new-project-name> <description>`. It creates the project with "Repos: none yet". Run `/repo-context` once the repo exists.
 
 ### Jot an idea down for later
-Add a line starting with `- ` to `workspace/inbox.md`.
+Add a line starting with `- ` to `workspace/inbox.md`, optionally with [tags](workspace.md#inbox-tags) such as `scope:<project>`.
 
 ### Turn inbox ideas into items
-`/hq inbox`. For each entry you choose: create an item, keep it, or drop it.
+`/hq inbox`. Related entries are grouped first. For each group you choose: merge it into one entry, create an item, or drop it; for each single entry: create an item, keep it, or drop it. Kept entries come back later.
 
 ## Moving work forward
 
@@ -95,7 +95,7 @@ The board shows the cause. Fix it, then run `/deliver <project> <NNN>`. Deliver 
 ## Keeping the toolkit honest
 
 ### Calibrate and tidy
-`/hq tidy`, when the board says [calibration](criteria.md#calibration) is due.
+`/hq tidy`, when the board says [calibration](criteria.md#calibration) is due. `/hq tidy backlog`, when it says consolidation is due: it applies the merges, drops, groupings and re-sizes you approve.
 
 ### Review a change
 `/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR>`, `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md or CLAUDE.md.

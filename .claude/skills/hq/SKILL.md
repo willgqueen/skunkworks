@@ -1,7 +1,7 @@
 ---
 name: hq
-description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Also triages the inbox, records gate waivers the user gives explicitly, and runs the combined calibration and tidy pass. Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to triage the inbox, what changed recently, or to calibrate or tidy.
-argument-hint: "[<project> <item> | <description of new work> | inbox | tidy | ledger [range] [project]]"
+description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Also triages the inbox, records gate waivers the user gives explicitly, runs the combined calibration and tidy pass, and consolidates the open backlog (`tidy backlog`). Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to triage the inbox, what changed recently, or to calibrate or tidy.
+argument-hint: "[<project> <item> | <description of new work> | inbox | tidy [backlog] | ledger [range] [project]]"
 ---
 
 # hq
@@ -32,7 +32,17 @@ Run the **new-item** skill with the description, choosing the project as new-ite
 
 ## `inbox`: triage
 
-For each entry in `workspace/inbox.md`, in order, ask the user: **create** an item (through new-item, which removes the entry), **keep** it, or **drop** it (remove the entry). Batch up to four entries per question. End by showing the board.
+Tagged entries (`scope:`, `from:`, `on:`, `kept:`) are triaged like untagged ones. Leave out entries kept within the keep threshold ([Inbox triage due](../../../docs/criteria.md#context)) and end the list with a line counting them.
+
+1. **Cluster.** Group related entries by judgement and propose one outcome per cluster:
+   - **merge** into one entry: keep each source's `from:` tags and the earliest `on:` (`on:<today>` if none has one), drop `kept:`; entries with different `scope:` tags aren't merged
+   - **create** one item, or a parent initiative with children (through new-item and split)
+   - **drop** duplicates
+
+   Once an outcome is applied, remove every source entry of the cluster (new-item removes only one line; remove the rest).
+2. **Single entries**, in order: **create** an item (through new-item, which removes the entry), **keep** it (add or update `kept:<today>` on the bullet), or **drop** it (remove the entry).
+
+Batch up to four per question. End by showing the board.
 
 ## `ledger`: what changed
 
@@ -51,6 +61,22 @@ Run when the board says calibration is due, or on request. One pass covers [cali
 2. **Propose** with **new-item**: one task item, `Tidy <date>`, listing each change (adjust, merge, prune, restructure, expand) with its evidence in its define.md.
 3. Ask the user to approve or reject each change. The Tidy item itself delivers the approved threshold changes (editing criteria.md and its calibration history). Every other approved change becomes its own item through new-item. The Tidy item closes when each proposal is applied, itemized or rejected; if that happens without /deliver, remove the `<date>-tidy` folder too.
 
+### `tidy backlog`
+
+Run when the board says [consolidation is due](../../../docs/criteria.md#context), or on request. It reuses the steps above with only the *backlog and hygiene* area, over every open item in every project. It always creates the `Tidy <date>` item; with nothing found it closes at once with no proposals.
+
+Proposals:
+- merge or group only items in the same project; group only items with no `parent`
+- never merge or drop an item with open children
+- an item in deliver (its worktree or branch exists) gets only re-size or group proposals
+- name each item's dependents (`depends_on`) and scoped asks (inbox `scope:<project>/<id>`)
+
+Apply each approved change here, logging it; the Tidy item closes as in step 3. Rejected changes change nothing.
+- **merge:** the absorbed item gets `status: dropped` and `- <date>: dropped: merged into <project>/<id>`, and moves to `workspace/archive/<project>/`. The survivor logs `- <date>: absorbed <project>/<id>`, gets the absorbed Intent appended and gains the absorbed item's `depends_on` entries. Other items' `depends_on` entries and `scope:` asks naming the absorbed item are re-pointed to the survivor, with `on:` and `from:` as in drop; `depends_on` entries are de-duplicated, and the survivor never lists itself.
+- **drop:** `status: dropped`, `- <date>: dropped: <reason>`, moved to the archive. Each dependent logs `- <date>: dependency <id> dropped` and loses it from `depends_on`. Its scoped asks are re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`.
+- **group:** create the parent initiative through new-item. Each child gets `parent: "<id>"` and logs `- <date>: split: child of <id>`; the parent logs `- <date>: child <NNN> added: <title>` per child.
+- **re-size:** the [re-size log line](../../../docs/criteria.md#size).
+
 ## Waivers
 
 Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived.
@@ -68,5 +94,5 @@ Drafting phase docs and every gate stay in the main session, because the phase s
 ## Never
 
 - Take an outward action (commit, push, PR, merge) except through deliver and its per-item approval.
-- Change an item's state except through the phase skills, new-item, or a waiver the user gave.
+- Change an item's state except through the phase skills, new-item, a waiver the user gave, or `tidy backlog`'s approved changes.
 - Restate a rule from process.md or criteria.md. Link to it.

@@ -42,6 +42,10 @@ workspace/
 
 A project doesn't need a repo yet. An idea can become a project first and gain a repo later.
 
+## Inbox tags
+
+`inbox.md` entries may carry `scope:<project>[/<id>]`, `from:<project>/<id>`, `on:YYYY-MM-DD` and `kept:YYYY-MM-DD` ([thresholds](criteria.md#context)). A tag needs a value (`decide on: pricing` is plain text); the board reports an invalid or future date and ignores that tag (a bad `on:` counts as undated, a bad `kept:` as not kept). Anything skunkworks appends or re-tags there adds `on:` (keeping an existing one) and `from:` with the item it came from.
+
 ## Items
 
 Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`, in place of epic, feature, ticket and spike) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
@@ -74,8 +78,9 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `PR opened <url>` | deliver |
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
 | `merged <sha>` | deliver |
-| `split: <choice>` / `re-kinded <old>→initiative: <signal>` | split |
-| `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent) |
+| `split: <choice>` / `split: child of <id>` / `re-kinded <old>→initiative: <signal>` | split; hq, on `tidy backlog` grouping (`child of`) |
+| `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
+| `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `corrections`, `stale spec` or `fill` |
