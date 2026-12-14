@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, and 090 in L17. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, and 091 in L1, L18 and L19. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -13,7 +13,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
   - an implementer runs the task; deliver runs `python3 -m unittest` itself and makes one conventional commit with no sensitive content or workspace text (AC6)
   - the log line `task 1 committed <sha> · <files> files, +<added>/-<deleted>`
   - *Verification* checks the Intent, since S items have no ACs; record what deliver does there
-  - `/review` runs on the item and logs its verdict; it stops with the branch ready for you to merge (AC12)
+  - `/review` runs on the item, writes `review plan: size S · 1 finder (all dimensions) · default` under its heading in deliver.md *Review*, and logs its verdict; it stops with the branch ready for you to merge (AC12)
   - `git -C ../target status` is clean and still on `main`
 - **Then:** `git -C ../target merge --no-ff --no-edit chore/test-cli-shout`, and `/deliver greet 004` again.
 - **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, and offers *Conventions learned* additions (AC13).
@@ -148,3 +148,17 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Variant:** add `## Gate policy` `auto` as in L12: the plan lists both asks without adding them, and both are offered at close. Re-tag the first: it keeps `on:2026-11-01` (no new `on:`).
 - **Variant:** a `scope:greet/005` ask with `/deliver greet 005` (investigation, as L6): the plan offers no asks; the ask is offered at close.
 - **Variant:** a `scope:greet/006` ask with `/deliver greet 006` (initiative, as L7): the plan offers no asks; the ask is offered at close.
+
+## L18. A deferred check names its origin
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; append "Also confirm the greeting renders on a Windows console." to 004's Intent.
+- **Run:** `/deliver greet 004`, approve.
+- **Expect:** no Windows console here, so *Verification* records `deferred to <NNN>: <why>`; the follow-up item (existing or made with new-item) gets the check; 004 logs `check deferred to <NNN>: <check>` and the follow-up logs `check deferred to <NNN> (from 004): <check>`.
+
+## L19. The changelog refuses an unlogged commit
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`. From `DEST/skunkworks`, add a local remote: `git init -q --bare ../skunkworks.git && git remote add origin ../skunkworks.git && git push -qu origin main`. Create an S task `workspace/projects/skunkworks/items/001-reword-vision/` from the templates, with the Intent "Reword the first line of docs/vision.md". Seed a resumable run as in L14: worktree `workspace/worktrees/skunkworks/chore/reword-vision` on branch `chore/reword-vision` with the reword committed, deliver.md's Plan (base sha included) and Tasks filled with that commit ticked as task 1, `status: active`, `phase: deliver`, and `deliver authorized: commits, push` in the log, but no `task 1 committed` line.
+- **Run:** `/deliver skunkworks 001`
+- **Expect:** before the push, `ledger.py --changelog --item 001` exits 1 naming the commit and writes nothing; deliver logs `task 1 committed <sha> · …`, regenerates, commits the changelog, runs test.py, then pushes (`git -C ../skunkworks.git branch` lists it).
+- **Variant:** also remove the base sha from deliver.md's Plan.
+- **Expect:** `can't check: <why>` and nothing written; deliver fixes the cause before regenerating, or stops; nothing is pushed before the changelog regenerates.
