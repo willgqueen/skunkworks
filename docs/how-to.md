@@ -97,6 +97,9 @@ The board shows the cause. Fix it, then run `/deliver <project> <NNN>`. Deliver 
 ### Calibrate and tidy
 `/hq tidy`, when the board says [calibration](criteria.md#calibration) is due. `/hq tidy backlog`, when it says consolidation is due: it applies the merges, drops, groupings and re-sizes you approve.
 
+### Fix a Log check line
+The board prints `Log check: <project>/<id>: <issue>` when an open item's log breaks the [vocabulary](workspace.md#log-vocabulary): a `revised` after an approval with no `reopened`, a malformed `task` line, fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` with no matching `(from <id>)` line in the follow-up. Correct the item's log or deliver.md to match; the line goes away.
+
 ### Review a change
 `/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR>`, `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md or CLAUDE.md.
 

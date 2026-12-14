@@ -293,6 +293,58 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
     return nest(items), problems
 
 
+TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
+VERDICT = re.compile(r"review: (?:passed|failed|incomplete)[^@]*@\S+")
+
+
+def log_checks(workspace):
+    """(<project>/<id>, issue) for open items whose log breaks the vocabulary (docs/workspace.md#log-vocabulary)."""
+    logs = {}
+    for path in item_paths(workspace):
+        project = path.parts[-4] if path.parts[-3] == "items" else path.parts[-3]
+        try:
+            meta, log = parse_item(path)
+        except ValueError:
+            continue
+        logs.setdefault((project, meta["id"].zfill(3)), (meta, log, path))
+    found = []
+    for (project, item_id), (meta, log, path) in sorted(logs.items()):
+        if path.parts[-3] != "items" or meta["status"] in ("done", "dropped"):
+            continue
+        ref, approved = f"{project}/{item_id}", {}
+        for date, e in log:
+            m = PHASE_EVENT.match(e)
+            if m:
+                phase, event = m.groups()
+                if event in ("approved", "auto-approved", "waived"):
+                    approved[phase] = event
+                elif event == "reopened":
+                    approved.pop(phase, None)
+                elif event == "revised" and phase in approved:
+                    found.append((ref, f'{date}: "{phase} revised" after "{phase} {approved[phase]}" with no "{phase} reopened"'))
+            if e.startswith("task ") and not TASK_LINE.fullmatch(e):
+                found.append((ref, f'{date}: task line not in the vocabulary: "{e}"'))
+            m = re.match(r"check deferred to (\d+)\b(?! \(from)", e)
+            if m:
+                target = m.group(1).zfill(3)
+                if target == item_id:
+                    found.append((ref, f'{date}: deferral to itself, not in the "check deferred to {target} (from <origin id>)" form'))
+                elif (project, target) not in logs:
+                    found.append((ref, f"{date}: deferred to {target}, which doesn't exist"))
+                elif not any((r := re.match(r"check deferred to (\d+) \(from (\d+)\b", t))
+                             and (r.group(1).zfill(3), r.group(2).zfill(3)) == (target, item_id)
+                             for _, t in logs[(project, target)][1]):
+                    found.append((ref, f'{date}: deferred to {target}, whose log has no '
+                                       f'"check deferred to {target} (from {item_id})" line'))
+        if "risk" in meta:
+            verdicts = sum(bool(VERDICT.match(e)) for _, e in log)
+            deliver = path.parent / "deliver.md"
+            plans = len(re.findall(r"^\W*review plan:", deliver.read_text(), re.M)) if deliver.exists() else 0
+            if plans < verdicts:
+                found.append((ref, f"{verdicts} review verdicts but {plans} review plan lines in deliver.md"))
+    return found
+
+
 def nest(items):
     """Children follow their open parent, in board order."""
     open_ids = {(i["project"], i["id"]) for i in items}
@@ -416,7 +468,7 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -436,6 +488,7 @@ def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), cons
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
         out.append(f"Problem: {p}")
+    out += [f"Log check: {ref}: {issue}" for ref, issue in checks]
     return "\n".join(out)
 
 
@@ -467,13 +520,14 @@ def main():
     entries = inbox_entries(workspace)
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
+    checks = log_checks(workspace)
     if args.json:
         print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
                           "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
-                          "problems": problems}, indent=2))
+                          "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
-        print(render(items, problems, len(entries), calibration, projects, flags, consolidation))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks))
     return 0
 
 

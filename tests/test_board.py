@@ -778,5 +778,89 @@ class GeneratedFiles(unittest.TestCase):
             self.assertEqual(board.generated_files(path), ["A.md", "b/c.txt"])
 
 
+class LogChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+
+    def item(self, item_id, *lines, folder=None, status="active", risk=None, deliver=None):
+        path = self.workspace / (folder or f"projects/p/items/{item_id}-x")
+        path.mkdir(parents=True)
+        risk_line = "" if risk is None else f"risk: {risk}\n"
+        (path / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n{risk_line}---\n\n'
+            "## Log\n" + "".join(f"- 2026-12-01: {line}\n" for line in lines))
+        if deliver is not None:
+            (path / "deliver.md").write_text(deliver)
+
+    def checks(self):
+        return board.log_checks(self.workspace)
+
+    def test_clean_log(self):
+        self.item("001", "created", "define drafted", "define approved", "define reopened", "define revised",
+                  "define approved", "deliver authorized: commits", "task 1 committed abc1234 · 2 files, +10/-3",
+                  "check deferred to 002: live run", "review: passed @abc1234 · coverage 2/2", risk="none",
+                  deliver="## Review\n### Round 1\nreview plan: first · 1 finders (all) · sonnet\n")
+        self.item("002", "created", "check deferred to 002 (from 001): live run")
+        self.assertEqual(self.checks(), [])
+
+    def test_revised_after_approval(self):
+        self.item("001", "define drafted", "define auto-approved: low risk", "discover waived: x", "define revised",
+                  "discover revised", "develop approved", "develop reopened", "develop revised")
+        self.assertEqual(self.checks(), [
+            ("p/001", '2026-12-01: "define revised" after "define auto-approved" with no "define reopened"'),
+            ("p/001", '2026-12-01: "discover revised" after "discover waived" with no "discover reopened"')])
+
+    def test_task_line_outside_vocabulary(self):
+        self.item("001", "task 1 committed abc1234 · 1 files, +1/-0", "task 2 done (no commit)",
+                  "task 3 committed abc1234 · 1 files, +6", "tasks planned")
+        self.assertEqual([i for _, i in self.checks()], [
+            '2026-12-01: task line not in the vocabulary: "task 2 done (no commit)"',
+            '2026-12-01: task line not in the vocabulary: "task 3 committed abc1234 · 1 files, +6"'])
+
+    def test_review_plan_lines(self):
+        verdicts = ("review: failed: 1 blocking @abc1234 · coverage 1/1", "review: passed @def5678 · coverage 1/1")
+        self.item("001", *verdicts, risk="[hooks]", deliver="- review plan: first · 3 finders (a) · opus\n")
+        self.item("002", *verdicts, risk="")
+        self.item("003", *verdicts)
+        self.item("004", *verdicts, risk="none",
+                  deliver="review plan: first · 1 finders (all) · sonnet\n`review plan: re-review · 1 finders (all) · sonnet`\n")
+        self.item("005", "pushed; review: passed @abc1234", "review: incomplete @abc1234 · coverage 0/1",
+                  risk="none")
+        self.assertEqual(self.checks(), [
+            ("p/001", "2 review verdicts but 1 review plan lines in deliver.md"),
+            ("p/002", "2 review verdicts but 0 review plan lines in deliver.md"),
+            ("p/005", "1 review verdicts but 0 review plan lines in deliver.md")])
+
+    def test_deferrals(self):
+        self.item("001", "check deferred to 009: x", "check deferred to 2: y", "check deferred to 003: z",
+                  "check deferred to 001 from 004: w")
+        self.item("002", "check deferred to 002 (from 004): y")
+        self.item("003", "check deferred to 003 (from 1 via 004): z", folder="archive/p/003-x", status="done")
+        self.assertEqual([i for _, i in self.checks()], [
+            "2026-12-01: deferred to 009, which doesn't exist",
+            '2026-12-01: deferred to 002, whose log has no "check deferred to 002 (from 001)" line',
+            '2026-12-01: deferral to itself, not in the "check deferred to 001 (from <origin id>)" form'])
+
+    def test_closed_and_archived_items_skipped(self):
+        self.item("001", "task 1 done", status="done")
+        self.item("002", "task 1 done", status="dropped")
+        self.item("003", "task 1 done", folder="archive/p/003-x")
+        self.assertEqual(self.checks(), [])
+
+    def test_rendered_last_and_in_json(self):
+        self.item("001", "task 1 done")
+        text = board.render([], ["x: bad"], 0, [], checks=self.checks())
+        self.assertEqual(text.splitlines()[-2:], ["Problem: x: bad", 'Log check: p/001: 2026-12-01: task line not in the vocabulary: "task 1 done"'])
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["log_checks"],
+                         [{"item": "p/001", "issue": '2026-12-01: task line not in the vocabulary: "task 1 done"'}])
+        self.assertNotIn("Log check", board.render([], [], 0, []))
+
+
 if __name__ == "__main__":
     unittest.main()
