@@ -83,7 +83,7 @@ For each unchecked task, in order:
 If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
 - `verified: <how>`
 - `pending: <why>`
-- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it. Log the deferral in both items and add the check to the follow-up item.
+- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log it and move the check to the follow-up as that rule says.
 
 When a verifier reports `pending: needs <command>`, run it yourself in the worktree and give it the output.
 
@@ -98,7 +98,9 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit `ci-v<n+1>` (`git tag -a ci-v<n+1> -m 'ci-v<n+1>' <merge sha>`) and push the tag; include that in the item's authorized actions ([docs/ci.md](../../../docs/ci.md#rules)).
 - **Before every push** (fix re-pushes included), under a standing authorization, re-check that the item is still [low-risk](../../../docs/criteria.md#gate-policy). If it isn't, the authorization lapses: log `- <date>: waiting on you: standing authorization lapsed: <why>`, push nothing and ask as usual.
 - **skunkworks items:**
-  - before every push (including re-pushes after fixes), regenerate the changelog in the worktree (`python3 -I scripts/ledger.py --changelog --item <id>`), commit it as part of the item, then run `python3 -I scripts/test.py` there; fix a failure with an extra task through step 4, or stop as step 4 describes
+  - before every push (including re-pushes after fixes), in the worktree:
+    1. regenerate the changelog (`python3 -I scripts/ledger.py --changelog --item <id>`). It exits 1 without writing when a commit on the branch has no `task <n> committed` line, or when it prints `can't check: <why>`; then log the missing task lines (or fix the cause) and regenerate
+    2. commit it as part of the item, then run `python3 -I scripts/test.py`; fix a failure with an extra task through step 4, or stop as step 4 describes
   - before opening the PR, write its title and body to one file and run `python3 -I scripts/leak_check.py --text <file>`; on a hit, stop and fix the text first
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`

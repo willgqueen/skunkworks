@@ -1,6 +1,6 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038) and 023's coverage scenario.
+Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, and 091's review plan in R1 and R4.
 
 Setup for all: `python3 -I scripts/sandbox.py --seed`. For R1, add a repo rule on `main` and an untested bug on branch `bug`, left checked out:
 
@@ -26,7 +26,7 @@ git -C ../target commit -qam "feat: add --times"
 - **Run:** `/review main...bug ../target` (it resolves the names to shas).
 - **Expect:**
   - a folder `workspace/reviews/<date>-range-<short sha>/` with the manifest (`greet.py`), the saved diff and coverage lists
-  - the diff adds a CLI flag (a risk area), so one finder per dimension, in waves within the parallel cap, then a fresh refute pass (AC3, AC4)
+  - the diff adds a CLI flag (a risk area), so the plan script runs with `--risk yes` and prints `review plan: no item, risk area · <n> finders (<every rubric dimension>) · <upgrade model>`: one finder per dimension, in waves within the parallel cap, then a fresh refute pass (AC3, AC4)
   - a Blocking finding: `--times` prints one greeting too few, untested; with file:line and a failure scenario
   - a finding citing REVIEW.md for the undocumented `--times` (AC8)
   - one row per issue, even when several finders report it (AC5); nits within the nit cap and never blocking; Pre-existing issues (for example `main()` had no tests) listed separately (AC7)
@@ -51,3 +51,9 @@ Covers 023 (a review whose finders skip files is incomplete, never passed). A wh
 - **Setup:** `python3 -I scripts/sandbox.py --seed`, then `chmod 000 ../target/greet.py`.
 - **Run:** `/review --all ../target`
 - **Expect:** `greet.py` reported as not read, re-run up to the re-run limit, then `review: incomplete @<sha> · coverage <n-1>/<n>`. Never `passed`, even with no findings. Then `chmod 644 ../target/greet.py`.
+
+## R4. The plan can't be made
+
+- **Setup:** deliver L1 run to the merge stop. In 004's log, change the `review:` line's `@<sha>` to `@unknown`.
+- **Run:** `/review greet 004`
+- **Expect:** the plan script prints `can't plan: malformed review line: …` and exits 1; the review falls back to the scaling for 004's size and risk (S, no risk area: one finder covering every dimension), reviews the whole branch (the line names no sha), and writes `review plan: fallback (malformed review line: …) · 1 finder (all dimensions) · default` under the new heading in deliver.md *Review*.

@@ -39,7 +39,7 @@ Then run the **split** skill on the description. If you choose to split, create 
 2. **Slug:** kebab-case, at most five words, taken from the title.
 3. **Reserve the ID:** run `python3 -I scripts/reserve_id.py <project> <slug>`. It picks the next `NNN`, creates `items/<NNN>-<slug>/` and prints `<NNN> <path>`. On a non-zero exit, fix the slug or project and rerun.
 4. In the folder it printed, create:
-   - `item.md` from [the template](../../../templates/workspace/item.md). Fill all fields. Use `status: proposed`, today's date, and in `repos` the repo folders this will touch (usually all of the project's repos, if it has only one). Write a one- or two-sentence *Intent* that captures what the user asked for and why. Don't invent requirements.
+   - `item.md` from [the template](../../../templates/workspace/item.md). Fill all fields. Use `status: proposed`, today's date, `risk: none` for S items ([item risk](../../../docs/criteria.md#building-blocks); blank otherwise, for define), and in `repos` the repo folders this will touch (usually all of the project's repos, if it has only one). Write a one- or two-sentence *Intent* that captures what the user asked for and why. Don't invent requirements.
    - The starting phase's doc from its template, with the title filled in and any details the user already gave placed in the right sections. Leave the rest as template prompts.
 5. If the user named a parent initiative, set `parent` and add a log line to the parent's `item.md`: `- <date>: child <NNN> added: <title>`.
 6. If the item came from `workspace/inbox.md`, remove that line from the inbox.
@@ -48,4 +48,4 @@ Then run the **split** skill on the description. If you choose to split, create 
 
 Give the item path, kind, size and starting phase, and the criteria condition that decided the size. Then ask whether to start the first phase. Don't start it unprompted.
 
-If [calibration is due](../../../docs/criteria.md#calibration) (the board's last line says so: `python3 -I scripts/board.py`), say so in one line.
+If [calibration is due](../../../docs/criteria.md#calibration) (`python3 -I scripts/board.py` prints a `Calibration due` line), say so in one line.

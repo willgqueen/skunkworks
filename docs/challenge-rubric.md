@@ -18,6 +18,7 @@ What the [challenger](../.claude/agents/challenger.md) checks in a planning doc 
 - Every assumption is a minor [gap](criteria.md#gaps); scope-changing gaps were asked, or auto-decided with a rationale in *Auto-decided* unless needs-user.
 - No invented requirements.
 - discover's answers are reflected.
+- item.md's `risk:` is set: `none`, or every [risk area](criteria.md#building-blocks) the spec touches.
 
 ## develop
 - Every AC is served by at least one task.

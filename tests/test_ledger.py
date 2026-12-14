@@ -1,6 +1,9 @@
 import contextlib
 import io
+import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -103,14 +106,31 @@ def item_md(id_, status, log):
             f"repos: [r]\ncreated: 2026-10-01\nupdated: 2026-10-03\n---\n\n## Log\n" + "".join(f"- 2026-10-02: {l}\n" for l in log))
 
 
+def sh(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
 class Changelog(unittest.TestCase):
     def setUp(self):
+        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
+        patch = mock.patch.dict(os.environ, clear=True,
+                                values={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        patch.start()
+        self.addCleanup(patch.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         ws = self.root / "workspace"
+        self.repo = ws / "worktrees/skunkworks/feat/x"
+        (self.repo / "docs").mkdir(parents=True)
+        (self.repo / "docs/criteria.md").write_text("- **Generated files** (written only by scripts): `CHANGELOG.md`.\n")
+        sh(self.repo, "init", "-q")
+        sh(self.repo, "config", "user.email", "t@example.com")
+        sh(self.repo, "config", "user.name", "t")
+        base = self.commit("docs/criteria.md", "base")
+        task = self.commit("a.py", "add a")
         for folder, id_, status, log in [
-                ("projects/skunkworks/items/085-open", "085", "active", ["task 1 committed aaa1111"]),
+                ("projects/skunkworks/items/085-open", "085", "active", [f"task 1 committed {task} · 1 files, +1/-0"]),
                 ("projects/skunkworks/items/086-other", "086", "active", ["task 1 committed bbb2222"]),
                 ("projects/skunkworks/items/087-merged", "087", "active", ["task 1 committed ccc3333", "merged ddd4444"]),
                 ("archive/skunkworks/088-done", "088", "done", ["task 1 committed eee5555", "done"]),
@@ -118,18 +138,38 @@ class Changelog(unittest.TestCase):
                 ("projects/p/items/090-elsewhere", "090", "active", ["task 1 committed fff6666"])]:
             (ws / folder).mkdir(parents=True)
             (ws / folder / "item.md").write_text(item_md(id_, status, log))
+        self.deliver = ws / "projects/skunkworks/items/085-open/deliver.md"
+        self.plan(f"feat/x, from main @ {base}")
         self.ws = ws
-        self.out = self.root / "CHANGELOG.md"
+        self.out = self.repo / "CHANGELOG.md"
 
-    def run_main(self, *args):
+    def commit(self, name, subject):
+        path = self.repo / name
+        path.write_text(path.read_text() + "x" if path.exists() else "x")
+        sh(self.repo, "add", name)
+        sh(self.repo, "commit", "-qm", subject)
+        return sh(self.repo, "rev-parse", "--short", "HEAD")
+
+    def plan(self, branch):
+        self.deliver.write_text(f"# Deliver: T085\n\n## Plan\n- **Worktree:** workspace/worktrees/skunkworks/feat/x\n"
+                                f"- **Branch:** {branch}\n\n## Tasks\n- [x] 1. Add a\n")
+
+    def run_main(self, *args, root=None):
         err = io.StringIO()
-        with mock.patch.object(ledger, "ROOT", self.root), mock.patch.object(sys, "argv", ["ledger.py", "--workspace", str(self.ws), *args]), \
+        with mock.patch.object(ledger, "ROOT", root or self.repo), \
+                mock.patch.object(sys, "argv", ["ledger.py", "--workspace", str(self.ws), *args]), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             try:
                 code = ledger.main()
             except SystemExit as e:
                 code = e.code
         return code, err.getvalue()
+
+    def assertNotWritten(self, expected, *args, **kw):
+        code, err = self.run_main("--changelog", "--item", "85", *args, **kw)
+        self.assertEqual(code, 1)
+        self.assertIn(expected, err)
+        self.assertFalse(self.out.exists())
 
     def test_item_adds_open_item_to_done_and_merged(self):
         self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)
@@ -160,6 +200,37 @@ class Changelog(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("no skunkworks item", err)
                 self.assertFalse(self.out.exists())
+
+    def test_unlogged_commit_writes_nothing(self):
+        sha = self.commit("b.py", "add b")
+        self.assertNotWritten(f"- {sha[:7]} add b")
+
+    def test_mixed_generated_commit_writes_nothing(self):
+        (self.repo / "CHANGELOG.md").write_text("x")
+        (self.repo / "c.py").write_text("x")
+        sh(self.repo, "add", "CHANGELOG.md", "c.py")
+        sh(self.repo, "commit", "-qm", "add c")
+        self.out.unlink()
+        self.assertNotWritten(f"- {sh(self.repo, 'rev-parse', '--short', 'HEAD')} add c")
+
+    def test_generated_only_commit_needs_no_task_line(self):
+        self.commit("CHANGELOG.md", "regenerate the changelog")
+        self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)
+        self.assertIn("085 T085", self.out.read_text())
+
+    def test_no_base_sha_writes_nothing(self):
+        self.plan("feat/x")
+        self.assertNotWritten("can't check: no base sha")
+
+    def test_root_not_the_items_worktree_writes_nothing(self):
+        self.assertNotWritten("can't check: not run from the item's worktree", root=self.root)
+        self.assertFalse((self.root / "CHANGELOG.md").exists())
+
+    def test_no_git_writes_nothing(self):
+        with mock.patch.dict(os.environ, {"PATH": str(self.root / "empty")}):
+            self.assertNotWritten("can't check: git unavailable")
+        shutil.rmtree(self.repo / ".git")
+        self.assertNotWritten("can't check: git log failed")
 
     def test_item_without_changelog_is_an_argument_error(self):
         code, err = self.run_main("--item", "85")

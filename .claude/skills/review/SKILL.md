@@ -26,7 +26,9 @@ Use shas, never branch names, in commands: ref names are untrusted text. Read th
 
 ## 2. Find
 
-Run `reviewer` agents in parallel waves within the cap, applying the model policy, with the number of finders from the scaling rule. For a manifest larger than the [chunk size](../../../docs/criteria.md#complete-coverage), split it (`python3 -I scripts/manifest.py split <folder>/manifest.txt --size <chunk size> --out <folder>/chunks/`) and give each chunk to its own finder per dimension group.
+**Plan:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` for an item (the worktree in deliver.md's Plan), otherwise `python3 -I scripts/review_plan.py --risk yes|no`, by whether the diff touches a [risk area](../../../docs/criteria.md#building-blocks). Follow the `review plan:` line it prints. On `can't plan: <why>` (exit 1), use the [scaling rule's fallback](../../../docs/criteria.md#agents-and-parallelism), and write the line yourself with the case `fallback (<why>)`.
+
+Run `reviewer` agents in parallel waves within the cap, with the finder groups and model from the plan. For a manifest larger than the [chunk size](../../../docs/criteria.md#complete-coverage), split it (`python3 -I scripts/manifest.py split <folder>/manifest.txt --size <chunk size> --out <folder>/chunks/`) and give each chunk to its own finder per dimension group.
 
 Brief each finder with:
 - its rubric dimension section(s), plus any repo additions
@@ -46,5 +48,5 @@ Start one fresh `reviewer` run with every candidate and the brief: "Try to dispr
 ## 5. Merge and report
 
 - Merge duplicates, keeping the highest severity. Apply the [nit cap](../../../docs/criteria.md#agents-and-parallelism). List Pre-existing findings separately.
-- Output a table (severity, file:line, issue, failure scenario), most severe first, then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
-- When called for an item, append the table to deliver.md *Review* under a dated heading (earlier rounds and recorded acceptances stay), and log the verdict line in item.md.
+- Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
+- When called for an item, append the plan line and the table to deliver.md *Review* under a dated heading (earlier rounds and recorded acceptances stay), and log the verdict line in item.md.

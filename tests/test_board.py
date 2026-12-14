@@ -729,5 +729,174 @@ class InboxFlags(unittest.TestCase):
         self.assertNotIn("Calibration due", text)
 
 
+class ItemRisk(unittest.TestCase):
+    def risk(self, size, value=None):
+        return board.item_risk({"size": size} if value is None else {"size": size, "risk": value})
+
+    def test_missing_or_blank(self):
+        self.assertEqual(self.risk("S"), [])
+        self.assertEqual(self.risk("S", ""), [])
+        for size in ("M", "L"):
+            self.assertEqual(self.risk(size), ["unknown"])
+            self.assertEqual(self.risk(size, ""), ["unknown"])
+
+    def test_none(self):
+        for value in ("none", "None", "[]"):
+            self.assertEqual(self.risk("L", value), [])
+
+    def test_list_and_single_value(self):
+        self.assertEqual(self.risk("M", "[auth, stored data]"), ["auth", "stored data"])
+        self.assertEqual(self.risk("M", "[\"auth\", 'payments']"), ["auth", "payments"])
+        self.assertEqual(self.risk("S", "public interfaces"), ["public interfaces"])
+
+    def test_bad_value_is_unknown(self):
+        for value in ("[auth", "auth]", "[auth, ]", "[none, auth]", "[[auth]]", "[ ]"):
+            self.assertEqual(self.risk("S", value), ["unknown"], value)
+
+    def parse_template(self, title):
+        template = (ROOT / "templates/workspace/item.md").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "item.md"
+            path.write_text(template.replace("{{id}}", "001").replace("{{title}}", title).replace("{{date}}", "2026-12-14"))
+            return board.parse_item(path)[0]
+
+    def test_blank_in_template(self):
+        meta = self.parse_template("T")
+        self.assertEqual((meta["risk"], meta["parent"], meta["kind"], meta["depends_on"]), ("", "", "feature", "[]"))
+        self.assertEqual(board.item_risk(meta), ["unknown"])
+        self.assertEqual(board.item_risk({**meta, "size": "S"}), [])
+
+    def test_value_starting_with_hash(self):
+        self.assertEqual(self.parse_template("#42 crash on start")["title"], "#42 crash on start")
+
+
+class DeliverPlan(unittest.TestCase):
+    def plan(self, text=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp)
+            if text is not None:
+                (folder / "deliver.md").write_text(text)
+            return board.deliver_plan(folder)
+
+    def test_base_and_worktree(self):
+        self.assertEqual(self.plan("# D\n\n## Plan\n- **Worktree:** `workspace/worktrees/r/feat/x`\n"
+                                   "- **Branch:** feat/x, from main @ abc1234\n\n## Tasks\n"),
+                         ("abc1234", "workspace/worktrees/r/feat/x"))
+
+    def test_absent(self):
+        cases = [None, "", "## Tasks\n- **Worktree:** workspace/worktrees/r/b\n- **Branch:** b, from main @ abc1234\n",
+                 "## Plan\n- **Worktree:** none. Each scenario runs in a sandbox\n- **Branch:** none\n",
+                 "## Plan\n- **Worktree:** workspace/worktrees/r\n- **Branch:** b, from main @ xyz\n"]
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.plan(text), (None, None))
+
+
+class Verdict(unittest.TestCase):
+    def test_hex_sha_only(self):
+        m = board.VERDICT.match("review: failed: 1 blocking @ce61346 · coverage 28/28")
+        self.assertEqual(m.groups(), ("failed", "ce61346"))
+        for line in ("review: passed @HEAD", "review: passed", "review: done @abc1234"):
+            self.assertIsNone(board.VERDICT.match(line), line)
+
+
+class GeneratedFiles(unittest.TestCase):
+    def test_real_criteria(self):
+        self.assertIn("CHANGELOG.md", board.generated_files(ROOT / "docs/criteria.md"))
+
+    def test_unreadable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "criteria.md"
+            self.assertIsNone(board.generated_files(path))
+            path.write_text("- **Generated files** (written only by scripts): none yet.\n")
+            self.assertIsNone(board.generated_files(path))
+            path.write_text("- **Generated files** (written only by scripts): `A.md`, `b/c.txt`.\n")
+            self.assertEqual(board.generated_files(path), ["A.md", "b/c.txt"])
+
+
+class LogChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+
+    def item(self, item_id, *lines, folder=None, status="active", risk=None, deliver=None):
+        path = self.workspace / (folder or f"projects/p/items/{item_id}-x")
+        path.mkdir(parents=True)
+        risk_line = "" if risk is None else f"risk: {risk}\n"
+        (path / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n{risk_line}---\n\n'
+            "## Log\n" + "".join(f"- 2026-12-01: {line}\n" for line in lines))
+        if deliver is not None:
+            (path / "deliver.md").write_text(deliver)
+
+    def checks(self):
+        return board.log_checks(self.workspace)
+
+    def test_clean_log(self):
+        self.item("001", "created", "define drafted", "define approved", "define reopened", "define revised",
+                  "define approved", "deliver authorized: commits", "task 1 committed abc1234 · 2 files, +10/-3",
+                  "check deferred to 002: live run", "review: passed @abc1234 · coverage 2/2", risk="none",
+                  deliver="## Review\n### Round 1\nreview plan: first · 1 finders (all) · sonnet\n")
+        self.item("002", "created", "check deferred to 002 (from 001): live run")
+        self.assertEqual(self.checks(), [])
+
+    def test_revised_after_approval(self):
+        self.item("001", "define drafted", "define auto-approved: low risk", "discover waived: x", "define revised",
+                  "discover revised", "develop approved", "develop reopened", "develop revised")
+        self.assertEqual(self.checks(), [
+            ("p/001", '2026-12-01: "define revised" after "define auto-approved" with no "define reopened"'),
+            ("p/001", '2026-12-01: "discover revised" after "discover waived" with no "discover reopened"')])
+
+    def test_task_line_outside_vocabulary(self):
+        self.item("001", "task 1 committed abc1234 · 1 files, +1/-0", "task 2 done (no commit)",
+                  "task 3 committed abc1234 · 1 files, +6", "tasks planned")
+        self.assertEqual([i for _, i in self.checks()], [
+            '2026-12-01: task line not in the vocabulary: "task 2 done (no commit)"',
+            '2026-12-01: task line not in the vocabulary: "task 3 committed abc1234 · 1 files, +6"'])
+
+    def test_review_plan_lines(self):
+        verdicts = ("review: failed: 1 blocking @abc1234 · coverage 1/1", "review: passed @def5678 · coverage 1/1")
+        self.item("001", *verdicts, risk="[hooks]", deliver="- review plan: first · 3 finders (a) · opus\n")
+        self.item("002", *verdicts, risk="")
+        self.item("003", *verdicts)
+        self.item("004", *verdicts, risk="none",
+                  deliver="review plan: first · 1 finders (all) · sonnet\n`review plan: re-review · 1 finders (all) · sonnet`\n")
+        self.item("005", "pushed; review: passed @abc1234", "review: incomplete @abc1234 · coverage 0/1",
+                  risk="none")
+        self.assertEqual(self.checks(), [
+            ("p/001", "2 review verdicts but 1 review plan lines in deliver.md"),
+            ("p/002", "2 review verdicts but 0 review plan lines in deliver.md"),
+            ("p/005", "1 review verdicts but 0 review plan lines in deliver.md")])
+
+    def test_deferrals(self):
+        self.item("001", "check deferred to 009: x", "check deferred to 2: y", "check deferred to 003: z",
+                  "check deferred to 001 from 004: w")
+        self.item("002", "check deferred to 002 (from 004): y")
+        self.item("003", "check deferred to 003 (from 1 via 004): z", folder="archive/p/003-x", status="done")
+        self.assertEqual([i for _, i in self.checks()], [
+            "2026-12-01: deferred to 009, which doesn't exist",
+            '2026-12-01: deferred to 002, whose log has no "check deferred to 002 (from 001)" line',
+            '2026-12-01: deferral to itself, not in the "check deferred to 001 (from <origin id>)" form'])
+
+    def test_closed_and_archived_items_skipped(self):
+        self.item("001", "task 1 done", status="done")
+        self.item("002", "task 1 done", status="dropped")
+        self.item("003", "task 1 done", folder="archive/p/003-x")
+        self.assertEqual(self.checks(), [])
+
+    def test_rendered_last_and_in_json(self):
+        self.item("001", "task 1 done")
+        text = board.render([], ["x: bad"], 0, [], checks=self.checks())
+        self.assertEqual(text.splitlines()[-2:], ["Problem: x: bad", 'Log check: p/001: 2026-12-01: task line not in the vocabulary: "task 1 done"'])
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["log_checks"],
+                         [{"item": "p/001", "issue": '2026-12-01: task line not in the vocabulary: "task 1 done"'}])
+        self.assertNotIn("Log check", board.render([], [], 0, []))
+
+
 if __name__ == "__main__":
     unittest.main()
