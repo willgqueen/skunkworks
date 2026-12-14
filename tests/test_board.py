@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -303,6 +304,11 @@ class CalibrationDue(unittest.TestCase):
     def due(self):
         return board.calibration_due(self.root, self.criteria, self.today)
 
+    def problems(self, criteria=None):
+        problems = []
+        self.assertEqual(board.calibration_due(self.root, criteria or self.criteria, self.today, problems), [])
+        return problems
+
     def test_due_by_done_count_since_latest_calibration(self):
         self.item(("2026-10-05", "done"))  # before the latest calibration
         self.item(("2026-10-20", "done (note)"))
@@ -338,22 +344,22 @@ class CalibrationDue(unittest.TestCase):
 
     def test_invalid_history_date(self):
         self.criteria.write_text(self.CRITERIA + "| 2026-12-32 | Bad | none |\n")
-        self.assertEqual(self.due(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])
+        self.assertEqual(self.problems(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])
 
     def test_unreadable_thresholds(self):
         msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
         self.criteria.write_text("| 2026-10-01 | Initial | none |\n")
-        self.assertEqual(self.due(), msg)
-        self.assertEqual(board.calibration_due(self.root, self.root / "missing.md"), msg)
+        self.assertEqual(self.problems(), msg)
+        self.assertEqual(self.problems(self.root / "missing.md"), msg)
 
     def test_one_unreadable_threshold(self):
         msg = ["can't read the calibration thresholds in docs/criteria.md#calibration"]
         self.criteria.write_text("after 2 items have reached `done`\n")
-        self.assertEqual(self.due(), msg)
+        self.assertEqual(self.problems(), msg)
         self.criteria.write_text("trigger has fired 3 times\n")
-        self.assertEqual(self.due(), msg)
+        self.assertEqual(self.problems(), msg)
         self.criteria.write_text("after 2 items have reached `done`\ntrigger has fired 3 times\n")
-        self.assertEqual(self.due(), msg)  # no days threshold
+        self.assertEqual(self.problems(), msg)  # no days threshold
 
     def test_item_with_two_done_lines_counts_once(self):
         self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
@@ -370,9 +376,10 @@ class CalibrationDue(unittest.TestCase):
         self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
 
     def test_real_criteria_thresholds_are_readable(self):
+        problems = []
         with tempfile.TemporaryDirectory() as tmp:
-            reasons = board.calibration_due(pathlib.Path(tmp), ROOT / "docs/criteria.md")
-        self.assertFalse(any("can't read" in r for r in reasons))
+            board.calibration_due(pathlib.Path(tmp), ROOT / "docs/criteria.md", problems=problems)
+        self.assertEqual(problems, [])
 
 
 class ConsolidationDue(unittest.TestCase):
@@ -464,8 +471,11 @@ class ConsolidationDue(unittest.TestCase):
 
     def test_open_tidy_item_not_counted(self):
         self.items(2)
-        self.item("projects/p/items/003-tidy", title=f"Tidy {self.TODAY}", created=str(self.TODAY))
+        created = self.TODAY - board.datetime.timedelta(days=10)
+        self.item("projects/p/items/003-tidy", title=f"Tidy {created}", created=str(created))
         self.assertEqual(self.due(), ({}, []))
+        self.item("projects/p/items/004-x")
+        self.assertEqual(self.due()[0], {"p": ["3 open items"]})
 
     def test_no_tidy_count_fires_interval_never(self):
         self.items(2)
@@ -480,9 +490,21 @@ class ConsolidationDue(unittest.TestCase):
 
     def test_unreadable_calibration_threshold_does_not_suppress(self):
         self.items(3)
-        for reason in ("can't read the calibration thresholds in docs/criteria.md#calibration",
-                       "bad calibration date 'x' in docs/criteria.md#calibration"):
-            self.assertEqual(self.due([reason]), ({"p": ["3 open items"]}, []))
+        for text in ("", "after 2 items have reached `done`, at least 5 days have passed, trigger has fired 3 times\n"
+                         "| 2026-12-32 | Bad | none |\n"):
+            self.criteria.write_text(text + self.CRITERIA)
+            problems = []
+            calibration = board.calibration_due(self.workspace, self.criteria, self.TODAY, problems)
+            self.assertEqual((calibration, len(problems)), ([], 1))
+            self.assertEqual(self.due(calibration), ({"p": ["3 open items"]}, []))
+
+    def test_projects_joined_in_render(self):
+        self.items(3, "p")
+        self.items(3, "q")
+        self.tidy(40)
+        last = f"last tidy {self.TODAY - board.datetime.timedelta(days=40)} (40 days ago)"
+        self.assertIn(f"Consolidation due (run /hq tidy backlog): p: 3 open items, {last}; q: 3 open items, {last}",
+                      board.render([], [], 0, [], consolidation=self.due()[0]).splitlines())
 
     def test_missing_threshold_is_a_problem(self):
         names = {"consolidation count": "reach **3**", "consolidation floor": "and the last tidy was at least **7** days ago",
@@ -574,10 +596,20 @@ class InboxFlags(unittest.TestCase):
         self.assertEqual(self.flags(*["- a kept:2026-11-12"] * 3)[0], ["3 entries"])
 
     def test_bad_date_is_a_problem_and_undated(self):
-        reasons, problems = self.flags("- a on:2026-13-45", "- b kept:soon", "- c on:")
+        reasons, problems = self.flags("- a on:2026-13-45", "- b kept:soon", "- c on:hover")
         self.assertEqual(reasons, ["3 entries"])
         self.assertEqual(problems, ["inbox.md: bad on: date '2026-13-45'", "inbox.md: bad kept: date 'soon'",
-                                    "inbox.md: bad on: date ''"])
+                                    "inbox.md: bad on: date 'hover'"])
+
+    def test_bare_tag_is_text(self):
+        self.assertEqual(self.flags("- decide on: pricing", "- c on:"), ([], []))
+        self.assertEqual(self.flags("- decide on: pricing", "- c on:", "- d")[0], ["3 entries"])
+
+    def test_future_date_is_a_problem_and_undated(self):
+        reasons, problems = self.flags(f"- a on:{self.OLD} kept:2026-12-14", "- b on:2026-12-14", "- c")
+        self.assertEqual(reasons, ["3 entries", f"oldest entry dated {self.OLD} (15 days)"])
+        self.assertEqual(problems, ["inbox.md: bad kept: date '2026-12-14' (in the future)",
+                                    "inbox.md: bad on: date '2026-12-14' (in the future)"])
 
     def test_missing_threshold_is_a_problem(self):
         names = {"inbox count": "at least **3** entries", "inbox age": "`on:` date older than **14** days",
@@ -599,8 +631,16 @@ class InboxFlags(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def run_main(self, *args):
+        today = self.TODAY
+
+        class Today(board.datetime.date):
+            @classmethod
+            def today(cls):
+                return today
+
         out = io.StringIO()
         with mock.patch.object(board, "ROOT", self.root), contextlib.redirect_stdout(out), \
+                mock.patch.object(board, "datetime", types.SimpleNamespace(date=Today)), \
                 mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.root / "workspace"), *args]):
             board.main()
         return out.getvalue()
@@ -615,7 +655,7 @@ class InboxFlags(unittest.TestCase):
         folder = self.root / "workspace/projects/p/items/001-x"
         folder.mkdir(parents=True, exist_ok=True)
         (folder.parent.parent / "project.md").write_text("## Repos\nnone yet\n")
-        today = board.datetime.date.today()
+        today = self.TODAY
         (folder / "item.md").write_text(
             f'---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n---\n\n## Log\n- {today}: x\n')
         (self.root / "workspace/inbox.md").write_text("\n".join(inbox) + "\n")
@@ -630,7 +670,7 @@ class InboxFlags(unittest.TestCase):
                 f'---\nid: "00{n}"\ntitle: t{n}\nkind: feature\nstatus: proposed\nphase: define\nsize: M\ncreated: {today}\n---\n\n## Log\n- {today}: created\n')
 
     def test_output_unchanged_below_every_threshold(self):
-        today = board.datetime.date.today()
+        today = self.TODAY
         self.write_workspace(f"- scope:p/001 on:{today} note", f"- from:p/001 kept:{today} on:{today - board.datetime.timedelta(days=60)} b",
                              "- plain")
         self.assertEqual(self.run_main(), (
@@ -643,7 +683,7 @@ class InboxFlags(unittest.TestCase):
 
     def test_consolidation_rendered_after_inbox_flag_and_in_json(self):
         self.write_workspace(*[f"- a{i}" for i in range(10)])
-        old = board.datetime.date.today() - board.datetime.timedelta(days=40)
+        old = self.TODAY - board.datetime.timedelta(days=40)
         (self.root / "workspace/archive/p/002/item.md").write_text(
             f'---\nid: "002"\ntitle: Tidy {old}\nkind: task\nstatus: done\nphase: deliver\nsize: S\ncreated: {old}\n---\n')
         lines = self.run_main().splitlines()
@@ -652,8 +692,24 @@ class InboxFlags(unittest.TestCase):
         data = json.loads(self.run_main("--json"))
         self.assertEqual(data["consolidation_due"], {"p": [f"last tidy {old} (40 days ago)"]})
 
+    def test_calibration_due_suppresses_consolidation_in_main(self):
+        self.write_workspace("- a")
+        old = self.TODAY - board.datetime.timedelta(days=40)
+        for n, title in ((2, f"Tidy {old}"), (5, "t5")):
+            folder = self.root / f"workspace/archive/p/00{n}"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "item.md").write_text(
+                f'---\nid: "00{n}"\ntitle: {title}\nkind: task\nstatus: done\nphase: deliver\nsize: S\ncreated: {old}\n---\n\n'
+                f"## Log\n- {self.TODAY}: done\n")
+        self.assertEqual(board.consolidation_due(self.root / "workspace", self.criteria, self.TODAY),
+                         {"p": [f"last tidy {old} (40 days ago)"]})
+        text = self.run_main()
+        self.assertIn("Calibration due (run /hq tidy): 2 items done since 0000-00-00", text)
+        self.assertNotIn("Consolidation due", text)
+        self.assertEqual(json.loads(self.run_main("--json"))["consolidation_due"], {})
+
     def test_flag_rendered_after_inbox_line_and_in_json(self):
-        today = board.datetime.date.today()
+        today = self.TODAY
         self.write_workspace(*[f"- a{i}" for i in range(10)])
         lines = self.run_main().splitlines()
         self.assertEqual(lines[lines.index("Inbox: 10 entries") + 1], "Inbox needs triage (run /hq inbox): 10 entries")

@@ -44,7 +44,7 @@ A project doesn't need a repo yet. An idea can become a project first and gain a
 
 ## Inbox tags
 
-`inbox.md` entries may carry `scope:<project>[/<id>]`, `from:<project>/<id>`, `on:YYYY-MM-DD` and `kept:YYYY-MM-DD` ([thresholds](criteria.md#context)). Anything skunkworks appends or re-tags there adds `on:` (keeping an existing one) and `from:` with the item it came from.
+`inbox.md` entries may carry `scope:<project>[/<id>]`, `from:<project>/<id>`, `on:YYYY-MM-DD` and `kept:YYYY-MM-DD` ([thresholds](criteria.md#context)). A tag needs a value (`decide on: pricing` is plain text); the board reports an invalid or future date and treats the entry as undated. Anything skunkworks appends or re-tags there adds `on:` (keeping an existing one) and `from:` with the item it came from.
 
 ## Items
 

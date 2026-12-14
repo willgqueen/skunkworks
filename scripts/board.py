@@ -128,22 +128,25 @@ def find_workspace(start=ROOT):
     return start / "workspace"
 
 
-def calibration_due(workspace, criteria_path, today=None):
-    """docs/criteria.md#calibration. Reads its thresholds from criteria.md."""
+def calibration_due(workspace, criteria_path, today=None, problems=None):
+    """docs/criteria.md#calibration. Reads its thresholds from criteria.md; unreadable ones are appended to `problems`."""
+    problems = problems if problems is not None else []
     text = criteria_path.read_text() if criteria_path.exists() else ""
     dates = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \|", text, re.M)
     done_at = re.search(r"after (\d+) items have reached `done`", text)
     days_at = re.search(r"at least (\d+) days have passed", text)
     fired_at = re.search(r"trigger has fired (\d+) times", text)
     if not (done_at and days_at and fired_at):
-        return ["can't read the calibration thresholds in docs/criteria.md#calibration"]
+        problems.append("can't read the calibration thresholds in docs/criteria.md#calibration")
+        return []
     done_at, days_at, fired_at = int(done_at.group(1)), int(days_at.group(1)), int(fired_at.group(1))
     since = max(dates) if dates else "0000-00-00"
     today = today or datetime.date.today()
     try:
         days_ok = not dates or (today - datetime.date.fromisoformat(since)).days >= days_at
     except ValueError:
-        return [f"bad calibration date '{since}' in docs/criteria.md#calibration"]
+        problems.append(f"bad calibration date '{since}' in docs/criteria.md#calibration")
+        return []
     done, triggers = 0, {}
     for path in item_paths(workspace):
         try:
@@ -290,7 +293,8 @@ def inbox_entries(workspace):
 
 def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, problems=None):
     """Reasons the inbox needs triage (docs/criteria.md#context). Recently kept entries count toward neither.
-    A malformed on: or kept: date counts as undated and is appended to `problems`, as is an unreadable threshold."""
+    A malformed or future on: or kept: date counts as undated and is appended to `problems`, as is an unreadable
+    threshold."""
     problems = problems if problems is not None else []
     today = today or datetime.date.today()
     limits = {}
@@ -303,11 +307,16 @@ def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, pr
     open_entries, dates = 0, []
     for entry in entries:
         found = {}
-        for key, value in re.findall(r"(?<!\S)(on|kept):(\S*)", entry[2:]):
+        for key, value in re.findall(r"(?<!\S)(on|kept):(\S+)", entry[2:]):
             try:
-                found.setdefault(key, datetime.date.fromisoformat(value))
+                date = datetime.date.fromisoformat(value)
             except ValueError:
                 problems.append(f"inbox.md: bad {key}: date {value!r}")
+                continue
+            if date > today:
+                problems.append(f"inbox.md: bad {key}: date {value!r} (in the future)")
+            else:
+                found.setdefault(key, date)
         kept = found.get("kept")
         if kept and limits["keep"] is not None and (today - kept).days <= limits["keep"]:
             continue
@@ -327,7 +336,7 @@ def consolidation_due(workspace, criteria_path=ROOT / "docs/criteria.md", today=
     the newest item titled `Tidy <date>`, by its `created` date. Empty while calibration is due. Unreadable
     thresholds and tidy dates are appended to `problems`."""
     problems = problems if problems is not None else []
-    if [r for r in calibration if not r.startswith(("can't read the calibration", "bad calibration date"))]:
+    if calibration:
         return {}
     today = today or datetime.date.today()
     limits = {}
@@ -429,7 +438,7 @@ def main():
     if args.waiting:
         print(render_waiting(items, problems))
         return 0
-    calibration = calibration_due(workspace, ROOT / "docs/criteria.md")
+    calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
