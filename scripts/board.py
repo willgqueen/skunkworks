@@ -322,6 +322,50 @@ def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, pr
     return reasons
 
 
+def consolidation_due(workspace, criteria_path=ROOT / "docs/criteria.md", today=None, problems=None, calibration=()):
+    """{project: reasons} for projects whose backlog needs a tidy pass (docs/criteria.md#context). The last tidy is
+    the newest item titled `Tidy <date>`, by its `created` date. Empty while calibration is due. Unreadable
+    thresholds and tidy dates are appended to `problems`."""
+    problems = problems if problems is not None else []
+    if [r for r in calibration if not r.startswith(("can't read the calibration", "bad calibration date"))]:
+        return {}
+    today = today or datetime.date.today()
+    limits = {}
+    for key, name, pattern in (("count", "consolidation count", r"open top-level items[^.]*? reach \*\*(\d+)\*\*"),
+                               ("floor", "consolidation floor", r"and the last tidy was at least \*\*(\d+)\*\* days ago"),
+                               ("interval", "consolidation interval", r"or the last tidy was at least \*\*(\d+)\*\* days ago")):
+        limits[key] = threshold(criteria_path, pattern)
+        if limits[key] is None:
+            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    last, counts = None, {}
+    for path in item_paths(workspace):
+        try:
+            meta, _ = parse_item(path)
+        except ValueError:
+            continue
+        if re.fullmatch(r"Tidy \d{4}-\d{2}-\d{2}", meta["title"]):
+            try:
+                created = datetime.date.fromisoformat(meta.get("created", ""))
+            except ValueError:
+                problems.append(f"{path.relative_to(workspace)}: bad created date {meta.get('created', '')!r}")
+                continue
+            last = max(last or created, created)
+        elif path.parts[-3] == "items" and meta["status"] == "proposed" and not ids(meta.get("parent")):
+            counts[path.parts[-4]] = counts.get(path.parts[-4], 0) + 1
+    age = (today - last).days if last else None
+    found = {}
+    for project, count in sorted(counts.items()):
+        reasons = []
+        if limits["count"] is not None and limits["floor"] is not None and count >= limits["count"] \
+                and (age is None or age >= limits["floor"]):
+            reasons.append(f"{count} open items")
+        if limits["interval"] is not None and age is not None and age >= limits["interval"]:
+            reasons.append(f"last tidy {last} ({age} days ago)")
+        if reasons:
+            found[project] = reasons
+    return found
+
+
 def tables(items):
     out = []
     for project in sorted({i["project"] for i in items}):
@@ -341,13 +385,16 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=(), inbox_flag=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
     out.append(f"Inbox: {inbox} {'entry' if inbox == 1 else 'entries'}")
     if inbox_flag:
         out.append("Inbox needs triage (run /hq inbox): " + "; ".join(inbox_flag))
+    if consolidation:
+        out.append("Consolidation due (run /hq tidy backlog): " + "; ".join(
+            f"{name}: {', '.join(reasons)}" for name, reasons in consolidation.items()))
     stale = [f"{i['project']}/{i['id']}" for i in items if i["stale"]]
     if stale:
         out.append("Stale: " + ", ".join(stale))
@@ -388,12 +435,14 @@ def main():
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     entries = inbox_entries(workspace)
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
+    consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
     if args.json:
         print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
+                          "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "problems": problems}, indent=2))
     else:
-        print(render(items, problems, len(entries), calibration, projects, flags))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation))
     return 0
 
 

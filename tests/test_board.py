@@ -375,6 +375,148 @@ class CalibrationDue(unittest.TestCase):
         self.assertFalse(any("can't read" in r for r in reasons))
 
 
+class ConsolidationDue(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 12, 13)
+    CRITERIA = (
+        "- **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **3**, "
+        "and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the "
+        "project has at least one such item.\n")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.criteria = self.root / "criteria.md"
+        self.criteria.write_text(self.CRITERIA)
+        self.workspace = self.root / "workspace"
+        self.workspace.mkdir()
+
+    def item(self, folder, title="t", status="proposed", created="2026-12-01", extra=""):
+        path = self.workspace / folder
+        path.mkdir(parents=True)
+        (path / "item.md").write_text(
+            f'---\nid: "001"\ntitle: {title}\nkind: feature\nstatus: {status}\nphase: define\nsize: M\n'
+            f"created: {created}\n{extra}---\n\n## Log\n- {created}: created\n")
+
+    def items(self, n, project="p", **kw):
+        for i in range(n):
+            self.item(f"projects/{project}/items/{i + 1:03d}-x", **kw)
+
+    def tidy(self, days_ago, folder="archive/p/099"):
+        created = self.TODAY - board.datetime.timedelta(days=days_ago)
+        self.item(folder, title=f"Tidy {created}", status="done", created=str(created))
+
+    def due(self, calibration=(), criteria=None):
+        problems = []
+        found = board.consolidation_due(self.workspace, criteria or self.criteria, self.TODAY, problems, calibration)
+        return found, problems
+
+    def test_count_with_floor_not_passed(self):
+        self.items(3)
+        self.tidy(6)
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_count_with_floor_exactly_passed(self):
+        self.items(3)
+        self.tidy(7)
+        self.assertEqual(self.due(), ({"p": ["3 open items"]}, []))
+
+    def test_count_threshold(self):
+        self.items(2)
+        self.assertEqual(self.due(), ({}, []))
+        self.item("projects/p/items/003-x")
+        self.assertEqual(self.due()[0], {"p": ["3 open items"]})
+
+    def test_children_and_active_items_not_counted(self):
+        self.items(2)
+        self.item("projects/p/items/003-x", extra="parent: 001\n")
+        self.item("projects/p/items/004-x", status="active")
+        self.item("projects/p/items/005-x", status="blocked")
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_projects_counted_separately(self):
+        self.items(3, "p")
+        self.items(2, "q")
+        self.assertEqual(self.due()[0], {"p": ["3 open items"]})
+
+    def test_interval_needs_an_item(self):
+        self.tidy(30)
+        self.assertEqual(self.due(), ({}, []))
+        self.item("projects/p/items/001-x")
+        self.assertEqual(self.due()[0], {"p": [f"last tidy {self.TODAY - board.datetime.timedelta(days=30)} (30 days ago)"]})
+
+    def test_interval_edge(self):
+        self.item("projects/p/items/001-x")
+        self.tidy(29)
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_both_reasons(self):
+        self.items(3)
+        self.tidy(40)
+        self.assertEqual(self.due()[0]["p"], [
+            "3 open items", f"last tidy {self.TODAY - board.datetime.timedelta(days=40)} (40 days ago)"])
+
+    def test_newest_tidy_from_any_project_and_open_or_archived(self):
+        self.items(3)
+        self.tidy(40)
+        self.tidy(2, "projects/q/items/001-tidy")
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_open_tidy_item_not_counted(self):
+        self.items(2)
+        self.item("projects/p/items/003-tidy", title=f"Tidy {self.TODAY}", created=str(self.TODAY))
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_no_tidy_count_fires_interval_never(self):
+        self.items(2)
+        self.assertEqual(self.due(), ({}, []))
+        self.item("projects/p/items/003-x", created="2020-01-01")
+        self.assertEqual(self.due(), ({"p": ["3 open items"]}, []))
+
+    def test_calibration_due_suppresses(self):
+        self.items(3)
+        self.assertEqual(self.due(["2 items done since 2026-12-01"]), ({}, []))
+        self.assertEqual(self.due(["re-size trigger 'x' logged 3 times"])[0], {})
+
+    def test_unreadable_calibration_threshold_does_not_suppress(self):
+        self.items(3)
+        for reason in ("can't read the calibration thresholds in docs/criteria.md#calibration",
+                       "bad calibration date 'x' in docs/criteria.md#calibration"):
+            self.assertEqual(self.due([reason]), ({"p": ["3 open items"]}, []))
+
+    def test_missing_threshold_is_a_problem(self):
+        names = {"consolidation count": "reach **3**", "consolidation floor": "and the last tidy was at least **7** days ago",
+                 "consolidation interval": "or the last tidy was at least **30** days ago"}
+        self.items(3)
+        for name, text in names.items():
+            path = self.root / "missing.md"
+            path.write_text(self.CRITERIA.replace(text, "x"))
+            self.assertEqual(self.due(criteria=path)[1], [f"can't read the {name} threshold in docs/criteria.md#context"])
+
+    def test_missing_count_or_floor_never_flags_by_count(self):
+        self.items(3)
+        path = self.root / "missing.md"
+        path.write_text(self.CRITERIA.replace("reach **3**", "x"))
+        self.assertEqual(self.due(criteria=path)[0], {})
+
+    def test_bad_tidy_date_is_a_problem_and_ignored(self):
+        self.items(3)
+        self.item("archive/p/099", title="Tidy 2026-12-12", status="done", created="soon")
+        found, problems = self.due()
+        self.assertEqual(found, {"p": ["3 open items"]})
+        self.assertEqual(problems, ["archive/p/099/item.md: bad created date 'soon'"])
+
+    def test_unreadable_criteria_is_problems_not_a_raise(self):
+        self.items(3)
+        found, problems = self.due(criteria=self.root / "none.md")
+        self.assertEqual((found, len(problems)), ({}, 3))
+
+    def test_real_criteria_thresholds_are_readable(self):
+        problems = []
+        board.consolidation_due(self.workspace, ROOT / "docs/criteria.md", problems=problems)
+        self.assertEqual(problems, [])
+
+
 class InboxFlags(unittest.TestCase):
     TODAY = board.datetime.date(2026, 12, 13)
     CRITERIA = (
@@ -467,7 +609,9 @@ class InboxFlags(unittest.TestCase):
         self.criteria.write_text(
             "no log line in the last 30 days\nlast refreshed more than 30 days ago\n"
             "after 2 items have reached `done`\nat least 5 days have passed\ntrigger has fired 3 times\n"
-            "at least **10** entries\n`on:` date older than **14** days\nkept within the last **30** days\n")
+            "at least **10** entries\n`on:` date older than **14** days\nkept within the last **30** days\n"
+            "open top-level items reach **10**, and the last tidy was at least **7** days ago; "
+            "or the last tidy was at least **30** days ago\n")
         folder = self.root / "workspace/projects/p/items/001-x"
         folder.mkdir(parents=True, exist_ok=True)
         (folder.parent.parent / "project.md").write_text("## Repos\nnone yet\n")
@@ -475,6 +619,15 @@ class InboxFlags(unittest.TestCase):
         (folder / "item.md").write_text(
             f'---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n---\n\n## Log\n- {today}: x\n')
         (self.root / "workspace/inbox.md").write_text("\n".join(inbox) + "\n")
+        tidy = self.root / "workspace/archive/p/002"
+        tidy.mkdir(parents=True, exist_ok=True)
+        (tidy / "item.md").write_text(
+            f'---\nid: "002"\ntitle: Tidy {today}\nkind: task\nstatus: done\nphase: deliver\nsize: S\ncreated: {today}\n---\n\n## Log\n- {today}: done\n')
+        for n in range(3, 5):
+            folder = self.root / f"workspace/projects/p/items/00{n}-x"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "item.md").write_text(
+                f'---\nid: "00{n}"\ntitle: t{n}\nkind: feature\nstatus: proposed\nphase: define\nsize: M\ncreated: {today}\n---\n\n## Log\n- {today}: created\n')
 
     def test_output_unchanged_below_every_threshold(self):
         today = board.datetime.date.today()
@@ -483,8 +636,21 @@ class InboxFlags(unittest.TestCase):
         self.assertEqual(self.run_main(), (
             "## p\n\n| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |\n"
             "|---|---|---|---|---|---|---|---|\n"
-            "| 001 | t | feature | M | deliver | active | Run /deliver: plan, then one approval | claude |\n\n"
+            "| 001 | t | feature | M | deliver | active | Run /deliver: plan, then one approval | claude |\n"
+            "| 003 | t3 | feature | M | define | proposed | Run /define | claude |\n"
+            "| 004 | t4 | feature | M | define | proposed | Run /define | claude |\n\n"
             "Inbox: 3 entries\n"))
+
+    def test_consolidation_rendered_after_inbox_flag_and_in_json(self):
+        self.write_workspace(*[f"- a{i}" for i in range(10)])
+        old = board.datetime.date.today() - board.datetime.timedelta(days=40)
+        (self.root / "workspace/archive/p/002/item.md").write_text(
+            f'---\nid: "002"\ntitle: Tidy {old}\nkind: task\nstatus: done\nphase: deliver\nsize: S\ncreated: {old}\n---\n')
+        lines = self.run_main().splitlines()
+        flag = lines.index("Inbox needs triage (run /hq inbox): 10 entries")
+        self.assertEqual(lines[flag + 1], f"Consolidation due (run /hq tidy backlog): p: last tidy {old} (40 days ago)")
+        data = json.loads(self.run_main("--json"))
+        self.assertEqual(data["consolidation_due"], {"p": [f"last tidy {old} (40 days ago)"]})
 
     def test_flag_rendered_after_inbox_line_and_in_json(self):
         today = board.datetime.date.today()
