@@ -48,7 +48,7 @@ def parse_item(path):
         if sep:
             value = value.strip()
             quoted = re.match(r'^"([^"]*)"', value)
-            meta[key.strip()] = quoted.group(1) if quoted else re.split(r"\s#", value, 1)[0].strip()
+            meta[key.strip()] = quoted.group(1) if quoted else re.split(r"(?:^|\s)#", value, 1)[0].strip()
     for key in ("id", "title", "kind", "status", "phase", "size"):
         if not meta.get(key):
             raise ValueError(f"missing {key}")
@@ -185,6 +185,28 @@ def all_statuses(workspace):
 def threshold(criteria_path, pattern):
     m = re.search(pattern, criteria_path.read_text()) if criteria_path.exists() else None
     return int(m.group(1)) if m else None
+
+
+def item_risk(meta):
+    """Risk areas from item.md's `risk:` (docs/criteria.md#building-blocks). "unknown" stands for a missing value
+    on M or L, or a bad value, and counts as a risk area."""
+    value = meta.get("risk", "")
+    if not value:
+        return [] if meta.get("size") == "S" else ["unknown"]
+    if value.lower() == "none" or value == "[]":
+        return []
+    listed = re.fullmatch(r"\[(.*)\]", value)
+    areas = [a.strip().strip("\"'") for a in listed.group(1).split(",")] if listed else [value]
+    if any(not a or a.lower() == "none" or re.search(r"[\[\]\"']", a) for a in areas):
+        return ["unknown"]
+    return areas
+
+
+def generated_files(criteria_path):
+    """docs/criteria.md#building-blocks: the files only scripts write, or None if unreadable."""
+    text = criteria_path.read_text() if criteria_path.exists() else ""
+    m = re.search(r"^- \*\*Generated files\*\*.*?:(.*)$", text, re.M)
+    return (re.findall(r"`([^`]+)`", m.group(1)) or None) if m else None
 
 
 def stale_days(criteria_path):

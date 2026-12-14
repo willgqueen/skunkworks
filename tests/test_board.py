@@ -729,5 +729,54 @@ class InboxFlags(unittest.TestCase):
         self.assertNotIn("Calibration due", text)
 
 
+class ItemRisk(unittest.TestCase):
+    def risk(self, size, value=None):
+        return board.item_risk({"size": size} if value is None else {"size": size, "risk": value})
+
+    def test_missing_or_blank(self):
+        self.assertEqual(self.risk("S"), [])
+        self.assertEqual(self.risk("S", ""), [])
+        for size in ("M", "L"):
+            self.assertEqual(self.risk(size), ["unknown"])
+            self.assertEqual(self.risk(size, ""), ["unknown"])
+
+    def test_none(self):
+        for value in ("none", "None", "[]"):
+            self.assertEqual(self.risk("L", value), [])
+
+    def test_list_and_single_value(self):
+        self.assertEqual(self.risk("M", "[auth, stored data]"), ["auth", "stored data"])
+        self.assertEqual(self.risk("M", "[\"auth\", 'payments']"), ["auth", "payments"])
+        self.assertEqual(self.risk("S", "public interfaces"), ["public interfaces"])
+
+    def test_bad_value_is_unknown(self):
+        for value in ("[auth", "auth]", "[auth, ]", "[none, auth]", "[[auth]]", "[ ]"):
+            self.assertEqual(self.risk("S", value), ["unknown"], value)
+
+    def test_blank_with_comment_in_template(self):
+        template = (ROOT / "templates/workspace/item.md").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "item.md"
+            path.write_text(template.replace("{{id}}", "001").replace("{{title}}", "T").replace("{{date}}", "2026-12-14"))
+            meta, _ = board.parse_item(path)
+        self.assertEqual((meta["risk"], meta["parent"], meta["kind"], meta["depends_on"]), ("", "", "feature", "[]"))
+        self.assertEqual(board.item_risk(meta), ["unknown"])
+        self.assertEqual(board.item_risk({**meta, "size": "S"}), [])
+
+
+class GeneratedFiles(unittest.TestCase):
+    def test_real_criteria(self):
+        self.assertIn("CHANGELOG.md", board.generated_files(ROOT / "docs/criteria.md"))
+
+    def test_unreadable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "criteria.md"
+            self.assertIsNone(board.generated_files(path))
+            path.write_text("- **Generated files** (written only by scripts): none yet.\n")
+            self.assertIsNone(board.generated_files(path))
+            path.write_text("- **Generated files** (written only by scripts): `A.md`, `b/c.txt`.\n")
+            self.assertEqual(board.generated_files(path), ["A.md", "b/c.txt"])
+
+
 if __name__ == "__main__":
     unittest.main()
