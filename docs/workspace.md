@@ -78,7 +78,7 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `PR opened <url>` | deliver |
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
 | `merged <sha>` | deliver |
-| `split: <choice>` / `re-kinded <old>→initiative: <signal>` | split |
+| `split: <choice>` / `split: child of <id>` / `re-kinded <old>→initiative: <signal>` | split; hq, on `tidy backlog` grouping (`child of`) |
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's |

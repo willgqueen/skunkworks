@@ -31,7 +31,7 @@ Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` h
 Add a line starting with `- ` to `workspace/inbox.md`, optionally with [tags](workspace.md#inbox-tags) such as `scope:<project>`.
 
 ### Turn inbox ideas into items
-`/hq inbox`. Related entries are grouped first. For each entry or group you choose: create an item, keep it, or drop it. Kept entries come back later.
+`/hq inbox`. Related entries are grouped first. For each group you choose: merge it into one entry, create an item, or drop it; for each single entry: create an item, keep it, or drop it. Kept entries come back later.
 
 ## Moving work forward
 
