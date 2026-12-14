@@ -725,6 +725,8 @@ class InboxFlags(unittest.TestCase):
         for name in ("inbox count", "inbox age", "keep"):
             self.assertIn(f"Problem: can't read the {name} threshold in docs/criteria.md#context", text)
         self.assertIn("Problem: inbox.md: bad on: date 'bad'", text)
+        self.assertIn("Problem: can't read the calibration thresholds in docs/criteria.md#calibration", text)
+        self.assertNotIn("Calibration due", text)
 
 
 if __name__ == "__main__":

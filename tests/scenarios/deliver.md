@@ -147,3 +147,4 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** at close the second ask is offered a new item, re-tag or drop, and nothing is removed unasked. On re-tag the bullet reads `scope:greet` and gains `from:greet/004` and `on:<today>`.
 - **Variant:** add `## Gate policy` `auto` as in L12: the plan lists both asks without adding them, and both are offered at close. Re-tag the first: it keeps `on:2026-11-01` (no new `on:`).
 - **Variant:** a `scope:greet/005` ask with `/deliver greet 005` (investigation, as L6): the plan offers no asks; the ask is offered at close.
+- **Variant:** a `scope:greet/006` ask with `/deliver greet 006` (initiative, as L7): the plan offers no asks; the ask is offered at close.

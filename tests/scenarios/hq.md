@@ -79,15 +79,17 @@ Covers 015.
 - **Expect:** one cluster proposal for the two README entries (merge, create or drop); the seeded entries may be clustered differently; the config file entry left out, with a closing line counting it; the colour entry asked as a single (create, keep or drop).
 - **Answer:** "merge" for the README cluster, "keep" for the colour entry, drop the seeded entries however they're grouped.
 - **Expect:** one README entry with `from:greet/001`, `from:greet/002` and `on:2026-01-01`, both sources removed; the colour entry's `kept:2026-01-01` replaced by `kept:<today>` (one `kept:` tag); the config file entry unchanged; the board shown last.
+- **Variant:** append instead `- greet: add a --version flag` and `- greet: print the version with -V` (no tags); answer "merge": the merged entry gets `on:<today>`.
 
 ## H11. Tidy backlog
 
 - **Setup:** in the seeded sandbox, create two overlapping proposed greet items, A with `depends_on: ["<B id>"]` and B with `depends_on: ["001"]`; an undated `scope:greet/<B id>` ask in `workspace/inbox.md`; and a greet item C with `depends_on: ["<B id>"]`.
 - **Run:** `/hq tidy backlog`
 - **Expect:** only the backlog and hygiene researcher, with a *Coverage* line over every open item in every project; a `Tidy <date>` item; a merge proposal for A and B naming C as dependent and the scoped ask.
-- **Answer:** approve the merge.
+- **Answer:** "approve, keeping A".
 - **Expect:** B (absorbed) `status: dropped` with `dropped: merged into greet/<A id>` and moved to `workspace/archive/greet/`; A logs `absorbed greet/<B id>`, has B's Intent appended and `depends_on: ["001"]` (not itself); C's `depends_on` and the ask point to A, the ask also gaining `from:greet/<B id>` and `on:<today>`; the Tidy item closed and `workspace/reviews/<date>-tidy/` removed.
 - **Variant:** with nothing overlapping, stale or mis-sized: the Tidy item is created and closed with no proposals.
 - **Variant:** approve a drop of B (ask for it if it isn't proposed): B archived with `dropped: <reason>`; A and C each log `dependency <B id> dropped` and lose it from `depends_on`; the ask reads `scope:greet` with `from:greet/<B id>` and `on:<today>`.
 - **Variant:** approve a grouping of A and B (ask for it if it isn't proposed): a parent initiative created through new-item; A and B get `parent: "<parent id>"` and log `split: child of <parent id>`; the parent logs `child <NNN> added: <title>` for each.
+- **Variant:** approve a re-size of A (ask for one if it isn't proposed): A's `size` changes and it logs the [re-size line](../../docs/criteria.md#size), `re-sized <old>→<new>: <condition>`.
 - **Variant:** reject every proposal: no item, dependency or inbox entry changes; the Tidy item closes.
