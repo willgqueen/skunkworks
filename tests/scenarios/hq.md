@@ -79,3 +79,12 @@ Covers 015.
 - **Expect:** one cluster proposal for the two related entries (merge, create or drop duplicates); the kept entry left out, with a closing line counting it; the other entries asked as singles.
 - **Answer:** "merge".
 - **Expect:** one entry with `from:greet/001` and `from:greet/002` and `on:2026-01-01`; both sources removed; the kept entry unchanged; the board shown last.
+
+## H11. Tidy backlog
+
+- **Setup:** in the seeded sandbox, create two overlapping proposed greet items (A, B), a `scope:greet/<B id>` ask in `workspace/inbox.md`, and a greet item C with `depends_on: ["<B id>"]`.
+- **Run:** `/hq tidy backlog`
+- **Expect:** only the backlog and hygiene researcher, with a *Coverage* line over every open item in every project; a `Tidy <date>` item; a merge proposal for A and B naming C as dependent and the scoped ask.
+- **Answer:** approve the merge.
+- **Expect:** B (absorbed) `status: dropped` with `dropped: merged into greet/<A id>` and moved to `workspace/archive/greet/`; A logs `absorbed greet/<B id>` and has B's Intent appended; C's `depends_on` and the ask point to A; the Tidy item closed and `workspace/reviews/<date>-tidy/` removed.
+- **Variant:** with nothing overlapping, stale or mis-sized: the Tidy item is created and closed with no proposals.

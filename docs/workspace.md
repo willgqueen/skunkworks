@@ -75,7 +75,8 @@ Each phase writes one file, and the next phase reads it. [templates.md](template
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
 | `merged <sha>` | deliver |
 | `split: <choice>` / `re-kinded <old>→initiative: <signal>` | split |
-| `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent) |
+| `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
+| `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `corrections`, `stale spec` or `fill` |
