@@ -1,0 +1,116 @@
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+HOOK = ROOT / ".claude/hooks/agent_advice.py"
+spec = importlib.util.spec_from_file_location("agent_advice", HOOK)
+hook = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hook)
+
+TREE = "workspace/worktrees/repo/feat/x"
+
+
+def item(ws, folder, size, risk=None, status="active", tree=None):
+    path = ws / "projects/p/items" / folder
+    path.mkdir(parents=True)
+    risk_line = f"risk: {risk}\n" if risk is not None else ""
+    (path / "item.md").write_text(f"---\nid: \"{folder[:3]}\"\ntitle: T\nkind: feature\nstatus: {status}\n"
+                                  f"phase: deliver\nsize: {size}\n{risk_line}---\n\n## Log\n")
+    if tree:
+        (path / "deliver.md").write_text(f"# Deliver\n\n## Plan\n- **Worktree:** {tree}\n\n## Tasks\n")
+
+
+class AgentAdvice(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws, self.home = pathlib.Path(tmp.name, "workspace"), pathlib.Path(tmp.name, "home")
+        item(self.ws, "001-big", "L", "none", tree=TREE)
+        item(self.ws, "002-small", "S", tree="workspace/worktrees/repo/fix/s")
+        item(self.ws, "003-risky", "M", "[hooks]")
+        item(self.ws, "004-plain", "M", "none", tree="workspace/worktrees/repo/feat/x-y")
+        item(self.ws, "005-unset", "M")
+        item(self.ws, "006-closed", "L", status="done", tree="workspace/worktrees/repo/old")
+
+    def advice(self, prompt, kind="implementer", model=None, tool="Agent", **extra):
+        args = {"subagent_type": kind, "prompt": prompt, **({"model": model} if model else {})}
+        return hook.advice({"tool_name": tool, "tool_input": args, **extra}, self.ws, self.home)
+
+    def test_roster_parsed_from_real_files(self):
+        custom = hook.custom_agents()
+        self.assertEqual(set(custom), {p.stem for p in (ROOT / ".claude/agents").glob("*.md")})
+        self.assertEqual((custom["implementer"], custom["reviewer"]), ("sonnet", "opus"))
+        self.assertEqual(hook.builtin_agents(), {"Explore", "Plan"})
+
+    def test_model_reminder_from_worktree_path_only(self):
+        for tool in ("Agent", "Task"):
+            with self.subTest(tool=tool):
+                notes = self.advice(f"Worktree: /Users/u/repos/sk/{TREE} (work only there).", tool=tool)
+                self.assertEqual(len(notes), 1)
+                self.assertIn("p/001", notes[0])
+                self.assertIn("docs/criteria.md#agents-and-parallelism", notes[0])
+
+    def test_model_reminder_from_item_folder(self):
+        for folder in ("003-risky", "005-unset"):
+            with self.subTest(folder=folder):
+                notes = self.advice(f"Read workspace/projects/p/items/{folder}/define.md.", kind="verifier")
+                self.assertTrue(notes and notes[0].startswith("Model policy"))
+
+    def test_no_model_reminder(self):
+        cases = [(f"{TREE}/x", "implementer", "opus"), (f"{TREE}", "reviewer", None),
+                 ("workspace/worktrees/repo/fix/s", "implementer", None),
+                 ("projects/p/items/002-small/", "implementer", None),
+                 ("projects/p/items/004-plain/", "implementer", None),
+                 ("workspace/worktrees/repo/feat/x-y", "implementer", None),
+                 ("workspace/worktrees/repo/old", "implementer", None),
+                 ("no item here", "implementer", None), (TREE, "Explore", None)]
+        for prompt, kind, model in cases:
+            with self.subTest(prompt=prompt, kind=kind):
+                self.assertEqual(self.advice(prompt, kind, model), [])
+
+    def test_roster_reminder(self):
+        notes = self.advice("x", kind="general-purpose")
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith("Roster rule"))
+        self.assertTrue(self.advice("x", kind="")[0].startswith("Roster rule"))
+        (self.home / ".claude/agents").mkdir(parents=True)
+        (self.home / ".claude/agents/client-helper.md").write_text("---\nname: client-helper\n---\n")
+        self.assertEqual(self.advice("x", kind="client-helper"), [])
+
+    def test_subagent_calls_and_other_tools_get_nothing(self):
+        self.assertEqual(self.advice(TREE, agent_id="a"), [])
+        self.assertEqual(self.advice(TREE, tool="Bash"), [])
+
+
+class AgentAdviceProcess(unittest.TestCase):
+    def run_hook(self, data):
+        with tempfile.TemporaryDirectory() as home:
+            out = subprocess.run(["python3", "-I", str(HOOK)], input=data, capture_output=True, text=True,
+                                 env={**os.environ, "HOME": home})
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        return out.stdout
+
+    def test_output_is_context_only(self):
+        for tool in ("Agent", "Task"):
+            with self.subTest(tool=tool):
+                out = json.loads(self.run_hook(json.dumps(
+                    {"tool_name": tool, "tool_input": {"subagent_type": "nobody", "prompt": "x"}})))
+                self.assertEqual(list(out), ["hookSpecificOutput"])
+                self.assertEqual(set(out["hookSpecificOutput"]), {"hookEventName", "additionalContext"})
+                self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+
+    def test_silent_cases(self):
+        for data in ["not json", "[]", json.dumps({"agent_id": "a", "tool_name": "Agent",
+                                                    "tool_input": {"subagent_type": "nobody"}}),
+                     json.dumps({"tool_name": "Agent", "tool_input": "bad"})]:
+            with self.subTest(data=data):
+                self.assertEqual(self.run_hook(data), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

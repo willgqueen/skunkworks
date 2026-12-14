@@ -19,6 +19,15 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/agent_advice.py"
+          }
+        ]
       }
     ],
     "SessionStart": [

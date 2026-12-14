@@ -43,9 +43,17 @@ Main-session calls exit immediately, so deliver can still push and merge after i
 
 **It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell at all: only `implementer`, which never sees web pages, MCP results or PR text. The guard catches its mistakes. Full containment would need the Claude Code sandbox, which is off.
 
-A second hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
+Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
 
 `settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). Like hooks, it runs only after the folder's workspace trust is accepted.
+
+## Reminders on agent launches
+
+[`.claude/hooks/agent_advice.py`](../.claude/hooks/agent_advice.py) is a separate PreToolUse hook on `Agent|Task` (older builds name the tool `Task`). It only adds context, never a decision, and ignores subagent calls. It resolves the item from an item folder in the prompt (`projects/<project>/items/<NNN>-`) or from a worktree path named in an open item's deliver.md *Plan*. It reminds:
+- **Model policy:** a custom agent whose default isn't opus, started without `model: opus` for an L or risk-area item ([criteria.md](criteria.md#agents-and-parallelism)).
+- **Roster rule:** an agent that isn't a custom agent, a `built-in` row above, or a user-scope agent in `~/.claude/agents/`.
+
+Any error gives no output.
 
 ## Untrusted content
 
