@@ -1061,5 +1061,86 @@ class AgedDeferrals(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["aged_deferrals"], [{"item": "p/001", "count": 1, "oldest": "2020-01-01"}])
 
 
+class Leftovers(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.ws = self.tmp / "workspace"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.item("001", "Open", branch="feat/open")
+        self.item("002", "Tidy 2026-12-01", status="done")
+        self.item("003", "Tidy 2026-12-02")
+
+    def git(self, repo, *args):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    def item(self, item_id, title, status="active", branch=None):
+        folder = self.ws / f"projects/p/items/{item_id}-x"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: {title}\nkind: task\nstatus: {status}\nphase: deliver\nsize: S\n---\n')
+        if branch:
+            (folder / "deliver.md").write_text(f"## Plan\n- **Branch:** {branch}, from main @ abc1234\n")
+
+    def repo(self, default="main"):
+        origin, clone = self.tmp / "origin.git", self.tmp / "repo"
+        self.git(self.tmp, "init", "-q", "--bare", "-b", default, str(origin))
+        self.git(self.tmp, "clone", "-q", str(origin), str(clone))
+        self.git(clone, "checkout", "-q", "-B", default)
+        self.git(clone, "commit", "-q", "--allow-empty", "-m", "x")
+        self.git(clone, "push", "-q", "origin", f"HEAD:{default}")
+        self.git(clone, "remote", "set-head", "origin", "-a")
+        for branch in ("feat/merged", "feat/open", "feat/held"):
+            self.git(clone, "branch", branch)
+        self.git(clone, "switch", "-q", "-c", "feat/ahead")
+        self.git(clone, "commit", "-q", "--allow-empty", "-m", "y")
+        self.git(clone, "worktree", "add", "-q", str(self.tmp / "held"), "feat/held")
+        (self.ws / "projects/p/project.md").write_text(
+            f"## Repos\n- `r`: {clone}, remote x, default branch `{default}`\n- Other repos: read-only clones in /x\n")
+        return clone
+
+    def test_none(self):
+        (self.ws / "reviews/p/001").mkdir(parents=True)
+        (self.ws / "reviews/2026-12-02-tidy").mkdir()
+        (self.ws / "reviews/2026-12-03-other").mkdir()
+        tree = self.ws / "worktrees/r/feat/open"
+        tree.mkdir(parents=True)
+        (tree / ".git").write_text("gitdir: x\n")
+        (self.ws / "projects/p/project.md").write_text(f"## Repos\n- r: {self.tmp / 'missing'}, remote x\n")
+        self.assertEqual(board.leftovers(self.ws), [])
+        self.assertNotIn("Leftovers", board.render([], [], 0, []))
+
+    def test_each_kind(self):
+        for path in ("reviews/p/004", "reviews/p/001", "reviews/2026-12-01-tidy", "reviews/2026-12-02-tidy-2"):
+            (self.ws / path).mkdir(parents=True)
+        for branch in ("feat/open", "feat/gone/deep"):
+            (self.ws / f"worktrees/r/{branch}").mkdir(parents=True)
+            (self.ws / f"worktrees/r/{branch}/.git").write_text("gitdir: x\n")
+        self.repo("trunk")
+        found = [("review folder", "reviews/2026-12-01-tidy"), ("review folder", "reviews/p/004"),
+                 ("worktree", "worktrees/r/feat/gone/deep"), ("branch", "r:feat/merged")]
+        self.assertEqual(board.leftovers(self.ws), found)
+        self.assertEqual(board.render([], [], 0, [], leftovers=found).splitlines()[-1],
+                         "Leftovers: review folder reviews/2026-12-01-tidy, review folder reviews/p/004, "
+                         "worktree worktrees/r/feat/gone/deep, branch r:feat/merged")
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.ws), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["leftovers"], [{"kind": k, "name": n} for k, n in found])
+
+    def test_default_main_without_origin_head_and_no_origin_skipped(self):
+        clone = self.repo()
+        self.git(clone, "remote", "set-head", "origin", "-d")
+        self.assertEqual(board.leftovers(self.ws), [("branch", "r:feat/merged")])
+        self.git(clone, "remote", "remove", "origin")
+        self.assertEqual(board.leftovers(self.ws), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -398,15 +398,93 @@ TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-
 VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
 
 
+def plan_section(folder):
+    path = folder / "deliver.md"
+    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
+    return plan.group(1) if plan else ""
+
+
 def deliver_plan(folder):
     """(base sha, worktree) from the folder's deliver.md Plan, each None if absent. The worktree counts only as a
     workspace/worktrees/<repo>/<branch> path."""
-    path = folder / "deliver.md"
-    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
-    body = plan.group(1) if plan else ""
+    body = plan_section(folder)
     base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", body, re.M)
     tree = re.search(r"^- \*\*Worktree:\*\* `?(workspace/worktrees/[^`\s/]+/[^`\s]+)", body, re.M)
     return base and base.group(1), tree and tree.group(1)
+
+
+def plan_branch(folder):
+    m = re.search(r"^- \*\*Branch:\*\* `?([^`\s,]+)`?,", plan_section(folder), re.M)
+    return m and m.group(1)
+
+
+def worktree_dirs(folder):
+    if (folder / ".git").exists():
+        yield folder
+    elif folder.is_dir() and not folder.is_symlink():
+        for child in sorted(folder.iterdir()):
+            yield from worktree_dirs(child)
+
+
+def merged_branches(repo):
+    """Local branches merged into origin's default branch, other than it and those checked out in any worktree.
+    None if the repo has no origin or can't be read. Local refs only, never fetches."""
+    git = lambda *args: subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    try:
+        remotes = git("remote")
+    except OSError:
+        return None
+    if remotes.returncode or "origin" not in remotes.stdout.split():
+        return None
+    default = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").stdout.strip().removeprefix("origin/")
+    default = default or "main"
+    merged = git("for-each-ref", "--merged", f"refs/remotes/origin/{default}", "--format=%(refname:short)", "refs/heads")
+    trees = git("worktree", "list", "--porcelain")
+    if merged.returncode or trees.returncode:
+        return None
+    checked = re.findall(r"^branch refs/heads/(.+)$", trees.stdout, re.M)
+    return [b for b in merged.stdout.split() if b != default and b not in checked]
+
+
+def leftovers(workspace):
+    """(kind, name) for what closed items left behind: review folders and Tidy evidence of no open item, worktrees
+    and merged local branches no open item's deliver.md names. Repos come from project.md Repos lines; unreadable
+    ones are skipped."""
+    open_ids, titles, branches = set(), set(), set()
+    for path in item_paths(workspace, archived=False):
+        try:
+            meta, _ = parse_item(path)
+        except ValueError:
+            open_ids.add((path.parts[-4], path.parent.name.split("-")[0]))
+            continue
+        if meta["status"] not in ("done", "dropped"):
+            open_ids.add((path.parts[-4], meta["id"].zfill(3)))
+            titles.add(meta["title"])
+            branches.add(plan_branch(path.parent))
+    found = []
+    for folder in sorted(p for p in (workspace / "reviews").glob("*") if p.is_dir()):
+        tidy = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-tidy(?:-\d+)?", folder.name)
+        if tidy and f"Tidy {tidy.group(1)}" not in titles:
+            found.append(("review folder", f"reviews/{folder.name}"))
+        elif not re.match(r"\d{4}-\d{2}-\d{2}-", folder.name):
+            found += [("review folder", f"reviews/{folder.name}/{d.name}") for d in sorted(folder.iterdir())
+                      if d.is_dir() and (folder.name, d.name.zfill(3)) not in open_ids]
+    root = workspace / "worktrees"
+    for tree in worktree_dirs(root):
+        parts = tree.relative_to(root).parts
+        if len(parts) > 1 and "/".join(parts[1:]) not in branches:
+            found.append(("worktree", f"worktrees/{'/'.join(parts)}"))
+    repos = {}
+    for path in sorted(workspace.glob("projects/*/project.md")):
+        try:
+            section = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", path.read_text(), re.S | re.M)
+        except (UnicodeDecodeError, OSError):
+            continue
+        for name, repo in re.findall(r"^- `?([^`:\s]+)`?: (/[^,\s]+)", section.group(1) if section else "", re.M):
+            repos.setdefault(repo, name)
+    for repo, name in repos.items():
+        found += [("branch", f"{name}:{b}") for b in merged_branches(repo) or [] if b not in branches]
+    return found
 
 
 def log_checks(workspace):
@@ -581,7 +659,7 @@ def render_waiting(items, problems=()):
 
 
 def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=(), memory=(),
-           deferrals=()):
+           deferrals=(), leftovers=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -601,6 +679,8 @@ def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), cons
         out.append("Stale memory: " + ", ".join(name + " (missing)" * missing for name, missing in memory))
     if deferrals:
         out.append("Deferred checks waiting: " + ", ".join(f"{ref} ({n}, oldest {date})" for ref, n, date in deferrals))
+    if leftovers:
+        out.append("Leftovers: " + ", ".join(f"{kind} {name}" for kind, name in leftovers))
     if calibration:
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
@@ -640,16 +720,18 @@ def main():
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
     checks = log_checks(workspace)
+    left = leftovers(workspace)
     if args.json:
         print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
                           "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "stale_memory": [{"file": f, "missing": m} for f, m in memory],
                           "aged_deferrals": [{"item": r, "count": n, "oldest": d} for r, n, d in deferrals],
+                          "leftovers": [{"kind": k, "name": n} for k, n in left],
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
         print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory,
-                     deferrals))
+                     deferrals, left))
     return 0
 
 
