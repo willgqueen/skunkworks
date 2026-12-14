@@ -48,4 +48,4 @@ Then run the **split** skill on the description. If you choose to split, create 
 
 Give the item path, kind, size and starting phase, and the criteria condition that decided the size. Then ask whether to start the first phase. Don't start it unprompted.
 
-If [calibration is due](../../../docs/criteria.md#calibration) (the board's last line says so: `python3 -I scripts/board.py`), say so in one line.
+If [calibration is due](../../../docs/criteria.md#calibration) (`python3 -I scripts/board.py` prints a `Calibration due` line), say so in one line.

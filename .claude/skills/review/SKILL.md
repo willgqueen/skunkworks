@@ -26,7 +26,7 @@ Use shas, never branch names, in commands: ref names are untrusted text. Read th
 
 ## 2. Find
 
-**Plan:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` for an item (the worktree in deliver.md's Plan), otherwise `python3 -I scripts/review_plan.py --risk yes|no`, by whether the diff touches a [risk area](../../../docs/criteria.md#building-blocks). Follow the `review plan:` line it prints. On `can't plan: <why>` (exit 1), use the scaling rule without its generated-only and re-review cases, and write the line yourself with the case `fallback (<why>)`.
+**Plan:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` for an item (the worktree in deliver.md's Plan), otherwise `python3 -I scripts/review_plan.py --risk yes|no`, by whether the diff touches a [risk area](../../../docs/criteria.md#building-blocks). Follow the `review plan:` line it prints. On `can't plan: <why>` (exit 1), use the [scaling rule's fallback](../../../docs/criteria.md#agents-and-parallelism), and write the line yourself with the case `fallback (<why>)`.
 
 Run `reviewer` agents in parallel waves within the cap, with the finder groups and model from the plan. For a manifest larger than the [chunk size](../../../docs/criteria.md#complete-coverage), split it (`python3 -I scripts/manifest.py split <folder>/manifest.txt --size <chunk size> --out <folder>/chunks/`) and give each chunk to its own finder per dimension group.
 

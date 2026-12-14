@@ -83,7 +83,7 @@ For each unchecked task, in order:
 If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
 - `verified: <how>`
 - `pending: <why>`
-- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it. Log `check deferred to <NNN>: <check>` in this item, log `check deferred to <NNN> (from <origin NNN>): <check>` in the follow-up ([vocabulary](../../../docs/workspace.md#log-vocabulary)), and add the check to the follow-up item.
+- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log it and move the check to the follow-up as that rule says.
 
 When a verifier reports `pending: needs <command>`, run it yourself in the worktree and give it the output.
 
