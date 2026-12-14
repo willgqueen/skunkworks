@@ -35,7 +35,7 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 |---|---|
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
-| **Agents** | reviewer finders covering the rubric (scaled by size and risk), then a fresh reviewer refute pass |
+| **Agents** | reviewer finders covering the rubric (as many as `scripts/review_plan.py` plans from size, risk and review history), then a fresh reviewer refute pass |
 
 ## split
 
