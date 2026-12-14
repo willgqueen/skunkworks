@@ -1,0 +1,127 @@
+"""Print the review plan: the review scaling and model policy in docs/criteria.md#agents-and-parallelism.
+
+Usage:
+    python3 -I scripts/review_plan.py [<project> <id>] [--range BASE..HEAD] [--repo PATH] [--risk yes|no]
+
+With an item, the diff runs from the last passed or failed verdict's sha, else deliver.md's base sha, to HEAD
+in --repo (default: the current folder); --range overrides it. Without one, --risk says whether the diff
+touches a risk area. Prints `review plan: <case> · <n> finders (<groups>) · <model>`, or exits 1 with
+`can't plan: <why>`.
+"""
+import argparse
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import board  # noqa: E402
+
+VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
+
+
+class PlanError(Exception):
+    pass
+
+
+def rules(docs):
+    """The S file cap, finder groups per size, generated files and upgrade model, read from docs."""
+    try:
+        criteria = (docs / "criteria.md").read_text()
+        rubric = (docs / "review-rubric.md").read_text()
+    except OSError as err:
+        raise PlanError(f"can't read {err.filename}")
+    cap = re.search(r"≤(\d+) files in one module", criteria)
+    m_line = re.search(r"^\s*- M: \w+ finders: (.+)$", criteria, re.M)
+    model = re.search(r"\*\*Model policy:\*\*.*?passes `model: (\w+)`", criteria)
+    generated = board.generated_files(docs / "criteria.md")
+    dims = re.search(r"^## Dimensions\n(.*?)(?=^## |\Z)", rubric, re.S | re.M)
+    dims = re.findall(r"^### (.+)$", dims.group(1), re.M) if dims else []
+    missing = [name for name, v in (("the S file cap", cap), ("the M finder groups", m_line),
+                                    ("the model policy", model), ("the generated files", generated)) if not v]
+    if missing:
+        raise PlanError(f"can't read {', '.join(missing)} in docs/criteria.md")
+    if not dims:
+        raise PlanError("can't read the dimensions in docs/review-rubric.md")
+    groups = {"S": ["all dimensions"], "M": m_line.group(1).strip().split("; "), "L": [d.lower() for d in dims]}
+    return int(cap.group(1)), groups, generated, model.group(1)
+
+
+def diff_files(repo, rng):
+    if rng.startswith("-"):
+        raise PlanError(f"bad range {rng}")
+    out = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", "-z", rng], capture_output=True)
+    if out.returncode:
+        raise PlanError(f"git diff {rng} failed: {out.stderr.decode(errors='replace').strip()}")
+    return [p.decode() for p in out.stdout.split(b"\0") if p]
+
+
+def base_sha(folder):
+    path = folder / "deliver.md"
+    text = path.read_text() if path.exists() else ""
+    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    m = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", plan.group(1) if plan else "", re.M)
+    if not m:
+        raise PlanError(f"no base sha in {path.name}'s Plan")
+    return m.group(1)
+
+
+def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, risk=False):
+    """Return (case, finder groups, model)."""
+    cap, groups, generated, upgrade = rules(docs)
+    if not item_id:
+        return ("no item, risk area", groups["L"], upgrade) if risk else ("no item", groups["M"], "default")
+    if not (re.fullmatch(r"[\w.-]+", project) and item_id.isdigit()):
+        raise PlanError(f"bad item {project}/{item_id}")
+    paths = sorted(workspace.glob(f"projects/{project}/items/{item_id.zfill(3)}-*/item.md"))
+    if not paths:
+        raise PlanError(f"no item.md for {project}/{item_id}")
+    try:
+        meta, log = board.parse_item(paths[0])
+    except (ValueError, OSError) as err:
+        raise PlanError(f"{project}/{item_id} item.md: {err}")
+    if meta["size"] not in groups:
+        raise PlanError(f"bad size {meta['size']} in item.md")
+    risky = bool(board.item_risk(meta))
+    model = upgrade if risky or meta["size"] == "L" else "default"
+    reviews = [line for _, line in log if line.startswith("review:")]
+    verdict = VERDICT.match(reviews[-1]) if reviews else None
+    if reviews and not verdict:
+        raise PlanError(f"malformed review line: {reviews[-1]}")
+    rereview = bool(verdict) and verdict.group(1) != "incomplete"
+    files = diff_files(repo, rng or f"{verdict.group(2) if rereview else base_sha(paths[0].parent)}..HEAD")
+    own = [f for f in files if f not in generated]
+    if files and not own:
+        return "generated-only", groups["S"], model
+    if risky:
+        return "risk area", groups["L"], model
+    if rereview:
+        return "re-review", groups["S" if len(own) <= cap else "M"], model
+    return f"size {meta['size']}", groups[meta["size"]], model
+
+
+def line(case, groups, model):
+    return f"review plan: {case} · {len(groups)} finder{'s' * (len(groups) != 1)} ({'; '.join(groups)}) · {model}"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("item", nargs="*", metavar="<project> <id>")
+    parser.add_argument("--range", dest="rng", metavar="BASE..HEAD")
+    parser.add_argument("--repo", default=".")
+    parser.add_argument("--risk", choices=["yes", "no"], default="no")
+    parser.add_argument("--workspace", type=pathlib.Path, default=board.find_workspace())
+    args = parser.parse_args(argv)
+    if len(args.item) not in (0, 2):
+        parser.error("give both <project> and <id>, or neither")
+    try:
+        print(line(*plan(board.ROOT / "docs", args.workspace, *(args.item or [None, None]), repo=args.repo,
+                         rng=args.rng, risk=args.risk == "yes")))
+    except PlanError as err:
+        print(f"can't plan: {err}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
