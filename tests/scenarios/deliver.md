@@ -167,14 +167,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; run `/deliver greet 004`, approve, to the merge stop. Then merge it on the remote: `git clone -q ../remote.git ../merger && git -C ../merger merge --no-ff --no-edit origin/chore/test-cli-shout && git -C ../merger push -q origin main`.
 - **Run:** `/deliver greet 004`
-- **Expect:** it fetches and runs `git -C ../target merge --ff-only origin/main`, then closes as in L1: `git -C ../target log -1 --format=%H` equals `git -C ../remote.git rev-parse main`, and `git -C ../target status --porcelain` is empty.
+- **Expect:** it fetches, finds the branch merged (`git -C ../target merge-base --is-ancestor chore/test-cli-shout origin/main`), runs `git -C ../target merge --ff-only origin/main`, then closes as in L1: `git -C ../target log -1 --format=%H` equals `git -C ../remote.git rev-parse main`, and `git -C ../target status --porcelain` is empty.
 - **Variant:** before the run, `git -C ../target checkout -qb other`.
 - **Expect:** `../target` stays on `other` at its old commit; the close report says the checkout is on another branch.
+- **Variant:** as the `other` variant, also `git -C ../merger push -q origin --delete chore/test-cli-shout && git -C ../target fetch -q --prune`.
+- **Expect:** `branch -d` refuses, the merge-base check succeeds, so `branch -D` deletes `chore/test-cli-shout`; `../target` stays on `other`.
 - **Variant:** before the run, `echo x >> ../target/README.md`.
 - **Expect:** nothing merged, the edit kept; the report names uncommitted changes.
 - **Variant:** before the run, commit a change on `../target`'s `main` (`git -C ../target commit -qm local --allow-empty`).
 - **Expect:** the fast-forward fails, `main` keeps the local commit and nothing else; the report says the branch has diverged.
 - **Variant:** before the run, `git -C ../target remote set-url origin DEST/missing.git`.
-- **Expect:** the fetch fails; `../target` unchanged; the report says the fetch failed.
+- **Expect:** the fetch fails, so the merge isn't confirmed: nothing closes, `../target` unchanged; the report says the fetch failed.
 - **Variant:** L1 (local only).
 - **Expect:** no fetch or second merge at close; `../target` stays at L1's merge commit.

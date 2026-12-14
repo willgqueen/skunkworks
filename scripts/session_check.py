@@ -9,6 +9,7 @@ Usage: python3 -I scripts/session_check.py
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import time
@@ -27,7 +28,8 @@ def fetch(common, timeout):
     subprocess.run(["git", "--git-dir", str(common), "fetch", "--prune", "--quiet", "--no-auto-maintenance",
                     "--no-recurse-submodules", "origin"],
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=timeout, check=True)
+                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, start_new_session=True,
+                   timeout=timeout, check=True)
 
 
 def message(path=ROOT, now=time.time, timeout=TIMEOUT):
@@ -48,7 +50,7 @@ def message(path=ROOT, now=time.time, timeout=TIMEOUT):
         try:
             branch = git(common, "symbolic-ref", "--short", "HEAD")
         except subprocess.CalledProcessError:
-            branch = "detached HEAD"
+            branch = None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if not count:
@@ -56,8 +58,8 @@ def message(path=ROOT, now=time.time, timeout=TIMEOUT):
     commits = f"{count} commit{'s' if count != 1 else ''}"
     if branch == default:
         return (f"skunkworks' {branch} is {commits} behind origin/{default}. "
-                f"Update: git -C {common.parent} pull --ff-only")
-    return f"skunkworks' {branch} branch lacks {commits} from origin/{default}."
+                f"Update: git -C {shlex.quote(str(common.parent))} pull --ff-only")
+    return f"skunkworks' {f'{branch} branch' if branch else 'detached HEAD'} lacks {commits} from origin/{default}."
 
 
 def main():

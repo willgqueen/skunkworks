@@ -11,7 +11,7 @@ python3 -I scripts/test.py
 ```
 
 It runs:
-- the unit tests in `tests/` (board, ledger, manifests, review plan, id reservation, sandbox, docs check, skills lint, leak check, guard hook, agent advice hook, criteria thresholds), with fixtures in `tests/fixtures/`
+- the unit tests in `tests/` (board, ledger, manifests, review plan, id reservation, sandbox, session check, docs check, skills lint, leak check, guard hook, agent advice hook, criteria thresholds), with fixtures in `tests/fixtures/`
 - `scripts/lint_skills.py`: frontmatter, no model names in skills, log lines in the vocabulary, a scenario for every skill, the [context size budgets](criteria.md#context)
 - `scripts/check_docs.py`: links, anchors, that every skill, agent and template is documented, and that each custom agent's roster row in [agents.md](agents.md#roster) matches its frontmatter's model, effort and tools
 - `scripts/leak_check.py`: no term from the [private deny list](integrations.md#local-overlays) in the index (every tracked file and path), what commits ahead of `origin/main` add (lines, paths, messages), the branch name or PR text (`--text FILE`)

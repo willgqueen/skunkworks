@@ -65,6 +65,17 @@ class SessionCheck(unittest.TestCase):
         self.push(1)
         self.assertEqual(self.check(), "skunkworks' feature branch lacks 1 commit from origin/main.")
 
+    def test_behind_on_detached_head(self):
+        git(self.repo, "checkout", "-q", "--detach")
+        self.push(2)
+        self.assertEqual(self.check(), "skunkworks' detached HEAD lacks 2 commits from origin/main.")
+
+    def test_update_hint_quotes_path(self):
+        spaced = self.tmp / "my repo"
+        git(self.tmp, "clone", "-q", str(self.origin), str(spaced))
+        self.push(1)
+        self.assertTrue(self.check(spaced).endswith(f"Update: git -C '{spaced}' pull --ff-only"))
+
     def test_even(self):
         self.assertIsNone(self.check())
 
@@ -86,6 +97,12 @@ class SessionCheck(unittest.TestCase):
         start = time.monotonic()
         self.assertIsNone(self.check(timeout=0.5))
         self.assertLess(time.monotonic() - start, 2)
+
+    def test_fetch_has_no_controlling_terminal(self):
+        with mock.patch.object(session_check.subprocess, "run") as run:
+            session_check.fetch(self.repo / ".git", 1)
+        self.assertTrue(run.call_args.kwargs["start_new_session"])
+        self.assertNotIn("GIT_SSH_COMMAND", run.call_args.kwargs["env"])
 
     def test_not_a_git_repo(self):
         plain = self.tmp / "plain"

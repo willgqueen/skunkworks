@@ -77,6 +77,9 @@ def check_roster(root=ROOT):
         if not path.exists():
             continue
         cells = [c.strip() for c in rest.split("|")]
+        if len(cells) < 3:
+            problems.append(f"roster row for {name} in docs/agents.md has too few cells")
+            continue
         model, _, effort = (s.strip() for s in cells[1].partition("·"))
         meta = frontmatter(path)
         for field, value in {"model": model, "effort": effort, "tools": cells[2]}.items():

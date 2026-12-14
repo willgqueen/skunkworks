@@ -122,11 +122,11 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 
 Log `- <date>: merged <sha>`.
 
-If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged (`gh pr view <pr> --json state`, or `git -C <repo> branch --merged <default>`).
+If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged: `gh pr view <pr> --json state` for a PR; otherwise, with a remote, `git -C <repo> fetch` (if it fails, say so and stop), then `git -C <repo> merge-base --is-ancestor <branch> origin/<default>`; local only, `git -C <repo> branch --merged <default>`.
 
 **Close**, once the definition of done is met:
 1. **Update the checkout** (code items with a remote): `git -C <repo> fetch`, then, only if the user's checkout is on the default branch and clean (`git -C <repo> status --porcelain` empty), `git -C <repo> merge --ff-only origin/<default>`. Otherwise (another branch, uncommitted changes, a failed fetch, or a diverged branch the fast-forward refuses) change nothing and say why in the report. A local-only repo already has the merge.
-2. Remove the worktree: `git -C <repo> worktree remove <path>`, and the item's review folder `workspace/reviews/<project>/<id>/` (and `<project>/` if that leaves it empty). For a Tidy item, also remove its `<date>-tidy` folder. Delete the local branch with `git -C <repo> branch -d <branch>`, which only works once it's merged.
+2. Remove the worktree: `git -C <repo> worktree remove <path>`, and the item's review folder `workspace/reviews/<project>/<id>/` (and `<project>/` if that leaves it empty). For a Tidy item, also remove its `<date>-tidy` folder. Delete the local branch with `git -C <repo> branch -d <branch>`, which only works once it's merged. If it refuses but `git -C <repo> merge-base --is-ancestor <branch> origin/<default>` succeeds (a pruned upstream and no fast-forward), use `branch -D`.
 3. Complete the *Outcome*. For code items, add the PR link and the merge sha. For investigations, keep the findings already written there. For initiatives, summarize the children and their outcomes.
 4. Set `status: done`, log `- <date>: done`, and move the item folder to `workspace/archive/<project>/`.
 5. If the item has a parent, log `- <date>: child <NNN> done` in the parent.

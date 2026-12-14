@@ -1033,14 +1033,18 @@ class AgedDeferrals(unittest.TestCase):
         self.assertEqual(self.aged(), [("p/001", 1, "2026-11-13")])
 
     def test_counts_only_aged_lines(self):
-        self.item("001", ("2026-10-01", "check deferred to 001 (from 008): a"), ("2026-11-01", "check deferred to 001 (from 009): b"),
-                  ("2026-12-10", "check deferred to 001 (from 007): c"))
-        self.assertEqual(self.aged(), [("p/001", 2, "2026-10-01")])
+        self.item("001", ("2026-10-01", "check deferred to 001 (from 008): a"), ("2026-11-01", "check deferred to 001 from 008 and 009: b"),
+                  ("2026-11-02", "check deferred to 001: c"), ("2026-12-10", "check deferred to 001 (from 007): d"))
+        self.assertEqual(self.aged(), [("p/001", 3, "2026-10-01")])
 
     def test_bad_date(self):
         self.item("001", ("2026-13-01", "check deferred to 001 (from 008): a"), ("2026-10-01", "check deferred to 001 (from 009): b"))
         problems = []
         self.assertEqual(self.aged(problems=problems), [("p/001", 1, "2026-10-01")])
+        self.assertEqual(problems, ["projects/p/items/001-x/item.md: bad date '2026-13-01'"])
+        self.criteria.write_text(self.criteria.read_text() + "no log line in the last 14 days\n")
+        _, problems = board.collect(self.workspace, self.TODAY, self.criteria)
+        self.aged(problems=problems)
         self.assertEqual(problems, ["projects/p/items/001-x/item.md: bad date '2026-13-01'"])
 
     def test_closed_follow_up_has_no_line(self):

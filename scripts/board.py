@@ -225,8 +225,8 @@ def aged_deferral_days(criteria_path):
 
 def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
     """(<project>/<id>, count, oldest date) of the `check deferred to <its id>` lines past the aged-deferral threshold
-    (docs/criteria.md#context) in each open item's own log. Appends an unreadable threshold or a bad date to
-    `problems`."""
+    (docs/criteria.md#context) in each open item's own log. Appends an unreadable threshold or a bad date not already
+    in `problems`."""
     days = aged_deferral_days(criteria_path)
     if days is None:
         if problems is not None:
@@ -249,8 +249,9 @@ def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
                 if (today - datetime.date.fromisoformat(d)).days > days:
                     aged.append(d)
             except ValueError:
-                if problems is not None:
-                    problems.append(f"{path.relative_to(workspace)}: bad date {d!r}")
+                bad = f"{path.relative_to(workspace)}: bad date {d!r}"
+                if problems is not None and bad not in problems:
+                    problems.append(bad)
         if aged:
             found.append((f"{path.parts[-4]}/{item_id}", len(aged), min(aged)))
     return found

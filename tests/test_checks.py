@@ -1,8 +1,11 @@
+import contextlib
+import io
 import pathlib
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -26,13 +29,13 @@ class CheckDocs(unittest.TestCase):
         for word in ("undocumented", "ghost", "orphan.md"):
             self.assertTrue(any(word in p for p in problems), word)
 
-    def roster(self, row):
+    def roster(self, row, rest=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / ".claude/agents").mkdir(parents=True)
             (root / "docs").mkdir()
             (root / ".claude/agents/a.md").write_text("---\nname: a\nmodel: opus\neffort: high\ntools: Read, Grep\n---\nx\n")
-            (root / "docs/agents.md").write_text(f"| [a](../.claude/agents/a.md) | custom | Role. | {row} | b |\n"
+            (root / "docs/agents.md").write_text(f"| [a](../.claude/agents/a.md) | custom | {rest or f'Role. | {row} | b |'}\n"
                                                  "| Explore | built-in | R. | built-in default | read-only | c |\n")
             return check_docs.check_roster(root)
 
@@ -45,6 +48,18 @@ class CheckDocs(unittest.TestCase):
             problems = self.roster(row)
             self.assertEqual(len(problems), 1, row)
             self.assertIn(f"a {field}:", problems[0])
+
+    def test_roster_row_too_few_cells(self):
+        self.assertEqual(self.roster(None, "Role. |"), ["roster row for a in docs/agents.md has too few cells"])
+
+    def test_main_reports_roster(self):
+        out = io.StringIO()
+        with mock.patch.object(check_docs, "check_links", return_value=[]), \
+                mock.patch.object(check_docs, "check_coverage", return_value=[]), \
+                mock.patch.object(check_docs, "check_roster", return_value=["roster mismatch: a"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check_docs.main(), 1)
+        self.assertIn("roster mismatch: a\n", out.getvalue())
 
     def test_real_roster_matches(self):
         self.assertEqual(check_docs.check_roster(), [])
