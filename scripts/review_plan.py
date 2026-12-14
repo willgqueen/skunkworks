@@ -17,9 +17,6 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
 
-VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
-
-
 class PlanError(Exception):
     pass
 
@@ -57,13 +54,10 @@ def diff_files(repo, rng):
 
 
 def base_sha(folder):
-    path = folder / "deliver.md"
-    text = path.read_text() if path.exists() else ""
-    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    m = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", plan.group(1) if plan else "", re.M)
-    if not m:
-        raise PlanError(f"no base sha in {path.name}'s Plan")
-    return m.group(1)
+    sha = board.deliver_plan(folder)[0]
+    if not sha:
+        raise PlanError("no base sha in deliver.md's Plan")
+    return sha
 
 
 def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, risk=False):
@@ -85,7 +79,7 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
     risky = bool(board.item_risk(meta))
     model = upgrade if risky or meta["size"] == "L" else "default"
     reviews = [line for _, line in log if line.startswith("review:")]
-    verdict = VERDICT.match(reviews[-1]) if reviews else None
+    verdict = board.VERDICT.match(reviews[-1]) if reviews else None
     if reviews and not verdict:
         raise PlanError(f"malformed review line: {reviews[-1]}")
     rereview = bool(verdict) and verdict.group(1) != "incomplete"

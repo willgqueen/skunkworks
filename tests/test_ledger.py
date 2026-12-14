@@ -205,6 +205,14 @@ class Changelog(unittest.TestCase):
         sha = self.commit("b.py", "add b")
         self.assertNotWritten(f"- {sha[:7]} add b")
 
+    def test_mixed_generated_commit_writes_nothing(self):
+        (self.repo / "CHANGELOG.md").write_text("x")
+        (self.repo / "c.py").write_text("x")
+        sh(self.repo, "add", "CHANGELOG.md", "c.py")
+        sh(self.repo, "commit", "-qm", "add c")
+        self.out.unlink()
+        self.assertNotWritten(f"- {sh(self.repo, 'rev-parse', '--short', 'HEAD')} add c")
+
     def test_generated_only_commit_needs_no_task_line(self):
         self.commit("CHANGELOG.md", "regenerate the changelog")
         self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)

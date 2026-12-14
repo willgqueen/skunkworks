@@ -753,15 +753,51 @@ class ItemRisk(unittest.TestCase):
         for value in ("[auth", "auth]", "[auth, ]", "[none, auth]", "[[auth]]", "[ ]"):
             self.assertEqual(self.risk("S", value), ["unknown"], value)
 
-    def test_blank_with_comment_in_template(self):
+    def parse_template(self, title):
         template = (ROOT / "templates/workspace/item.md").read_text()
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "item.md"
-            path.write_text(template.replace("{{id}}", "001").replace("{{title}}", "T").replace("{{date}}", "2026-12-14"))
-            meta, _ = board.parse_item(path)
+            path.write_text(template.replace("{{id}}", "001").replace("{{title}}", title).replace("{{date}}", "2026-12-14"))
+            return board.parse_item(path)[0]
+
+    def test_blank_in_template(self):
+        meta = self.parse_template("T")
         self.assertEqual((meta["risk"], meta["parent"], meta["kind"], meta["depends_on"]), ("", "", "feature", "[]"))
         self.assertEqual(board.item_risk(meta), ["unknown"])
         self.assertEqual(board.item_risk({**meta, "size": "S"}), [])
+
+    def test_value_starting_with_hash(self):
+        self.assertEqual(self.parse_template("#42 crash on start")["title"], "#42 crash on start")
+
+
+class DeliverPlan(unittest.TestCase):
+    def plan(self, text=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp)
+            if text is not None:
+                (folder / "deliver.md").write_text(text)
+            return board.deliver_plan(folder)
+
+    def test_base_and_worktree(self):
+        self.assertEqual(self.plan("# D\n\n## Plan\n- **Worktree:** `workspace/worktrees/r/feat/x`\n"
+                                   "- **Branch:** feat/x, from main @ abc1234\n\n## Tasks\n"),
+                         ("abc1234", "workspace/worktrees/r/feat/x"))
+
+    def test_absent(self):
+        cases = [None, "", "## Tasks\n- **Worktree:** workspace/worktrees/r/b\n- **Branch:** b, from main @ abc1234\n",
+                 "## Plan\n- **Worktree:** none. Each scenario runs in a sandbox\n- **Branch:** none\n",
+                 "## Plan\n- **Worktree:** workspace/worktrees/r\n- **Branch:** b, from main @ xyz\n"]
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(self.plan(text), (None, None))
+
+
+class Verdict(unittest.TestCase):
+    def test_hex_sha_only(self):
+        m = board.VERDICT.match("review: failed: 1 blocking @ce61346 · coverage 28/28")
+        self.assertEqual(m.groups(), ("failed", "ce61346"))
+        for line in ("review: passed @HEAD", "review: passed", "review: done @abc1234"):
+            self.assertIsNone(board.VERDICT.match(line), line)
 
 
 class GeneratedFiles(unittest.TestCase):

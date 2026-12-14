@@ -36,6 +36,7 @@ class AgentAdvice(unittest.TestCase):
         item(self.ws, "004-plain", "M", "none", tree="workspace/worktrees/repo/feat/x-y")
         item(self.ws, "005-unset", "M")
         item(self.ws, "006-closed", "L", status="done", tree="workspace/worktrees/repo/old")
+        item(self.ws, "007-no-tree", "M", tree="none. Each scenario runs in a sandbox")
 
     def advice(self, prompt, kind="implementer", model=None, tool="Agent", **extra):
         args = {"subagent_type": kind, "prompt": prompt, **({"model": model} if model else {})}
@@ -68,10 +69,27 @@ class AgentAdvice(unittest.TestCase):
                  ("projects/p/items/004-plain/", "implementer", None),
                  ("workspace/worktrees/repo/feat/x-y", "implementer", None),
                  ("workspace/worktrees/repo/old", "implementer", None),
-                 ("no item here", "implementer", None), (TREE, "Explore", None)]
+                 ("no item here", "implementer", None), (TREE, "Explore", None),
+                 ("Worktree: none. Each scenario runs in a sandbox", "implementer", None)]
         for prompt, kind, model in cases:
             with self.subTest(prompt=prompt, kind=kind):
                 self.assertEqual(self.advice(prompt, kind, model), [])
+
+    def test_malformed_item_skipped(self):
+        bad = self.ws / "projects/p/items/008-bad"
+        bad.mkdir()
+        (bad / "item.md").write_text("no frontmatter\n")
+        self.assertIn("p/001", self.advice(TREE)[0])
+
+    def test_registered_after_the_guard(self):
+        entries = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]["PreToolUse"]
+        self.assertIn("guard-subagent-outward.sh", entries[0]["hooks"][0]["command"])
+        advice = [e for e in entries if "agent_advice.py" in json.dumps(e)]
+        self.assertEqual(len(advice), 1)
+        self.assertIsNot(advice[0], entries[0])
+        self.assertEqual(advice[0]["matcher"], "Agent|Task")
+        self.assertEqual(advice[0]["hooks"], [{"type": "command",
+                                               "command": 'python3 -I "$CLAUDE_PROJECT_DIR"/.claude/hooks/agent_advice.py'}])
 
     def test_roster_reminder(self):
         notes = self.advice("x", kind="general-purpose")

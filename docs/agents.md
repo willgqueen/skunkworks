@@ -49,7 +49,7 @@ Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --wai
 
 ## Reminders on agent launches
 
-[`.claude/hooks/agent_advice.py`](../.claude/hooks/agent_advice.py) is a separate PreToolUse hook on `Agent|Task` (older builds name the tool `Task`). It only adds context, never a decision, and ignores subagent calls. It resolves the item from an item folder in the prompt (`projects/<project>/items/<NNN>-`) or from a worktree path named in an open item's deliver.md *Plan*. It reminds:
+[`.claude/hooks/agent_advice.py`](../.claude/hooks/agent_advice.py) is a separate PreToolUse hook on `Agent|Task` (older builds name the tool `Task`). It only adds context, never a decision, and ignores subagent calls. It resolves the item from an item folder in the prompt (`projects/<project>/items/<NNN>-`) or from the worktree path (`workspace/worktrees/<repo>/<branch>`) in an open item's deliver.md *Plan*. It reminds:
 - **Model policy:** a custom agent whose default isn't opus, started without `model: opus` for an L or risk-area item ([criteria.md](criteria.md#agents-and-parallelism)).
 - **Roster rule:** an agent that isn't a custom agent, a `built-in` row above, or a user-scope agent in `~/.claude/agents/`.
 

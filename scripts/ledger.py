@@ -139,22 +139,19 @@ def unlogged(workspace, item):
     if not paths:
         raise CheckError(f"no item folder for {item}")
     _, log = board.parse_item(paths[0])
-    deliver = paths[0].parent / "deliver.md"
-    plan = section(deliver.read_text(), "Plan") if deliver.exists() else ""
-    base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", plan, re.M)
-    tree = re.search(r"^- \*\*Worktree:\*\* `?([^`\s]+)", plan, re.M)
+    base, tree = board.deliver_plan(paths[0].parent)
     if not base:
         raise CheckError("no base sha in deliver.md's Plan")
     if not tree:
         raise CheckError("no worktree in deliver.md's Plan")
-    if (workspace.parent / tree.group(1)).resolve() != ROOT.resolve():
-        raise CheckError(f"not run from the item's worktree ({tree.group(1)})")
+    if (workspace.parent / tree).resolve() != ROOT.resolve():
+        raise CheckError(f"not run from the item's worktree ({tree})")
     generated = board.generated_files(ROOT / "docs/criteria.md")
     if generated is None:
         raise CheckError("can't read the generated files in docs/criteria.md")
     logged = [m.group(1) for _, line in log if (m := re.match(r"task \d+ committed `?([0-9a-f]{7,40})", line))]
     missing = []
-    for commit in git("log", "--format=%x00%H %s", "--name-only", f"{base.group(1)}..HEAD").split("\0")[1:]:
+    for commit in git("log", "--format=%x00%H %s", "--name-only", f"{base}..HEAD").split("\0")[1:]:
         head, *files = [f for f in commit.splitlines() if f]
         sha, _, subject = head.partition(" ")
         if any(f not in generated for f in files) and not any(sha.startswith(s) for s in logged):

@@ -49,11 +49,9 @@ def items(workspace, prompt):
         if meta["status"] in ("done", "dropped"):
             continue
         named = (path.parts[-4], path.parent.name[:3]) in folders
-        deliver = path.parent / "deliver.md"
-        if not named and deliver.exists():
-            plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", deliver.read_text(), re.M | re.S)
-            tree = plan and re.search(r"^- \*\*Worktree:\*\* `?([^`\s]+)", plan.group(1), re.M)
-            named = bool(tree) and re.search(r"(?<![\w.-])" + re.escape(tree.group(1)) + r"(?![\w-]|\.[\w-])", prompt)
+        tree = None if named else board.deliver_plan(path.parent)[1]
+        if tree:
+            named = re.search(r"(?<![\w.-])" + re.escape(tree) + r"(?![\w-]|\.[\w-])", prompt)
         if named:
             found.append((f"{path.parts[-4]}/{meta['id']}", meta))
     return found

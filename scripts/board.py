@@ -48,7 +48,7 @@ def parse_item(path):
         if sep:
             value = value.strip()
             quoted = re.match(r'^"([^"]*)"', value)
-            meta[key.strip()] = quoted.group(1) if quoted else re.split(r"(?:^|\s)#", value, 1)[0].strip()
+            meta[key.strip()] = quoted.group(1) if quoted else re.split(r"\s#", value, 1)[0].strip()
     for key in ("id", "title", "kind", "status", "phase", "size"):
         if not meta.get(key):
             raise ValueError(f"missing {key}")
@@ -294,7 +294,18 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
 
 
 TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
-VERDICT = re.compile(r"review: (?:passed|failed|incomplete)[^@]*@\S+")
+VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
+
+
+def deliver_plan(folder):
+    """(base sha, worktree) from the folder's deliver.md Plan, each None if absent. The worktree counts only as a
+    workspace/worktrees/<repo>/<branch> path."""
+    path = folder / "deliver.md"
+    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
+    body = plan.group(1) if plan else ""
+    base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", body, re.M)
+    tree = re.search(r"^- \*\*Worktree:\*\* `?(workspace/worktrees/[^`\s/]+/[^`\s]+)", body, re.M)
+    return base and base.group(1), tree and tree.group(1)
 
 
 def log_checks(workspace):
