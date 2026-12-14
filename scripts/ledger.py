@@ -7,12 +7,15 @@ Outcome. See docs/how-to.md#see-what-changed.
 Usage:
     python3 -I scripts/ledger.py [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project P]
     python3 -I scripts/ledger.py --changelog [--item ID]
-        write CHANGELOG.md for skunkworks: done or merged items, plus item ID if given
+        write CHANGELOG.md for skunkworks: done or merged items, plus item ID if given. With ID, run it in
+        the item's worktree: it first checks every commit since deliver.md's base sha, except generated-only
+        ones, has a `task <n> committed` line, and writes nothing if not.
 """
 import argparse
 import datetime
 import pathlib
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -114,6 +117,51 @@ def write_changelog(items, path, item=None):
     return problems
 
 
+class CheckError(Exception):
+    pass
+
+
+def git(*args):
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+    except OSError as err:
+        raise CheckError(f"git unavailable: {err.strerror}")
+    if out.returncode:
+        raise CheckError(f"git {args[0]} failed: {out.stderr.strip()}")
+    return out.stdout
+
+
+def unlogged(workspace, item):
+    """(sha, subject) of each commit since the item's base sha that touches more than generated files and has no
+    `task <n> committed` line. Raises CheckError when that can't be read or ROOT isn't the item's worktree."""
+    paths = sorted(workspace.glob(f"projects/skunkworks/items/{item}-*/item.md")) + \
+        sorted(workspace.glob(f"archive/skunkworks/{item}-*/item.md"))
+    if not paths:
+        raise CheckError(f"no item folder for {item}")
+    _, log = board.parse_item(paths[0])
+    deliver = paths[0].parent / "deliver.md"
+    plan = section(deliver.read_text(), "Plan") if deliver.exists() else ""
+    base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", plan, re.M)
+    tree = re.search(r"^- \*\*Worktree:\*\* `?([^`\s]+)", plan, re.M)
+    if not base:
+        raise CheckError("no base sha in deliver.md's Plan")
+    if not tree:
+        raise CheckError("no worktree in deliver.md's Plan")
+    if (workspace.parent / tree.group(1)).resolve() != ROOT.resolve():
+        raise CheckError(f"not run from the item's worktree ({tree.group(1)})")
+    generated = board.generated_files(ROOT / "docs/criteria.md")
+    if generated is None:
+        raise CheckError("can't read the generated files in docs/criteria.md")
+    logged = [m.group(1) for _, line in log if (m := re.match(r"task \d+ committed `?([0-9a-f]{7,40})", line))]
+    missing = []
+    for commit in git("log", "--format=%x00%H %s", "--name-only", f"{base.group(1)}..HEAD").split("\0")[1:]:
+        head, *files = [f for f in commit.splitlines() if f]
+        sha, _, subject = head.partition(" ")
+        if any(f not in generated for f in files) and not any(sha.startswith(s) for s in logged):
+            missing.append((sha, subject))
+    return missing
+
+
 def iso_date(value):
     try:
         return str(datetime.date.fromisoformat(value))
@@ -138,6 +186,16 @@ def main():
         item = a.item.strip().zfill(3)
         if ("skunkworks", item) not in board.all_statuses(workspace):
             print(f"no skunkworks item {a.item} in {workspace}; nothing written", file=sys.stderr)
+            return 1
+        try:
+            missing = unlogged(workspace, item)
+        except CheckError as err:
+            print(f"can't check: {err}; nothing written", file=sys.stderr)
+            return 1
+        if missing:
+            print("commits without a `task <n> committed` line; nothing written:", file=sys.stderr)
+            for sha, subject in missing:
+                print(f"- {sha[:7]} {subject}", file=sys.stderr)
             return 1
     items = entries(workspace)
     if a.changelog:
