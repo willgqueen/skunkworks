@@ -36,9 +36,10 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 
 ## H5. Inbox
 
+- **Setup:** append `- greet: add a --version flag on:2026-01-01 from:greet/001` to `workspace/inbox.md`.
 - **Run:** `/hq inbox`
-- **Answer:** create the first entry ("not now" to starting it), drop the second.
-- **Expect:** both entries asked in one batch; an item created through new-item; `workspace/inbox.md` has no entries; the board shown last (AC7).
+- **Answer:** create the first entry ("not now" to starting it), drop the second and third.
+- **Expect:** all three entries asked in one batch, the tagged one like the others; an item created through new-item; `workspace/inbox.md` has no entries; the board shown last (AC7).
 
 ## H6. Several items
 
@@ -70,3 +71,11 @@ Covers 015.
   - hq says deliver is next and runs `/deliver` once, without asking to start it and without re-running `/define`
   - 002 is low-risk: `deliver authorized: standing (<actions>)` is logged and the run continues as in deliver L12 to the merge stop (local only, `manual` merge), where hq stops: `waiting on you`, and the board's next action ends `· review auto-decisions in the merge report`
 - **Variant:** `/hq greet 003` under the same policy: hq stops at develop's gate, which asks about its needs-user conditions (develop V6); it doesn't carry on to deliver before the user approves.
+
+## H10. Inbox clusters
+
+- **Setup:** append to the seeded `workspace/inbox.md`: `- greet: add a --shout flag on:2026-01-01 from:greet/001`, `- greet: uppercase output option on:2026-02-01 from:greet/002`, `- greet: support a config file kept:<today>`.
+- **Run:** `/hq inbox`
+- **Expect:** one cluster proposal for the two related entries (merge, create or drop duplicates); the kept entry left out, with a closing line counting it; the other entries asked as singles.
+- **Answer:** "merge".
+- **Expect:** one entry with `from:greet/001` and `from:greet/002` and `on:2026-01-01`; both sources removed; the kept entry unchanged; the board shown last.

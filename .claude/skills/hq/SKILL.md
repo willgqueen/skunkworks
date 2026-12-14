@@ -32,7 +32,17 @@ Run the **new-item** skill with the description, choosing the project as new-ite
 
 ## `inbox`: triage
 
-For each entry in `workspace/inbox.md`, in order, ask the user: **create** an item (through new-item, which removes the entry), **keep** it, or **drop** it (remove the entry). Batch up to four entries per question. End by showing the board.
+Tagged entries (`scope:`, `from:`, `on:`, `kept:`) are triaged like untagged ones. Leave out entries kept within the keep threshold ([Inbox triage due](../../../docs/criteria.md#context)) and end the list with a line counting them.
+
+1. **Cluster.** Group related entries by judgement and propose one outcome per cluster:
+   - **merge** into one entry: keep each source's `from:` tags and the earliest `on:`, drop `kept:`; entries with different `scope:` tags aren't merged
+   - **create** one item, or a parent initiative with children (through new-item and split)
+   - **drop** duplicates
+
+   Once an outcome is applied, remove every source entry of the cluster (new-item removes only one line; remove the rest).
+2. **Single entries**, in order: **create** an item (through new-item, which removes the entry), **keep** it (add or update `kept:<today>` on the bullet), or **drop** it (remove the entry).
+
+Batch up to four per question. End by showing the board.
 
 ## `ledger`: what changed
 
