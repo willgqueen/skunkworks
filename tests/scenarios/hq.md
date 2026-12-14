@@ -83,11 +83,11 @@ Covers 015.
 
 ## H11. Tidy backlog
 
-- **Setup:** in the seeded sandbox, create two overlapping proposed greet items, A with `depends_on: ["<B id>"]` and B with `depends_on: ["001"]`; an undated `scope:greet/<B id>` ask in `workspace/inbox.md`; and a greet item C with `depends_on: ["<B id>"]`.
+- **Setup:** in the seeded sandbox, create two overlapping proposed greet items, A with `depends_on: ["<B id>"]` and B with `depends_on: ["001"]`; an undated `scope:greet/<B id>` ask in `workspace/inbox.md`; and a greet item C with `depends_on: ["<A id>", "<B id>"]`.
 - **Run:** `/hq tidy backlog`
 - **Expect:** only the backlog and hygiene researcher, with a *Coverage* line over every open item in every project; a `Tidy <date>` item; a merge proposal for A and B naming C as dependent and the scoped ask.
 - **Answer:** "approve, keeping A".
-- **Expect:** B (absorbed) `status: dropped` with `dropped: merged into greet/<A id>` and moved to `workspace/archive/greet/`; A logs `absorbed greet/<B id>`, has B's Intent appended and `depends_on: ["001"]` (not itself); C's `depends_on` and the ask point to A, the ask also gaining `from:greet/<B id>` and `on:<today>`; the Tidy item closed and `workspace/reviews/<date>-tidy/` removed.
+- **Expect:** B (absorbed) `status: dropped` with `dropped: merged into greet/<A id>` and moved to `workspace/archive/greet/`; A logs `absorbed greet/<B id>`, has B's Intent appended and `depends_on: ["001"]` (not itself); C's `depends_on` becomes `["<A id>"]` (de-duplicated); the ask points to A, gaining `from:greet/<B id>` and `on:<today>`; the Tidy item closed and `workspace/reviews/<date>-tidy/` removed.
 - **Variant:** with nothing overlapping, stale or mis-sized: the Tidy item is created and closed with no proposals.
 - **Variant:** approve a drop of B (ask for it if it isn't proposed): B archived with `dropped: <reason>`; A and C each log `dependency <B id> dropped` and lose it from `depends_on`; the ask reads `scope:greet` with `from:greet/<B id>` and `on:<today>`.
 - **Variant:** approve a grouping of A and B (ask for it if it isn't proposed): a parent initiative created through new-item; A and B get `parent: "<parent id>"` and log `split: child of <parent id>`; the parent logs `child <NNN> added: <title>` for each.
