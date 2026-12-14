@@ -375,5 +375,135 @@ class CalibrationDue(unittest.TestCase):
         self.assertFalse(any("can't read" in r for r in reasons))
 
 
+class InboxFlags(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 12, 13)
+    CRITERIA = (
+        "- **Inbox triage due:** the inbox holds at least **3** entries, or an entry has an `on:` date older than "
+        "**14** days. Entries kept within the last **30** days count toward neither.\n")
+    OLD, EDGE, NEW = "2026-11-28", "2026-11-29", "2026-12-10"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / "docs").mkdir()
+        self.criteria = self.root / "docs/criteria.md"
+        self.criteria.write_text(self.CRITERIA)
+
+    def flags(self, *lines, criteria=None):
+        workspace = self.root / "workspace"
+        workspace.mkdir(exist_ok=True)
+        (workspace / "inbox.md").write_text("\n".join(lines) + "\n")
+        problems = []
+        reasons = board.inbox_flags(board.inbox_entries(workspace), criteria or self.criteria, self.TODAY, problems)
+        return reasons, problems
+
+    def test_tagged_untagged_and_mixed_count_alike(self):
+        tagged = ["- scope:p/001 note", "- note from:p/002 on:2026-12-12", "- kept:2026-01-01 on:2026-12-12 note"]
+        self.assertEqual(self.flags("- a", "- b", "- c")[0], ["3 entries"])
+        self.assertEqual(self.flags(*tagged)[0], ["3 entries"])
+        self.assertEqual(self.flags("- a", tagged[0], tagged[1])[0], ["3 entries"])
+        self.assertEqual(self.flags("- a", "not a bullet", "- b")[0], [])
+
+    def test_count_threshold(self):
+        self.assertEqual(self.flags("- a", "- b scope:p"), ([], []))
+        self.assertEqual(self.flags("- a", "- b", "- c")[0], ["3 entries"])
+
+    def test_age_threshold(self):
+        self.assertEqual(self.flags(f"- a on:{self.EDGE}"), ([], []))
+        reasons, _ = self.flags(f"- a on:{self.OLD}")
+        self.assertEqual(reasons, [f"oldest entry dated {self.OLD} (15 days)"])
+
+    def test_undated_counts_only_toward_count(self):
+        self.assertEqual(self.flags("- a", f"- b on:{self.NEW}"), ([], []))
+
+    def test_both_reasons(self):
+        reasons, _ = self.flags(f"- a on:{self.OLD}", "- b", "- c")
+        self.assertEqual(reasons, ["3 entries", f"oldest entry dated {self.OLD} (15 days)"])
+
+    def test_recently_kept_counts_toward_neither(self):
+        kept = ["2026-11-13", "2026-12-12"]
+        self.assertEqual(self.flags(*[f"- a on:{self.OLD} kept:{d}" for d in kept * 2]), ([], []))
+        reasons, _ = self.flags(f"- a on:{self.OLD} kept:{kept[0]}", "- b", f"- c on:{self.OLD}", "- d")
+        self.assertEqual(reasons, ["3 entries", f"oldest entry dated {self.OLD} (15 days)"])
+
+    def test_kept_past_threshold_counts_again(self):
+        self.assertEqual(self.flags(*["- a kept:2026-11-13"] * 3)[0], [])
+        self.assertEqual(self.flags(*["- a kept:2026-11-12"] * 3)[0], ["3 entries"])
+
+    def test_bad_date_is_a_problem_and_undated(self):
+        reasons, problems = self.flags("- a on:2026-13-45", "- b kept:soon", "- c on:")
+        self.assertEqual(reasons, ["3 entries"])
+        self.assertEqual(problems, ["inbox.md: bad on: date '2026-13-45'", "inbox.md: bad kept: date 'soon'",
+                                    "inbox.md: bad on: date ''"])
+
+    def test_missing_threshold_is_a_problem(self):
+        names = {"inbox count": "at least **3** entries", "inbox age": "`on:` date older than **14** days",
+                 "keep": "kept within the last **30** days"}
+        for name, text in names.items():
+            path = self.root / "missing.md"
+            path.write_text(self.CRITERIA.replace(text, "x"))
+            _, problems = self.flags("- a", criteria=path)
+            self.assertEqual(problems, [f"can't read the {name} threshold in docs/criteria.md#context"])
+
+    def test_missing_keep_threshold_keeps_nothing(self):
+        path = self.root / "missing.md"
+        path.write_text(self.CRITERIA.replace("kept within the last **30** days", "x"))
+        self.assertEqual(self.flags(*["- a kept:2026-12-12"] * 3, criteria=path)[0], ["3 entries"])
+
+    def test_real_criteria_thresholds_are_readable(self):
+        problems = []
+        board.inbox_flags([], ROOT / "docs/criteria.md", problems=problems)
+        self.assertEqual(problems, [])
+
+    def run_main(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(board, "ROOT", self.root), contextlib.redirect_stdout(out), \
+                mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.root / "workspace"), *args]):
+            board.main()
+        return out.getvalue()
+
+    def write_workspace(self, *inbox):
+        self.criteria.write_text(
+            "no log line in the last 30 days\nlast refreshed more than 30 days ago\n"
+            "after 2 items have reached `done`\nat least 5 days have passed\ntrigger has fired 3 times\n"
+            "at least **10** entries\n`on:` date older than **14** days\nkept within the last **30** days\n")
+        folder = self.root / "workspace/projects/p/items/001-x"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder.parent.parent / "project.md").write_text("## Repos\nnone yet\n")
+        today = board.datetime.date.today()
+        (folder / "item.md").write_text(
+            f'---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n---\n\n## Log\n- {today}: x\n')
+        (self.root / "workspace/inbox.md").write_text("\n".join(inbox) + "\n")
+
+    def test_output_unchanged_below_every_threshold(self):
+        today = board.datetime.date.today()
+        self.write_workspace(f"- scope:p/001 on:{today} note", f"- from:p/001 kept:{today} on:{today - board.datetime.timedelta(days=60)} b",
+                             "- plain")
+        self.assertEqual(self.run_main(), (
+            "## p\n\n| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            "| 001 | t | feature | M | deliver | active | Run /deliver: plan, then one approval | claude |\n\n"
+            "Inbox: 3 entries\n"))
+
+    def test_flag_rendered_after_inbox_line_and_in_json(self):
+        today = board.datetime.date.today()
+        self.write_workspace(*[f"- a{i}" for i in range(10)])
+        lines = self.run_main().splitlines()
+        self.assertEqual(lines[lines.index("Inbox: 10 entries") + 1], "Inbox needs triage (run /hq inbox): 10 entries")
+        data = json.loads(self.run_main("--json"))
+        self.assertEqual((data["inbox"], data["inbox_flags"]), (10, ["10 entries"]))
+        self.write_workspace(f"- a on:{today - board.datetime.timedelta(days=15)}")
+        self.assertIn("Inbox: 1 entry\nInbox needs triage (run /hq inbox): oldest entry dated", self.run_main())
+
+    def test_unreadable_thresholds_reported_by_main(self):
+        self.write_workspace("- a on:bad")
+        self.criteria.write_text("")
+        text = self.run_main()
+        for name in ("inbox count", "inbox age", "keep"):
+            self.assertIn(f"Problem: can't read the {name} threshold in docs/criteria.md#context", text)
+        self.assertIn("Problem: inbox.md: bad on: date 'bad'", text)
+
+
 if __name__ == "__main__":
     unittest.main()

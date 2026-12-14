@@ -283,9 +283,43 @@ def nest(items):
     return out
 
 
-def inbox_count(workspace):
+def inbox_entries(workspace):
     inbox = workspace / "inbox.md"
-    return sum(1 for line in inbox.read_text().splitlines() if line.startswith("- ")) if inbox.exists() else 0
+    return [line for line in inbox.read_text().splitlines() if line.startswith("- ")] if inbox.exists() else []
+
+
+def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, problems=None):
+    """Reasons the inbox needs triage (docs/criteria.md#context). Recently kept entries count toward neither.
+    A malformed on: or kept: date counts as undated and is appended to `problems`, as is an unreadable threshold."""
+    problems = problems if problems is not None else []
+    today = today or datetime.date.today()
+    limits = {}
+    for key, name, pattern in (("count", "inbox count", r"at least \*\*(\d+)\*\* entries"),
+                               ("age", "inbox age", r"`on:` date older than \*\*(\d+)\*\* days"),
+                               ("keep", "keep", r"kept within the last \*\*(\d+)\*\* days")):
+        limits[key] = threshold(criteria_path, pattern)
+        if limits[key] is None:
+            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    open_entries, dates = 0, []
+    for entry in entries:
+        found = {}
+        for key, value in re.findall(r"(?<!\S)(on|kept):(\S*)", entry[2:]):
+            try:
+                found.setdefault(key, datetime.date.fromisoformat(value))
+            except ValueError:
+                problems.append(f"inbox.md: bad {key}: date {value!r}")
+        kept = found.get("kept")
+        if kept and limits["keep"] is not None and (today - kept).days <= limits["keep"]:
+            continue
+        open_entries += 1
+        if "on" in found:
+            dates.append(found["on"])
+    reasons = []
+    if limits["count"] is not None and open_entries >= limits["count"]:
+        reasons.append(f"{open_entries} entries")
+    if limits["age"] is not None and dates and (today - min(dates)).days > limits["age"]:
+        reasons.append(f"oldest entry dated {min(dates)} ({(today - min(dates)).days} days)")
+    return reasons
 
 
 def tables(items):
@@ -307,11 +341,13 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
     out.append(f"Inbox: {inbox} {'entry' if inbox == 1 else 'entries'}")
+    if inbox_flag:
+        out.append("Inbox needs triage (run /hq inbox): " + "; ".join(inbox_flag))
     stale = [f"{i['project']}/{i['id']}" for i in items if i["stale"]]
     if stale:
         out.append("Stale: " + ", ".join(stale))
@@ -350,12 +386,14 @@ def main():
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    entries = inbox_entries(workspace)
+    flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     if args.json:
-        print(json.dumps({"items": items, "inbox": inbox_count(workspace), "calibration_due": calibration,
+        print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
                           "problems": problems}, indent=2))
     else:
-        print(render(items, problems, inbox_count(workspace), calibration, projects))
+        print(render(items, problems, len(entries), calibration, projects, flags))
     return 0
 
 
