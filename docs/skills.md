@@ -6,7 +6,7 @@ Every phase skill follows the same shape: **load → ground → work → write �
 
 ## hq
 
-The front door: shows the board and routes work to the other skills.
+The front door: shows the board and routes work to the other skills. The board flags when [inbox triage or consolidation is due](criteria.md#context); `inbox` and `tidy backlog` clear them.
 
 | | |
 |---|---|

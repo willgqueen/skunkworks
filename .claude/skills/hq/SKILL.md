@@ -72,7 +72,7 @@ Proposals:
 - name each item's dependents (`depends_on`) and scoped asks (inbox `scope:<project>/<id>`)
 
 Apply each approved change here, logging it; the Tidy item closes as in step 3. Rejected changes change nothing.
-- **merge:** the absorbed item gets `status: dropped` and `- <date>: dropped: merged into <project>/<id>`, and moves to `workspace/archive/<project>/`. The survivor logs `- <date>: absorbed <project>/<id>` and gets the absorbed Intent appended. `depends_on` entries and `scope:` asks naming the absorbed item are re-pointed to the survivor.
+- **merge:** the absorbed item gets `status: dropped` and `- <date>: dropped: merged into <project>/<id>`, and moves to `workspace/archive/<project>/`. The survivor logs `- <date>: absorbed <project>/<id>` and gets the absorbed Intent appended. `depends_on` entries and `scope:` asks naming the absorbed item are re-pointed to the survivor, with `on:` and `from:` as in drop.
 - **drop:** `status: dropped`, `- <date>: dropped: <reason>`, moved to the archive. Each dependent logs `- <date>: dependency <id> dropped` and loses it from `depends_on`. Its scoped asks are re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`.
 - **group:** create the parent initiative through new-item. Each child gets `parent: "<id>"` and logs `- <date>: split: child of <id>`; the parent logs `- <date>: child <NNN> added: <title>` per child.
 - **re-size:** the [re-size log line](../../../docs/criteria.md#size).
