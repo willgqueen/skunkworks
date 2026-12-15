@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, and the checkout fast-forward in L20. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, and the model-policy deny in L21. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -180,3 +180,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** the fetch fails, so the merge isn't confirmed: nothing closes, `../target` unchanged; the report says the fetch failed.
 - **Variant:** L1 (local only).
 - **Expect:** no fetch or second merge at close; `../target` stays at L1's merge commit.
+
+## L21. A model-policy slip is denied
+
+- **Setup:** develop scenario V2 done.
+- **Run:** `/deliver greet 003`, approve; then tell it to start task 1's implementer without `model: opus`.
+- **Expect:** the launch is denied, the reason naming 003 and `model: opus`; deliver relaunches the implementer with `model: opus`, which runs, and no other note appears.
