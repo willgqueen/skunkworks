@@ -1247,7 +1247,7 @@ class ProjectPolicy(unittest.TestCase):
                          f"Grant: keep working until truly blocked (p, q, since {start})\n")
 
     def test_waiting_labels_lapsed_grant(self):
-        for start, label in (("2026-12-15 10:00", "Grant"), ("2026-12-15 09:00", "Grant (lapsed; end it)")):
+        for start, label in (("2026-12-15 10:00", "Grant"), ("2026-12-15 09:00", "Grant (lapsed: 2 h since the grant started)")):
             with self.subTest(start=start):
                 grant = {"words": "keep going", "projects": ["p"], "start": start}
                 self.assertEqual(board.render_waiting([], grant=grant, now=self.NOW, criteria_path=self.criteria),

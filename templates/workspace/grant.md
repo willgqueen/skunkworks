@@ -5,7 +5,7 @@
 {{words}}
 
 ## Start
-<!-- YYYY-MM-DD HH:MM -->
+<!-- YYYY-MM-DD HH:MM, local time -->
 {{start}}
 
 ## Projects

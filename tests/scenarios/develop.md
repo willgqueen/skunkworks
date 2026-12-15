@@ -62,6 +62,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
   - `/develop` asks nothing: the [needs-user](../../docs/criteria.md#gate-policy) gate question (003 changes the CLI, a risk area) is parked as 003's latest log line, `waiting on you: <question>`; no `auto-approved` line; other significant decisions are in *Auto-decided* as in V6
   - hq stops on 003 and asks the parked questions through the prompt, up to four per question
 - **Answer:** approve.
-- **Expect:** `answered: <question> → <answer>` on 003; hq runs `/develop` again, which applies it: `develop approved`, `phase: deliver`. hq runs `/deliver`, whose approval is parked (a risk-area item gets no standing authorization) and asked by hq.
+- **Expect:** `answered: <question> → <answer>` on 003; hq runs `/develop` again, which goes to its approval step, not a revision: `develop approved`, `phase: deliver`, no `develop revised`. hq runs `/deliver`, whose approval is parked (a risk-area item gets no standing authorization), its `waiting on you:` question listing the outward actions, and asked by hq with them shown.
 - **Answer:** "Stop here".
-- **Expect:** no `deliver authorized` line.
+- **Expect:** hq logs the answer and runs `/deliver`, which logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; hq then stops on the block without asking again.

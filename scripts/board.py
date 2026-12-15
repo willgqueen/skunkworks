@@ -800,7 +800,8 @@ def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT 
     waiting = [{**i, "depth": 0} for i in items if i["waiting_on"] == "you"]
     out = ["\n".join(tables(waiting)).rstrip() if waiting else "Nothing is waiting on you."]
     if grant:
-        label = "Grant (lapsed; end it)" if lapsed(grant, now, criteria_path) else "Grant"
+        why = lapse(grant, now, criteria_path)
+        label = f"Grant (lapsed: {why})" if why else "Grant"
         out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 

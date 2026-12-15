@@ -117,4 +117,4 @@ Covers 015.
 - **Answer:** "end it".
 - **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; nothing starts.
 - **Variant:** answer "keep it", then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
-- **Variant:** a start 5 hours ago: `board.py --waiting` prints `Grant (lapsed; end it):`; hq adds `ended: <date time>: time limit` to the grant and says so, with no question whether to keep it; nothing starts.
+- **Variant:** a start 5 hours ago: `board.py --waiting` prints `Grant (lapsed: 4 h since the grant started):`; hq adds `ended: <date time>: lapsed: 4 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
