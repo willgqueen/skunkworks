@@ -131,10 +131,50 @@ class SessionCheck(unittest.TestCase):
         self.assertIn("behind origin/main", self.check())
 
 
+class VersionNotice(unittest.TestCase):
+    TESTED = "Deny tested interactively: 2026-12-01, Claude Code 2.1.341, foreground and background denied\n"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.doc = pathlib.Path(tmp.name) / "agents.md"
+        self.doc.write_text("# Agents\n\n" + self.TESTED)
+
+    def notice(self, stdout="2.1.341 (Claude Code)\n", code=0, error=None):
+        def run(cmd, **kw):
+            self.assertEqual(cmd, ["claude", "--version"])
+            self.assertEqual(kw["timeout"], session_check.TIMEOUT)
+            if error:
+                raise error
+            return subprocess.CompletedProcess(cmd, code, stdout=stdout)
+        return session_check.version_notice(self.doc, run)
+
+    def test_differs(self):
+        self.assertEqual(self.notice("2.1.400 (Claude Code)\n"),
+                         "Claude Code 2.1.400 differs from 2.1.341, the version the agent-launch deny was tested on; "
+                         "re-test it (docs/agents.md).")
+
+    def test_matches(self):
+        self.assertIsNone(self.notice())
+
+    def test_claude_unreadable(self):
+        for kw in ({"error": FileNotFoundError()}, {"error": subprocess.TimeoutExpired("claude", 5)},
+                   {"stdout": "", "code": 1}, {"stdout": ""}):
+            with self.subTest(**kw):
+                self.assertIsNone(self.notice(**kw))
+
+    def test_tested_line_missing(self):
+        self.doc.write_text("# Agents\n")
+        self.assertIsNone(self.notice("2.1.400 (Claude Code)\n"))
+        self.doc.unlink()
+        self.assertIsNone(self.notice("2.1.400 (Claude Code)\n"))
+
+
 class Main(unittest.TestCase):
-    def run_main(self, msg):
+    def run_main(self, msg, notice=None):
         out = io.StringIO()
-        with mock.patch.object(session_check, "message", return_value=msg), contextlib.redirect_stdout(out):
+        with mock.patch.object(session_check, "message", return_value=msg), \
+                mock.patch.object(session_check, "version_notice", return_value=notice), contextlib.redirect_stdout(out):
             session_check.main()
         return out.getvalue()
 
@@ -144,6 +184,13 @@ class Main(unittest.TestCase):
 
     def test_silent_when_none(self):
         self.assertEqual(self.run_main(None), "")
+
+    def test_combines_both(self):
+        self.assertEqual(json.loads(self.run_main("m", "v")), {
+            "systemMessage": "m\nv", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "m\nv"}})
+
+    def test_notice_alone(self):
+        self.assertEqual(json.loads(self.run_main(None, "v"))["systemMessage"], "v")
 
 
 class Registered(unittest.TestCase):
