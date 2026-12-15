@@ -1,10 +1,14 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOOK = ROOT / ".claude/hooks/agent_advice.py"
@@ -128,6 +132,69 @@ class AgentAdviceProcess(unittest.TestCase):
                      json.dumps({"tool_name": "Agent", "tool_input": "bad"})]:
             with self.subTest(data=data):
                 self.assertEqual(self.run_hook(data), "")
+
+
+class AgentAdviceDeny(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.hook = self.root / ".claude/hooks/agent_advice.py"
+        self.hook.parent.mkdir(parents=True)
+        shutil.copy(HOOK, self.hook)
+        shutil.copytree(ROOT / ".claude/agents", self.root / ".claude/agents")
+        for rel in ("scripts/board.py", "docs/agents.md"):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / rel, self.root / rel)
+        self.ws = self.root / "workspace"
+        item(self.ws, "001-big", "L", "none", tree=TREE)
+        item(self.ws, "003-risky", "M", "[hooks]")
+
+    def run_hook(self, prompt, kind="implementer", model=None):
+        args = {"subagent_type": kind, "prompt": prompt, **({"model": model} if model else {})}
+        out = subprocess.run(["python3", "-I", str(self.hook)], capture_output=True, text=True,
+                             input=json.dumps({"tool_name": "Agent", "tool_input": args}),
+                             env={**os.environ, "HOME": str(self.root / "home")})
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        return out.stdout
+
+    def test_deny(self):
+        for prompt, ref in ((f"Worktree: /Users/u/repos/sk/{TREE} (work only there).", "p/001"),
+                            ("Read workspace/projects/p/items/003-risky/define.md.", "p/003")):
+            with self.subTest(ref=ref):
+                out = json.loads(self.run_hook(prompt))["hookSpecificOutput"]
+                self.assertEqual(set(out), {"hookEventName", "permissionDecision", "permissionDecisionReason"})
+                self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
+                self.assertIn(ref, out["permissionDecisionReason"])
+                self.assertIn("pass model: opus", out["permissionDecisionReason"])
+
+    def test_no_decision(self):
+        for kind, model, prompt in (("implementer", "opus", TREE), ("reviewer", None, TREE),
+                                    ("implementer", None, "no item here")):
+            with self.subTest(kind=kind, model=model, prompt=prompt):
+                self.assertEqual(self.run_hook(prompt, kind, model), "")
+
+    def test_errors_fail_open(self):
+        bad_item = self.ws / "projects/p/items/009-bad/item.md"
+        bad_agent = self.root / ".claude/agents/broken.md"
+        for bad in (bad_item, bad_agent):
+            with self.subTest(bad=bad.name):
+                bad.mkdir(parents=True)
+                self.assertEqual(self.run_hook(TREE), "")
+                bad.rmdir()
+
+
+class AgentAdviceMain(unittest.TestCase):
+    def test_deny_keeps_other_notes_as_context(self):
+        notes = ["Model policy (x): p/001 is L or a risk area; pass model: opus to implementer.", "Roster rule (x): y."]
+        self.assertEqual(hook.split(notes), (notes[0], notes[1:]))
+        self.assertEqual(hook.split(notes[1:]), (None, notes[1:]))
+        with mock.patch.object(hook, "advice", return_value=notes), mock.patch("sys.stdin", io.StringIO("{}")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            hook.main()
+        self.assertEqual(json.loads(out.getvalue()), {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": notes[0], "additionalContext": notes[1]}})
 
 
 if __name__ == "__main__":

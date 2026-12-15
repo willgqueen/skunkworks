@@ -1,6 +1,6 @@
-"""Advisory PreToolUse hook on agent launches (docs/agents.md#reminders-on-agent-launches).
+"""PreToolUse hook on agent launches (docs/agents.md#reminders-on-agent-launches).
 
-Reads the payload on stdin and prints additionalContext reminders; never a permission decision.
+Reads the payload on stdin; denies model-policy slips and prints other notes as additionalContext reminders.
 Subagent calls, and any error, give no output and exit 0.
 """
 import json
@@ -75,15 +75,26 @@ def advice(data, workspace, home):
     return notes
 
 
+def split(notes):
+    """(the model-policy note or None, the other notes)."""
+    model = [n for n in notes if n.startswith("Model policy")]
+    return (model[0] if model else None), [n for n in notes if not n.startswith("Model policy")]
+
+
 def main():
     if board is None:
         return
     data = json.loads(sys.stdin.read())
     if not isinstance(data, dict) or data.get("agent_id"):
         return
-    notes = advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~"))
-    if notes:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(notes)}}))
+    model, rest = split(advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~")))
+    out = {"hookEventName": "PreToolUse"}
+    if model:
+        out.update(permissionDecision="deny", permissionDecisionReason=model)
+    if rest:
+        out["additionalContext"] = "\n".join(rest)
+    if len(out) > 1:
+        print(json.dumps({"hookSpecificOutput": out}))
 
 
 if __name__ == "__main__":
