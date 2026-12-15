@@ -101,10 +101,11 @@ class Mode(unittest.TestCase):
         (self.ws / "projects/skunkworks").mkdir(parents=True)
         (self.ws / "projects/skunkworks/project.md").write_text(f"# skunkworks\n\n{body}\n")
 
-    def grant(self, projects):
-        (self.ws / "grants").mkdir()
+    def grant(self, projects, hours=1):
+        (self.ws / "grants").mkdir(exist_ok=True)
+        start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
         (self.ws / "grants/2026-12-15-run.md").write_text(
-            "# Grant\n\n## Start\n2026-12-15 09:00\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects))
+            f"# Grant\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects))
 
     def test_supervised(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: no\n")
@@ -122,6 +123,8 @@ class Mode(unittest.TestCase):
         self.project("## Mode\nsupervised\nAutonomy allowed: no\n")
         self.grant(["other"])
         self.assertEqual(statusline.mode(self.ws), " · supervised · grant")
+        self.grant(["other"], hours=100)
+        self.assertEqual(statusline.mode(self.ws), " · supervised")
 
     def test_missing_project(self):
         self.assertEqual(statusline.mode(self.ws), "")

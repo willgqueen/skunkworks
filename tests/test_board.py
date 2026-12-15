@@ -87,6 +87,16 @@ class NextActionTable(unittest.TestCase):
 
     def test_deliver_parked_rule_unchanged(self):
         self.expect("062", "AC2 pending", "you")
+        self.expect("063", "merge once AC2 is checked · review auto-decisions in the merge report", "you")
+
+    def test_grant_waiver_flags_auto_decisions(self):
+        meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
+        log = [("2026-10-23", "deliver authorized: x"), ("2026-10-23", "review: passed @abc1234")]
+        self.assertEqual(board.next_action(meta, log), ("Merge, or resume /deliver", "you"))
+        self.assertEqual(board.next_action(meta, [("2026-10-23", "define waived: grant: keep going")] + log),
+                         ("Merge, or resume /deliver · review auto-decisions in the merge report", "you"))
+        self.assertEqual(board.next_action(meta, [("2026-10-23", "define waived: user said skip")] + log),
+                         ("Merge, or resume /deliver", "you"))
 
     def test_waiting_on_items(self):
         self.expect("013", "Wait for items 014, 015", "items")
@@ -1091,6 +1101,8 @@ class AgedDeferrals(unittest.TestCase):
 
 
 class ProjectPolicy(unittest.TestCase):
+    NOW = board.datetime.datetime(2026, 12, 15, 11, 0)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -1109,12 +1121,15 @@ class ProjectPolicy(unittest.TestCase):
 
     def policy(self):
         problems = []
-        return board.project_policy(self.ws, "p", problems), problems
+        return board.project_policy(self.ws, "p", problems, now=self.NOW), problems
 
-    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0):
+    def collect_problems(self):
+        return board.collect(self.ws, criteria_path=self.ws / "missing.md", now=self.NOW)[1]
+
+    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False):
         policy, found = self.policy()
         self.assertEqual(policy, {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto",
-                                  "autonomy_allowed": allowed, "grant": grant})
+                                  "autonomy_allowed": allowed, "grant": grant, "waives": waives})
         self.assertEqual(len(found), problems, found)
         return found
 
@@ -1151,9 +1166,20 @@ class ProjectPolicy(unittest.TestCase):
 
     def test_grant_covering_project(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
-        self.grant("2026-12-14-old", "2026-12-14 09:00", ["p"])
-        self.grant("2026-12-15-run", "2026-12-15 10:00", ["q", "p"])
+        self.grant("2026-12-15-old", "2026-12-15 09:00", ["p"])
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["q", "p"], waives="yes")
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run", waives=True)
+
+    def test_lapsed_grant_ignored(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-15-run", "2026-12-15 07:01", ["p"])
         self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run")
+        self.assertEqual(self.collect_problems(), [])
+        for start in ("2026-12-15 07:00", "soon"):
+            with self.subTest(start=start):
+                self.grant("2026-12-15-run", start, ["p"])
+                self.expect("supervised", "manual", "manual", allowed=True)
+                self.assertEqual(self.collect_problems(), ["grants: 2026-12-15-run passed its time limit; end it"])
 
     def test_ended_or_other_project_grant_ignored(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1187,26 +1213,30 @@ class ProjectPolicy(unittest.TestCase):
 
     def test_several_active_grants(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
-        self.grant("2026-12-15-new", "2026-12-15 10:00", ["p"])
-        self.grant("2026-12-14-old", "2026-12-14 09:00", ["p"])
-        self.assertEqual(board.collect(self.ws, criteria_path=self.ws / "missing.md")[1],
-                         ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
-        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-new")
+        self.grant("2026-12-15-new", "2026-12-15 10:00", ["q"])
+        self.grant("2026-12-15-old", "2026-12-15 09:00", ["p"])
+        self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
+        self.expect("supervised", "manual", "manual", allowed=True)
 
     def test_waiting_prints_active_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
         self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n")
-        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p", "q"], words="keep working until truly blocked")
+        start = self.recent()
+        self.grant("2026-12-15-run", start, ["p", "q"], words="keep working until truly blocked")
         self.grant("2026-12-14-gone", "2026-12-14 09:00", ["p"], ended=True)
         self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n"
-                         "Grant: keep working until truly blocked (p, q, since 2026-12-15 10:00)\n")
+                         f"Grant: keep working until truly blocked (p, q, since {start})\n")
 
     def test_collect_reports_problems(self):
         self.project("## Mode\nfast\n")
         self.project("## Mode\nautonomous\n", name="q")
-        self.assertEqual(board.collect(self.ws, criteria_path=self.ws / "missing.md")[1], [
+        self.assertEqual(self.collect_problems(), [
             "projects/p/project.md: invalid mode 'fast' (supervised or autonomous)",
             "projects/q/project.md: mode autonomous without `Autonomy allowed: yes`; counts as supervised"])
+
+    @staticmethod
+    def recent():
+        return (board.datetime.datetime.now() - board.datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
 
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -1219,13 +1249,17 @@ class ProjectPolicy(unittest.TestCase):
         self.project("## Mode\nAutonomy allowed: yes\n\n## Gate policy\nmanual\n")
         self.assertEqual(self.run_main("--policy", "p"), (
             0, "mode: custom · gate: manual · merge: manual · standing: no · autonomy allowed: yes\n", ""))
-        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.grant("2026-12-15-run", self.recent(), ["p"])
         self.assertEqual(self.run_main("--policy", "p")[1],
                          "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
                          " · grant: 2026-12-15-run\n")
         self.assertEqual(json.loads(self.run_main("--json")[1])["policy"], {"p": {
             "mode": "custom", "gate": "auto", "merge": "manual", "standing": True, "autonomy_allowed": True,
-            "grant": "2026-12-15-run"}})
+            "grant": "2026-12-15-run", "waives": False}})
+        self.grant("2026-12-15-run", self.recent(), ["p"], waives="yes")
+        self.assertEqual(self.run_main("--policy", "p")[1],
+                         "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
+                         " · grant: 2026-12-15-run · waives gates: yes\n")
 
     def test_unknown_project(self):
         self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))

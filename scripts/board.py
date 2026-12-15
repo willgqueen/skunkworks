@@ -99,8 +99,9 @@ def next_action(meta, log):
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
                                                             "PR opened", "waiting on ", "unblocked"))]
         last = deliver_lines[-1] if deliver_lines else ""
-        # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
-        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|deliver authorized: standing\b", e) for _, e in log)
+        # Auto-approvals, auto-decisions, grant waivers and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
+        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
+                   for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
         flag = f" · review auto-decisions in the {where}" if auto else ""
         if last.startswith("waiting on you:"):
@@ -392,9 +393,23 @@ def grants(workspace, include_ended=False):
     return sorted(found, key=lambda g: g["start"], reverse=True)
 
 
-def project_policy(workspace, project, problems=None, active=None):
-    """The effective {mode, gate, merge, standing, autonomy_allowed, grant} from project.md and any active grant
-    (docs/criteria.md#operating-modes). Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
+def grant_age(grant, now):
+    try:
+        return now - datetime.datetime.strptime(grant["start"], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """Past its T limit (docs/criteria.md#operating-modes), or with an unreadable start."""
+    age = grant_age(grant, now or datetime.datetime.now())
+    return age is None or age >= datetime.timedelta(hours=run_limits(criteria_path)[2])
+
+
+def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the newest
+    active grant, unless it has lapsed (docs/criteria.md#operating-modes). Appends an invalid mode, or autonomous
+    without autonomy allowed, to `problems`."""
     path = workspace / "projects" / project / "project.md"
     try:
         text = path.read_text()
@@ -417,16 +432,16 @@ def project_policy(workspace, project, problems=None, active=None):
         old = [section(text, name) for name in ("Gate policy", "Merge policy")]
         gate, merge = ("auto" if s and s[0].casefold() == "auto" else "manual" for s in old)
         mode = "custom" if any(s is not None for s in old) else "supervised"
-    grant = next((g["id"] for g in (grants(workspace) if active is None else active) if project in g["projects"]),
-                 None) if allowed else None
-    gate = "auto" if grant else gate
+    newest = ((grants(workspace) if active is None else active) or [None])[0]
+    applies = allowed and newest and project in newest["projects"] and not lapsed(newest, now, criteria_path)
+    gate = "auto" if applies else gate
     return {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
-            "grant": grant}
+            "grant": newest["id"] if applies else None, "waives": bool(applies and newest["waives"])}
 
 
-def policies(workspace, problems=None, active=None):
+def policies(workspace, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
     active = grants(workspace) if active is None else active
-    return {p.name: project_policy(workspace, p.name, problems, active)
+    return {p.name: project_policy(workspace, p.name, problems, active, now, criteria_path)
             for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
 
 
@@ -446,11 +461,10 @@ def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.m
         return f"{k} blocked or failed in a row"
     if len({ref for _, ref, _ in grant["log"]}) >= n:
         return f"{n} items in the run"
-    try:
-        start = datetime.datetime.strptime(grant["start"], "%Y-%m-%d %H:%M")
-    except ValueError:
+    age = grant_age(grant, now)
+    if age is None:
         return f"unreadable grant start {grant['start']!r}"
-    if now - start >= datetime.timedelta(hours=t):
+    if age >= datetime.timedelta(hours=t):
         return f"{t} h since the grant started"
     return None
 
@@ -459,10 +473,11 @@ def render_policy(policy):
     yes = lambda v: "yes" if v else "no"
     line = (f"mode: {policy['mode']} · gate: {policy['gate']} · merge: {policy['merge']} · "
             f"standing: {yes(policy['standing'])} · autonomy allowed: {yes(policy['autonomy_allowed'])}")
-    return line + (f" · grant: {policy['grant']}" if policy["grant"] else "")
+    return line + (f" · grant: {policy['grant']}" if policy["grant"] else "") + \
+        (" · waives gates: yes" if policy["waives"] else "")
 
 
-def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
+def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=None):
     items, problems = [], []
     today = today or datetime.date.today()
     days = stale_days(criteria_path)
@@ -504,9 +519,10 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
-    policies(workspace, problems, active)
+    policies(workspace, problems, active, now, criteria_path)
     if len(active) > 1:
         problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
+    problems += [f"grants: {g['id']} passed its time limit; end it" for g in active if lapsed(g, now, criteria_path)]
     return nest(items), problems
 
 

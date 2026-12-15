@@ -1,5 +1,5 @@
-"""Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while a grant is active),
-and a hand-off nudge at the fill threshold.
+"""Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while a grant is active and
+within its time limit), and a hand-off nudge at the fill threshold.
 
 The threshold is the fill trigger in docs/criteria.md (Context, Hand off bullet).
 Never fails: unknown or malformed input still prints a line and exits 0.
@@ -42,14 +42,16 @@ def used_percentage(raw):
 
 
 def mode(workspace=None):
-    """` · <mode>` for the skunkworks project, plus ` · grant` while any grant is active; "" on any error."""
+    """` · <mode>` for the skunkworks project, plus ` · grant` while the newest grant is active and not lapsed; "" on
+    any error."""
     try:
         import board
         workspace = workspace or board.find_workspace()
         if not (workspace / "projects" / PROJECT).is_dir():
             return ""
         active = board.grants(workspace)
-        return f" · {board.project_policy(workspace, PROJECT, active=active)['mode']}" + (" · grant" if active else "")
+        live = bool(active) and not board.lapsed(active[0])
+        return f" · {board.project_policy(workspace, PROJECT, active=active)['mode']}" + (" · grant" if live else "")
     except Exception:
         return ""
 
