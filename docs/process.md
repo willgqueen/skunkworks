@@ -38,6 +38,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | `status: blocked` | Resolve the logged cause, then resume | you |
 | `status: done` or `dropped` | None (not shown on the board) | |
 | Phase discover, define or develop, latest line other than `handoff:` is `waiting on you: …` (a parked question) | What that line says | you |
+| Phase discover, define or develop, latest line other than `handoff:` is `answered: …` | Apply the answers (run that phase's skill) | claude |
 | Current phase not drafted yet | Run that phase's skill | claude |
 | Latest line for the phase is `reopened` | Revise the phase doc | claude |
 | Latest line is `drafted` or `revised` | Answer and approve the gate | you |
@@ -48,6 +49,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
+| Phase deliver, latest deliver line is `answered: …` | Resume deliver, which applies the answers | claude |
 | Phase deliver, otherwise | Resume deliver | claude |
 
 Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
@@ -78,7 +80,7 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 
 ### Park or ask
 
-Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which the skill applies on its next run; any later line clears the park.
+Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which returns the item to Claude for the skill to apply on its next run; any later line clears the park.
 
 ### Close the gate
 

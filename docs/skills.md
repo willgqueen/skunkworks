@@ -137,7 +137,7 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | | |
 |---|---|
 | **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
-| **Arguments** | `<project> <item>` |
+| **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
 | **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
 | **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`. Destructive or hard-to-reverse operations always stop and ask |
 

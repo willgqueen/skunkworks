@@ -84,6 +84,8 @@ def next_action(meta, log):
         rest = [e for _, e in log if not e.startswith("handoff:")]
         if rest and rest[-1].startswith("waiting on you:"):
             return rest[-1][len("waiting on you: "):].strip() or "See the log", "you"
+        if rest and rest[-1].startswith("answered:"):
+            return f"Apply the answers (/{phase})", "claude"
     events = [m.group(2) for _, e in log if (m := PHASE_EVENT.match(e)) and m.group(1) == phase]
     # Approved per docs/criteria.md#phase-state: approved, auto-approved or waived, with no later reopened.
     # Deliver's authorization can never be waived, so a deliver waiver is ignored.
@@ -97,9 +99,10 @@ def next_action(meta, log):
         latest = drafting[-1] if drafting else None
     if phase == "deliver":
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
-                                                            "PR opened", "waiting on ", "unblocked"))]
+                                                            "PR opened", "waiting on ", "unblocked", "answered"))]
         last = deliver_lines[-1] if deliver_lines else ""
-        # Auto-approvals, auto-decisions, grant waivers and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
+        # Auto-approvals, auto-decisions, standing authorization (docs/criteria.md#gate-policy) and grant waivers
+        # (docs/criteria.md#operating-modes) are reviewed at the PR (local only, the merge report).
         auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
                    for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
@@ -400,10 +403,22 @@ def grant_age(grant, now):
         return None
 
 
-def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
-    """Past its T limit (docs/criteria.md#operating-modes), or with an unreadable start."""
+def lapse(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """Why the grant no longer applies (docs/criteria.md#operating-modes): an unreadable or future start, or its T
+    limit passed; else None."""
     age = grant_age(grant, now or datetime.datetime.now())
-    return age is None or age >= datetime.timedelta(hours=run_limits(criteria_path)[2])
+    t = run_limits(criteria_path)[2]
+    if age is None:
+        return f"unreadable grant start {grant['start']!r}"
+    if age < datetime.timedelta(0):
+        return "grant start in the future"
+    if age >= datetime.timedelta(hours=t):
+        return f"{t} h since the grant started"
+    return None
+
+
+def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    return lapse(grant, now, criteria_path) is not None
 
 
 def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
@@ -452,7 +467,7 @@ def run_limits(criteria_path):
 
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
     """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
-    k, n, t = run_limits(criteria_path)
+    k, n, _ = run_limits(criteria_path)
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
                for i in items):
         return "no active item waiting on Claude"
@@ -461,12 +476,7 @@ def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.m
         return f"{k} blocked or failed in a row"
     if len({ref for _, ref, _ in grant["log"]}) >= n:
         return f"{n} items in the run"
-    age = grant_age(grant, now)
-    if age is None:
-        return f"unreadable grant start {grant['start']!r}"
-    if age >= datetime.timedelta(hours=t):
-        return f"{t} h since the grant started"
-    return None
+    return lapse(grant, now, criteria_path)
 
 
 def render_policy(policy):
@@ -522,7 +532,8 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     policies(workspace, problems, active, now, criteria_path)
     if len(active) > 1:
         problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
-    problems += [f"grants: {g['id']} passed its time limit; end it" for g in active if lapsed(g, now, criteria_path)]
+    problems += [f"grants: {g['id']} has lapsed ({why}); end it"
+                 for g in active if (why := lapse(g, now, criteria_path))]
     return nest(items), problems
 
 
@@ -783,13 +794,14 @@ def tables(items):
     return out
 
 
-def render_waiting(items, problems=(), grant=None):
-    """Only the rows waiting on you, then the active grant and the problems (kept after compaction by a SessionStart
-    hook)."""
+def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """Only the rows waiting on you, then the newest active grant and the problems (kept after compaction by a
+    SessionStart hook)."""
     waiting = [{**i, "depth": 0} for i in items if i["waiting_on"] == "you"]
     out = ["\n".join(tables(waiting)).rstrip() if waiting else "Nothing is waiting on you."]
     if grant:
-        out.append(f"Grant: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
+        label = "Grant (lapsed; end it)" if lapsed(grant, now, criteria_path) else "Grant"
+        out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 

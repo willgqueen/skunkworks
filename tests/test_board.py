@@ -89,6 +89,15 @@ class NextActionTable(unittest.TestCase):
         self.expect("062", "AC2 pending", "you")
         self.expect("063", "merge once AC2 is checked · review auto-decisions in the merge report", "you")
 
+    def test_answered_returns_to_claude(self):
+        self.expect("064", "Apply the answers (/define)", "claude")
+        self.expect("065", "Resume /deliver", "claude")
+        meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
+        parked = [("2026-10-23", "waiting on you: approve the plan")]
+        self.assertEqual(board.next_action(meta, parked), ("approve the plan", "you"))
+        self.assertEqual(board.next_action(meta, parked + [("2026-10-23", "answered: approve the plan → authorize")]),
+                         ("Run /deliver: plan, then one approval", "claude"))
+
     def test_grant_waiver_flags_auto_decisions(self):
         meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
         log = [("2026-10-23", "deliver authorized: x"), ("2026-10-23", "review: passed @abc1234")]
@@ -1107,6 +1116,9 @@ class ProjectPolicy(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ws = pathlib.Path(tmp.name)
+        self.criteria = self.ws / "criteria.md"
+        self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **5** items (N) or "
+                                 "**2** hours (T) *(provisional)*.\n")
 
     def project(self, body, name="p"):
         (self.ws / f"projects/{name}").mkdir(parents=True)
@@ -1121,10 +1133,10 @@ class ProjectPolicy(unittest.TestCase):
 
     def policy(self):
         problems = []
-        return board.project_policy(self.ws, "p", problems, now=self.NOW), problems
+        return board.project_policy(self.ws, "p", problems, now=self.NOW, criteria_path=self.criteria), problems
 
     def collect_problems(self):
-        return board.collect(self.ws, criteria_path=self.ws / "missing.md", now=self.NOW)[1]
+        return board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[1]
 
     def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False):
         policy, found = self.policy()
@@ -1166,20 +1178,27 @@ class ProjectPolicy(unittest.TestCase):
 
     def test_grant_covering_project(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
-        self.grant("2026-12-15-old", "2026-12-15 09:00", ["p"])
+        self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
         self.grant("2026-12-15-run", "2026-12-15 10:00", ["q", "p"], waives="yes")
         self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run", waives=True)
 
     def test_lapsed_grant_ignored(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
-        self.grant("2026-12-15-run", "2026-12-15 07:01", ["p"])
-        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run")
+        self.grant("2026-12-15-run", "2026-12-15 09:01", ["p"], waives="yes")
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run", waives=True)
         self.assertEqual(self.collect_problems(), [])
-        for start in ("2026-12-15 07:00", "soon"):
+        for start, why in (("2026-12-15 09:00", "2 h since the grant started"),
+                           ("soon", "unreadable grant start 'soon'"),
+                           ("2026-12-15 11:01", "grant start in the future")):
             with self.subTest(start=start):
-                self.grant("2026-12-15-run", start, ["p"])
+                self.grant("2026-12-15-run", start, ["p"], waives="yes")
                 self.expect("supervised", "manual", "manual", allowed=True)
-                self.assertEqual(self.collect_problems(), ["grants: 2026-12-15-run passed its time limit; end it"])
+                self.assertEqual(self.collect_problems(), [f"grants: 2026-12-15-run has lapsed ({why}); end it"])
+
+    def test_waiver_needs_an_applying_grant(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["q"], waives="yes")
+        self.expect("supervised", "manual", "manual", allowed=True)
 
     def test_ended_or_other_project_grant_ignored(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1214,7 +1233,7 @@ class ProjectPolicy(unittest.TestCase):
     def test_several_active_grants(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
         self.grant("2026-12-15-new", "2026-12-15 10:00", ["q"])
-        self.grant("2026-12-15-old", "2026-12-15 09:00", ["p"])
+        self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
         self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
         self.expect("supervised", "manual", "manual", allowed=True)
 
@@ -1226,6 +1245,13 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-14-gone", "2026-12-14 09:00", ["p"], ended=True)
         self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n"
                          f"Grant: keep working until truly blocked (p, q, since {start})\n")
+
+    def test_waiting_labels_lapsed_grant(self):
+        for start, label in (("2026-12-15 10:00", "Grant"), ("2026-12-15 09:00", "Grant (lapsed; end it)")):
+            with self.subTest(start=start):
+                grant = {"words": "keep going", "projects": ["p"], "start": start}
+                self.assertEqual(board.render_waiting([], grant=grant, now=self.NOW, criteria_path=self.criteria),
+                                 f"Nothing is waiting on you.\n{label}: keep going (p, since {start})")
 
     def test_collect_reports_problems(self):
         self.project("## Mode\nfast\n")
@@ -1317,6 +1343,7 @@ class RunStop(unittest.TestCase):
         self.assertIsNone(self.stop(hours=1.99))
         self.assertEqual(self.stop(hours=2), "2 h since the grant started")
         self.assertEqual(self.stop(start="soon"), "unreadable grant start 'soon'")
+        self.assertEqual(self.stop(start="2026-12-15 11:01"), "grant start in the future")
 
     def test_order(self):
         self.assertEqual(self.stop("p/1 failed", "p/2 failed", "q/1 failed", "q/2 failed", items=[], hours=5),

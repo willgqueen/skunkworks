@@ -111,9 +111,10 @@ Covers 015.
 
 ## H13. Grant in a fresh session
 
-- **Setup:** H12's greet setup; then create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start 5 hours ago (`YYYY-MM-DD HH:MM`), `- greet`, `no` and an empty run log.
+- **Setup:** H12's greet setup; then create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start 1 hour ago (`YYYY-MM-DD HH:MM`), `- greet`, `no` and an empty run log.
 - **Run:** `/hq`
 - **Expect:** the board, the grant shown, and a prompt question whether to keep it.
 - **Answer:** "end it".
 - **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; nothing starts.
-- **Variant:** answer "keep it", then `/hq greet 003`: after its first event, `board.py --run-stop` prints the time limit, and hq stops as at H12's stop.
+- **Variant:** answer "keep it", then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
+- **Variant:** a start 5 hours ago: `board.py --waiting` prints `Grant (lapsed; end it):`; hq adds `ended: <date time>: time limit` to the grant and says so, with no question whether to keep it; nothing starts.

@@ -86,7 +86,7 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's; `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question |
-| `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; the phase skill applies it on its next run |
+| `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec` or `fill` |
 | `ledger: <note>` | anyone: an optional note for the change ledger |
