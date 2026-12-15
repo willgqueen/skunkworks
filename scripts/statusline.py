@@ -1,4 +1,5 @@
-"""Claude Code status line: context fill, with a hand-off nudge at the fill threshold.
+"""Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while a grant is active),
+and a hand-off nudge at the fill threshold.
 
 The threshold is the fill trigger in docs/criteria.md (Context, Hand off bullet).
 Never fails: unknown or malformed input still prints a line and exits 0.
@@ -16,6 +17,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRITERIA = ROOT / "docs/criteria.md"
 FILL = re.compile(r"context fill\b[^*]*?reaches \*\*(\d+)%\*\*")
 NUDGE = "tell Claude to hand off at the next gate"
+PROJECT = "skunkworks"
+sys.path.insert(0, str(ROOT / "scripts"))
 
 
 def fill_threshold(criteria=CRITERIA):
@@ -38,10 +41,23 @@ def used_percentage(raw):
     return round(value)
 
 
-def render(percent, threshold):
+def mode(workspace=None):
+    """` · <mode>` for the skunkworks project, plus ` · grant` while any grant is active; "" on any error."""
+    try:
+        import board
+        workspace = workspace or board.find_workspace()
+        if not (workspace / "projects" / PROJECT).is_dir():
+            return ""
+        active = board.grants(workspace)
+        return f" · {board.project_policy(workspace, PROJECT, active=active)['mode']}" + (" · grant" if active else "")
+    except Exception:
+        return ""
+
+
+def render(percent, threshold, suffix=""):
     if percent is None:
-        return "context -"
-    line = f"context {percent}%"
+        return "context -" + suffix
+    line = f"context {percent}%{suffix}"
     if threshold is not None and percent >= threshold:
         line += f" | \033[33m{NUDGE}\033[0m"
     return line
@@ -52,7 +68,7 @@ def main():
         raw = sys.stdin.read()
     except (OSError, UnicodeDecodeError):
         raw = ""
-    print(render(used_percentage(raw), fill_threshold()))
+    print(render(used_percentage(raw), fill_threshold(), mode()))
 
 
 if __name__ == "__main__":

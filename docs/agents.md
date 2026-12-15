@@ -47,7 +47,7 @@ Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --wai
 
 A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` (`--prune`, at most once an hour by `FETCH_HEAD`'s age, 5-second limit) and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when even, or on any failure, it prints nothing.
 
-`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). Like hooks, it runs only after the folder's workspace trust is accepted.
+`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while a grant is active) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). Like hooks, it runs only after the folder's workspace trust is accepted.
 
 ## Reminders on agent launches
 
