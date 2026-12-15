@@ -1223,6 +1223,73 @@ class ProjectPolicy(unittest.TestCase):
     def test_unknown_project(self):
         self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))
 
+    def test_run_stop_cli(self):
+        self.assertEqual(self.run_main("--run-stop"), (0, "", ""))
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertEqual(self.run_main("--run-stop"), (0, "no active item waiting on Claude\n", ""))
+
+
+class RunStop(unittest.TestCase):
+    START = board.datetime.datetime(2026, 12, 15, 10, 0)
+    ITEMS = [{"project": "p", "status": "active", "waiting_on": "claude"}]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.criteria = pathlib.Path(tmp.name) / "criteria.md"
+        self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **4** items (N) or "
+                                 "**2** hours (T) *(provisional)*.\n")
+
+    def stop(self, *events, items=ITEMS, hours=1, start="2026-12-15 10:00", criteria=None):
+        log = [(f"2026-12-15 10:{n:02}", ref, e) for n, (ref, e) in enumerate(e.split() for e in events)]
+        grant = {"start": start, "projects": ["p", "q"], "log": log}
+        now = self.START + board.datetime.timedelta(hours=hours)
+        return board.run_stop(None, grant, items, now, criteria or self.criteria)
+
+    def test_nothing_fires(self):
+        self.assertIsNone(self.stop("p/1 advanced", "p/2 failed", "p/2 blocked"))
+
+    def test_no_active_item_waiting_on_claude(self):
+        for items in ([], [{"project": "r", "status": "active", "waiting_on": "claude"}],
+                      [{"project": "p", "status": "active", "waiting_on": "you"}],
+                      [{"project": "q", "status": "proposed", "waiting_on": "claude"}]):
+            with self.subTest(items=items):
+                self.assertEqual(self.stop(items=items), "no active item waiting on Claude")
+
+    def test_k_in_a_row(self):
+        self.assertEqual(self.stop("p/1 failed", "p/2 blocked", "p/2 failed"), "3 blocked or failed in a row")
+
+    def test_parks_do_not_count(self):
+        self.assertEqual(self.stop("p/1 failed", "p/1 parked", "p/2 failed", "p/3 blocked"),
+                         "3 blocked or failed in a row")
+        self.assertIsNone(self.stop("p/1 failed", "p/1 parked", "p/2 parked", "p/2 blocked"))
+
+    def test_fewer_than_k_or_broken_run(self):
+        self.assertIsNone(self.stop("p/1 failed", "p/2 blocked"))
+        self.assertIsNone(self.stop("p/1 failed", "p/2 advanced", "p/2 blocked", "p/2 failed"))
+
+    def test_item_cap(self):
+        self.assertIsNone(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "p/1 closed"))
+        self.assertEqual(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced"), "4 items in the run")
+
+    def test_time_limit(self):
+        self.assertIsNone(self.stop(hours=1.99))
+        self.assertEqual(self.stop(hours=2), "2 h since the grant started")
+        self.assertEqual(self.stop(start="soon"), "unreadable grant start 'soon'")
+
+    def test_order(self):
+        self.assertEqual(self.stop("p/1 failed", "p/2 failed", "q/1 failed", "q/2 failed", items=[], hours=5),
+                         "no active item waiting on Claude")
+        self.assertEqual(self.stop("p/1 failed", "p/2 failed", "q/1 failed", "q/2 failed", hours=5),
+                         "3 blocked or failed in a row")
+        self.assertEqual(self.stop("p/1 advanced", "p/2 advanced", "q/1 advanced", "q/2 advanced", hours=5),
+                         "4 items in the run")
+
+    def test_defaults_when_missing(self):
+        missing = self.criteria.parent / "none.md"
+        self.assertEqual(board.run_limits(missing), [3, 5, 4])
+        self.assertEqual(self.stop(hours=4, criteria=missing), "4 h since the grant started")
+
 
 class Leftovers(unittest.TestCase):
     def setUp(self):

@@ -10,6 +10,7 @@ Usage:
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
+    python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
@@ -29,6 +30,8 @@ PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|r
 RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
+RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 5),
+              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 4))
 
 
 def item_paths(workspace, archived=True):
@@ -423,6 +426,31 @@ def policies(workspace, problems=None, active=None):
             for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
 
 
+def run_limits(criteria_path):
+    """docs/criteria.md#operating-modes: K, N and T, else their defaults."""
+    return [threshold(criteria_path, pattern) or default for pattern, default in RUN_LIMITS]
+
+
+def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
+    """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
+    k, n, t = run_limits(criteria_path)
+    if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
+               for i in items):
+        return "no active item waiting on Claude"
+    results = [event for _, _, event in grant["log"] if event != "parked"][-k:]
+    if len(results) == k and all(e in ("blocked", "failed") for e in results):
+        return f"{k} blocked or failed in a row"
+    if len({ref for _, ref, _ in grant["log"]}) >= n:
+        return f"{n} items in the run"
+    try:
+        start = datetime.datetime.strptime(grant["start"], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return f"unreadable grant start {grant['start']!r}"
+    if now - start >= datetime.timedelta(hours=t):
+        return f"{t} h since the grant started"
+    return None
+
+
 def render_policy(policy):
     yes = lambda v: "yes" if v else "no"
     line = (f"mode: {policy['mode']} · gate: {policy['gate']} · merge: {policy['merge']} · "
@@ -783,6 +811,7 @@ def main():
     parser.add_argument("--item", help="<project>/<id>")
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
     parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
+    parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     if args.policy:
@@ -792,6 +821,12 @@ def main():
         print(render_policy(project_policy(workspace, args.policy)))
         return 0
     items, problems = collect(workspace)
+    if args.run_stop:
+        active = grants(workspace)
+        fired = active and run_stop(workspace, active[0], items, datetime.datetime.now())
+        if fired:
+            print(fired)
+        return 0
     if args.item:
         project, _, item_id = args.item.partition("/")
         match = [i for i in items if i["project"] == project and

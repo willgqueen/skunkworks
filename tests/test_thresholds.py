@@ -28,6 +28,13 @@ class RealCriteria(unittest.TestCase):
             board.stale_projects(pathlib.Path(tmp), criteria_path=CRITERIA, problems=problems)
         self.assertEqual(problems, [])
 
+    def test_run_limits(self):
+        values = [board.threshold(CRITERIA, pattern) for pattern, _ in board.RUN_LIMITS]
+        for value, name in zip(values, "KNT"):
+            self.assertGreater(value or 0, 0)
+            self.assertIn(f"**{value}**", bullet("Run limits"))
+            self.assertIn(f"({name})", bullet("Run limits"))
+
     def test_size_budgets(self):
         limits, unreadable = lint_skills.budgets(ROOT)
         self.assertEqual((unreadable, set(limits)), ([], set(lint_skills.BUDGETS)))

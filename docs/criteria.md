@@ -129,6 +129,10 @@ project.md's *Gate policy*: `manual` (the default) or `auto`.
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
 
+## Operating modes
+
+- **Run limits:** a grant run stops after **3** blocked or failed results in a row (K), **5** items (N) or **4** hours (T) *(provisional)*.
+
 ## Definitions of done
 
 An item is done when the rule for its **kind** is met, finished the way its **repo setup** requires.
