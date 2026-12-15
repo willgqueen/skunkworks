@@ -1,7 +1,9 @@
 import contextlib
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import types
@@ -13,6 +15,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/workspace"
+
+
+def setUpModule():
+    tmp = tempfile.TemporaryDirectory()
+    patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": tmp.name})
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+    unittest.addModuleCleanup(tmp.cleanup)
 
 
 class NextActionTable(unittest.TestCase):
@@ -651,7 +661,8 @@ class InboxFlags(unittest.TestCase):
             "after 2 items have reached `done`\nat least 5 days have passed\ntrigger has fired 3 times\n"
             "at least **10** entries\n`on:` date older than **14** days\nkept within the last **30** days\n"
             "open top-level items reach **10**, and the last tidy was at least **7** days ago; "
-            "or the last tidy was at least **30** days ago\n")
+            "or the last tidy was at least **30** days ago\nmemory file last modified more than **30** days ago\n"
+            "`check deferred to` line more than **30** days old\n")
         folder = self.root / "workspace/projects/p/items/001-x"
         folder.mkdir(parents=True, exist_ok=True)
         (folder.parent.parent / "project.md").write_text("## Repos\nnone yet\n")
@@ -726,6 +737,7 @@ class InboxFlags(unittest.TestCase):
             self.assertIn(f"Problem: can't read the {name} threshold in docs/criteria.md#context", text)
         self.assertIn("Problem: inbox.md: bad on: date 'bad'", text)
         self.assertIn("Problem: can't read the calibration thresholds in docs/criteria.md#calibration", text)
+        self.assertIn("Problem: can't read the aged-deferral threshold in docs/criteria.md#context", text)
         self.assertNotIn("Calibration due", text)
 
 
@@ -896,6 +908,253 @@ class LogChecks(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["log_checks"],
                          [{"item": "p/001", "issue": '2026-12-01: task line not in the vocabulary: "task 1 done"'}])
         self.assertNotIn("Log check", board.render([], [], 0, []))
+
+
+class StaleMemory(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 12, 14)
+    CRITERIA = "memory file last modified more than **30** days ago\n"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+        self.criteria = self.tmp / "criteria.md"
+        self.criteria.write_text(self.CRITERIA)
+        self.folder = self.tmp / "memory"
+        self.folder.mkdir()
+
+    def memory(self, name, kind="project", modified=None, mtime_days=0):
+        meta = f"metadata:\n  type: {kind}\n" + (f"  modified: {modified}\n" if modified else "")
+        path = self.folder / name
+        path.write_text(f"---\nname: {name}\ndescription: d\n{meta}---\n\nbody\n")
+        when = board.datetime.datetime.combine(self.TODAY, board.datetime.time()).timestamp() - mtime_days * 86400
+        os.utime(path, (when, when))
+
+    def stale(self, criteria=None, problems=None):
+        return board.stale_memory(self.folder, self.TODAY, criteria or self.criteria, problems)
+
+    def test_past_and_under_threshold(self):
+        self.memory("old.md", modified="2026-11-13T10:00:00Z")
+        self.memory("edge.md", modified="2026-11-14T10:00:00Z")
+        self.memory("new.md", modified="2026-12-01")
+        self.memory("feedback.md", kind="feedback", modified="2020-01-01")
+        self.assertEqual(self.stale(), [("old.md", False)])
+
+    def test_mtime_when_modified_missing(self):
+        self.memory("old.md", mtime_days=31)
+        self.memory("new.md", mtime_days=30)
+        self.assertEqual(self.stale(), [("old.md", False)])
+
+    def test_missing_index_entry(self):
+        self.memory("kept.md")
+        (self.folder / "MEMORY.md").write_text("- [Kept](kept.md) — hook\n- [Gone](gone.md) — hook\n")
+        self.assertEqual(self.stale(), [("gone.md", True)])
+        self.assertEqual(board.render([], [], 0, [], memory=[("old.md", False), ("gone.md", True)]).splitlines()[-1],
+                         "Stale memory: old.md, gone.md (missing)")
+
+    def test_no_folder(self):
+        problems = []
+        self.assertEqual(board.stale_memory(self.tmp / "none", self.TODAY, self.criteria, problems), [])
+        self.assertEqual(problems, [])
+        self.assertNotIn("Stale memory", board.render([], [], 0, []))
+
+    def test_unreadable_threshold(self):
+        self.memory("old.md", modified="2020-01-01")
+        problems = []
+        self.assertEqual(self.stale(self.tmp / "missing.md", problems), [])
+        self.assertEqual(problems, ["can't read the stale-memory threshold in docs/criteria.md#context"])
+        self.assertIn("Problem: can't read the stale-memory threshold in docs/criteria.md#context",
+                      board.render([], problems, 0, []))
+
+    def test_real_criteria_thresholds_are_readable(self):
+        problems = []
+        board.stale_memory(self.folder, self.TODAY, ROOT / "docs/criteria.md", problems)
+        self.assertEqual((problems, board.aged_deferral_days(ROOT / "docs/criteria.md")), ([], 30))
+
+    def test_worktree_reads_main_checkout_memory(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        main, tree = self.tmp / "repo", self.tmp / "tree"
+        git = lambda *args: subprocess.run(["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                            *args], check=True, capture_output=True, env=env)
+        main.mkdir()
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "x")
+        git("worktree", "add", "-q", str(tree))
+        with mock.patch.dict(os.environ, env, clear=True):
+            folder = board.memory_dir(main, self.tmp / "config")
+            self.assertEqual(board.memory_dir(tree, self.tmp / "config"), folder)
+        self.assertEqual(folder, self.tmp / "config/projects" / board.re.sub(r"[^A-Za-z0-9]", "-", str(main)) / "memory")
+        self.assertEqual(board.memory_dir(self.tmp, self.tmp / "config").parent.name, board.re.sub(r"\W|_", "-", str(self.tmp)))
+
+    def test_main_line_and_json(self):
+        ws = self.tmp / "workspace"
+        (ws / "projects").mkdir(parents=True)
+        (self.tmp / "docs").mkdir()
+        (self.tmp / "docs/criteria.md").write_text(self.CRITERIA)
+        folder = board.memory_dir(self.tmp, self.tmp / "config")
+        folder.mkdir(parents=True)
+        (folder / "MEMORY.md").write_text("- [Gone](gone.md) — hook\n")
+
+        def run(*args):
+            out = io.StringIO()
+            with mock.patch.object(board, "ROOT", self.tmp), contextlib.redirect_stdout(out), \
+                    mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.tmp / "config")}), \
+                    mock.patch.object(sys, "argv", ["board.py", "--workspace", str(ws), *args]):
+                board.main()
+            return out.getvalue()
+        self.assertIn("\nStale memory: gone.md (missing)\n", run())
+        self.assertEqual(json.loads(run("--json"))["stale_memory"], [{"file": "gone.md", "missing": True}])
+
+
+class AgedDeferrals(unittest.TestCase):
+    TODAY = board.datetime.date(2026, 12, 14)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+        self.criteria = self.workspace / "criteria.md"
+        self.criteria.write_text("`check deferred to` line more than **30** days old\n")
+
+    def item(self, item_id, *lines, status="active", folder=None):
+        path = self.workspace / (folder or f"projects/p/items/{item_id}-x")
+        path.mkdir(parents=True)
+        (path / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n---\n\n'
+            "## Log\n" + "".join(f"- {d}: {e}\n" for d, e in lines))
+
+    def aged(self, criteria=None, problems=None):
+        return board.aged_deferrals(self.workspace, self.TODAY, criteria or self.criteria, problems)
+
+    def test_past_and_under_threshold(self):
+        self.item("001", ("2026-11-13", "check deferred to 001 (from 009): a"),
+                  ("2026-12-01", "check deferred to 001 from 008 and 009: b"), ("2026-12-02", "check deferred to 002: c"))
+        self.item("002", ("2026-11-14", "check deferred to 002: d"))
+        self.assertEqual(self.aged(), [("p/001", 1, "2026-11-13")])
+
+    def test_counts_only_aged_lines(self):
+        self.item("001", ("2026-10-01", "check deferred to 001 (from 008): a"), ("2026-11-01", "check deferred to 001 from 008 and 009: b"),
+                  ("2026-11-02", "check deferred to 001: c"), ("2026-12-10", "check deferred to 001 (from 007): d"))
+        self.assertEqual(self.aged(), [("p/001", 3, "2026-10-01")])
+
+    def test_bad_date(self):
+        self.item("001", ("2026-13-01", "check deferred to 001 (from 008): a"), ("2026-10-01", "check deferred to 001 (from 009): b"))
+        problems = []
+        self.assertEqual(self.aged(problems=problems), [("p/001", 1, "2026-10-01")])
+        self.assertEqual(problems, ["projects/p/items/001-x/item.md: bad date '2026-13-01'"])
+        self.criteria.write_text(self.criteria.read_text() + "no log line in the last 14 days\n")
+        _, problems = board.collect(self.workspace, self.TODAY, self.criteria)
+        self.aged(problems=problems)
+        self.assertEqual(problems, ["projects/p/items/001-x/item.md: bad date '2026-13-01'"])
+
+    def test_closed_follow_up_has_no_line(self):
+        self.item("001", ("2026-01-01", "check deferred to 001 (from 009): a"), status="done")
+        self.item("002", ("2026-01-01", "check deferred to 002 (from 009): a"), status="dropped")
+        self.item("003", ("2026-01-01", "check deferred to 003 (from 009): a"), folder="archive/p/003-x")
+        self.assertEqual(self.aged(), [])
+
+    def test_counted_once(self):
+        self.item("001", ("2026-10-01", "check deferred to 002: a"))
+        self.item("002", ("2026-10-01", "check deferred to 002 (from 001): a"))
+        self.assertEqual(self.aged(), [("p/002", 1, "2026-10-01")])
+
+    def test_unreadable_threshold(self):
+        self.item("001", ("2020-01-01", "check deferred to 001 (from 009): a"))
+        problems = []
+        self.assertEqual(self.aged(self.workspace / "missing.md", problems), [])
+        self.assertEqual(problems, ["can't read the aged-deferral threshold in docs/criteria.md#context"])
+
+    def test_render_and_json(self):
+        self.assertEqual(board.render([], [], 0, [], deferrals=[("p/001", 2, "2026-11-13"), ("q/004", 1, "2026-10-01")])
+                         .splitlines()[-1], "Deferred checks waiting: p/001 (2, oldest 2026-11-13), q/004 (1, oldest 2026-10-01)")
+        self.assertNotIn("Deferred checks", board.render([], [], 0, []))
+        self.item("001", ("2020-01-01", "check deferred to 001 (from 009): a"))
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["aged_deferrals"], [{"item": "p/001", "count": 1, "oldest": "2020-01-01"}])
+
+
+class Leftovers(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.ws = self.tmp / "workspace"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.item("001", "Open", branch="feat/open")
+        self.item("002", "Tidy 2026-12-01", status="done")
+        self.item("003", "Tidy 2026-12-02")
+
+    def git(self, repo, *args):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    def item(self, item_id, title, status="active", branch=None):
+        folder = self.ws / f"projects/p/items/{item_id}-x"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: {title}\nkind: task\nstatus: {status}\nphase: deliver\nsize: S\n---\n')
+        if branch:
+            (folder / "deliver.md").write_text(f"## Plan\n- **Branch:** {branch}, from main @ abc1234\n")
+
+    def repo(self, default="main"):
+        origin, clone = self.tmp / "origin.git", self.tmp / "repo"
+        self.git(self.tmp, "init", "-q", "--bare", "-b", default, str(origin))
+        self.git(self.tmp, "clone", "-q", str(origin), str(clone))
+        self.git(clone, "checkout", "-q", "-B", default)
+        self.git(clone, "commit", "-q", "--allow-empty", "-m", "x")
+        self.git(clone, "push", "-q", "origin", f"HEAD:{default}")
+        self.git(clone, "remote", "set-head", "origin", "-a")
+        for branch in ("feat/merged", "feat/open", "feat/held"):
+            self.git(clone, "branch", branch)
+        self.git(clone, "switch", "-q", "-c", "feat/ahead")
+        self.git(clone, "commit", "-q", "--allow-empty", "-m", "y")
+        self.git(clone, "worktree", "add", "-q", str(self.tmp / "held"), "feat/held")
+        (self.ws / "projects/p/project.md").write_text(
+            f"## Repos\n- `r`: {clone}, remote x, default branch `{default}`\n- Other repos: read-only clones in /x\n")
+        return clone
+
+    def test_none(self):
+        (self.ws / "reviews/p/001").mkdir(parents=True)
+        (self.ws / "reviews/2026-12-02-tidy").mkdir()
+        (self.ws / "reviews/2026-12-03-other").mkdir()
+        tree = self.ws / "worktrees/r/feat/open"
+        tree.mkdir(parents=True)
+        (tree / ".git").write_text("gitdir: x\n")
+        (self.ws / "projects/p/project.md").write_text(f"## Repos\n- r: {self.tmp / 'missing'}, remote x\n")
+        self.assertEqual(board.leftovers(self.ws), [])
+        self.assertNotIn("Leftovers", board.render([], [], 0, []))
+
+    def test_each_kind(self):
+        for path in ("reviews/p/004", "reviews/p/001", "reviews/2026-12-01-tidy", "reviews/2026-12-02-tidy-2"):
+            (self.ws / path).mkdir(parents=True)
+        for branch in ("feat/open", "feat/gone/deep"):
+            (self.ws / f"worktrees/r/{branch}").mkdir(parents=True)
+            (self.ws / f"worktrees/r/{branch}/.git").write_text("gitdir: x\n")
+        self.repo("trunk")
+        found = [("review folder", "reviews/2026-12-01-tidy"), ("review folder", "reviews/p/004"),
+                 ("worktree", "worktrees/r/feat/gone/deep"), ("branch", "r:feat/merged")]
+        self.assertEqual(board.leftovers(self.ws), found)
+        self.assertEqual(board.render([], [], 0, [], leftovers=found).splitlines()[-1],
+                         "Leftovers: review folder reviews/2026-12-01-tidy, review folder reviews/p/004, "
+                         "worktree worktrees/r/feat/gone/deep, branch r:feat/merged")
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.ws), "--json"]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        self.assertEqual(json.loads(out.getvalue())["leftovers"], [{"kind": k, "name": n} for k, n in found])
+
+    def test_default_main_without_origin_head_and_no_origin_skipped(self):
+        clone = self.repo()
+        self.git(clone, "remote", "set-head", "origin", "-d")
+        self.assertEqual(board.leftovers(self.ws), [("branch", "r:feat/merged")])
+        self.git(clone, "remote", "remove", "origin")
+        self.assertEqual(board.leftovers(self.ws), [])
 
 
 if __name__ == "__main__":

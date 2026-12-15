@@ -10,12 +10,16 @@ Usage:
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
+
+Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
 """
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -214,6 +218,106 @@ def stale_days(criteria_path):
     return threshold(criteria_path, r"no log line in the last (\d+) days")
 
 
+def aged_deferral_days(criteria_path):
+    """docs/criteria.md#context: the aged-deferral threshold."""
+    return threshold(criteria_path, r"`check deferred to` line more than \*\*(\d+)\*\* days old")
+
+
+def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
+    """(<project>/<id>, count, oldest date) of the `check deferred to <its id>` lines past the aged-deferral threshold
+    (docs/criteria.md#context) in each open item's own log. Appends an unreadable threshold or a bad date not already
+    in `problems`."""
+    days = aged_deferral_days(criteria_path)
+    if days is None:
+        if problems is not None:
+            problems.append("can't read the aged-deferral threshold in docs/criteria.md#context")
+        return []
+    today = today or datetime.date.today()
+    found = []
+    for path in sorted(item_paths(workspace, archived=False)):
+        try:
+            meta, log = parse_item(path)
+        except ValueError:
+            continue
+        item_id = meta["id"].zfill(3)
+        dates = [d for d, e in log if (m := re.match(r"check deferred to (\d+)\b", e)) and m.group(1).zfill(3) == item_id]
+        if meta["status"] in ("done", "dropped") or not dates:
+            continue
+        aged = []
+        for d in dates:
+            try:
+                if (today - datetime.date.fromisoformat(d)).days > days:
+                    aged.append(d)
+            except ValueError:
+                bad = f"{path.relative_to(workspace)}: bad date {d!r}"
+                if problems is not None and bad not in problems:
+                    problems.append(bad)
+        if aged:
+            found.append((f"{path.parts[-4]}/{item_id}", len(aged), min(aged)))
+    return found
+
+
+def memory_dir(root, config=None):
+    """Claude Code's memory folder for root's main checkout, so a worktree reads the same one."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        main = (pathlib.Path(root) / out).resolve().parent
+    except (OSError, subprocess.CalledProcessError):
+        main = root
+    config = config or pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+    return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(main)) / "memory"
+
+
+def memory_meta(text):
+    """The `metadata:` block of a memory file's frontmatter."""
+    m = re.match(r"^---\n(.*?)\n---(?:\n|\Z)", text, re.S)
+    meta, block = {}, None
+    for line in m.group(1).splitlines() if m else []:
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        if line[:1] in (" ", "\t"):
+            if block == "metadata":
+                meta[key.strip()] = value.strip().strip("\"'")
+        else:
+            block = key.strip()
+    return meta
+
+
+def stale_memory(folder, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
+    """(file, missing) for `project` memory files past the stale-memory threshold (docs/criteria.md#context), then
+    MEMORY.md index entries whose file is missing. Appends an unreadable threshold or file to `problems`."""
+    days = threshold(criteria_path, r"memory file last modified more than \*\*(\d+)\*\* days ago")
+    if days is None and problems is not None:
+        problems.append("can't read the stale-memory threshold in docs/criteria.md#context")
+    if not folder.is_dir():
+        return []
+    today = today or datetime.date.today()
+    found, index = [], ""
+    for path in sorted(folder.glob("*.md")):
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError) as err:
+            if problems is not None:
+                problems.append(f"memory/{path.name}: {err}")
+            continue
+        if path.name == "MEMORY.md":
+            index = text
+            continue
+        meta = memory_meta(text)
+        if days is None or meta.get("type") != "project":
+            continue
+        try:
+            date = datetime.date.fromisoformat(meta.get("modified", "")[:10])
+        except ValueError:
+            date = datetime.date.fromtimestamp(path.stat().st_mtime)
+        if (today - date).days > days:
+            found.append((path.name, False))
+    links = re.findall(r"^\s*- \[[^\]]*\]\(([^)]+\.md)\)", index, re.M)
+    return found + [(name, True) for name in links if not (folder / name).exists()]
+
+
 def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
     """(project, refreshed date | None | "missing") for each project.md past the threshold, undated or missing.
     Projects whose Repos section is just "none yet" are skipped. Appends unreadable files and an unreadable
@@ -297,15 +401,93 @@ TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-
 VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
 
 
+def plan_section(folder):
+    path = folder / "deliver.md"
+    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
+    return plan.group(1) if plan else ""
+
+
 def deliver_plan(folder):
     """(base sha, worktree) from the folder's deliver.md Plan, each None if absent. The worktree counts only as a
     workspace/worktrees/<repo>/<branch> path."""
-    path = folder / "deliver.md"
-    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
-    body = plan.group(1) if plan else ""
+    body = plan_section(folder)
     base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", body, re.M)
     tree = re.search(r"^- \*\*Worktree:\*\* `?(workspace/worktrees/[^`\s/]+/[^`\s]+)", body, re.M)
     return base and base.group(1), tree and tree.group(1)
+
+
+def plan_branch(folder):
+    m = re.search(r"^- \*\*Branch:\*\* `?([^`\s,]+)`?,", plan_section(folder), re.M)
+    return m and m.group(1)
+
+
+def worktree_dirs(folder):
+    if (folder / ".git").exists():
+        yield folder
+    elif folder.is_dir() and not folder.is_symlink():
+        for child in sorted(folder.iterdir()):
+            yield from worktree_dirs(child)
+
+
+def merged_branches(repo):
+    """Local branches merged into origin's default branch, other than it and those checked out in any worktree.
+    None if the repo has no origin or can't be read. Local refs only, never fetches."""
+    git = lambda *args: subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    try:
+        remotes = git("remote")
+    except OSError:
+        return None
+    if remotes.returncode or "origin" not in remotes.stdout.split():
+        return None
+    default = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").stdout.strip().removeprefix("origin/")
+    default = default or "main"
+    merged = git("for-each-ref", "--merged", f"refs/remotes/origin/{default}", "--format=%(refname:short)", "refs/heads")
+    trees = git("worktree", "list", "--porcelain")
+    if merged.returncode or trees.returncode:
+        return None
+    checked = re.findall(r"^branch refs/heads/(.+)$", trees.stdout, re.M)
+    return [b for b in merged.stdout.split() if b != default and b not in checked]
+
+
+def leftovers(workspace):
+    """(kind, name) for what closed items left behind: review folders and Tidy evidence of no open item, worktrees
+    and merged local branches no open item's deliver.md names. Repos come from project.md Repos lines; unreadable
+    ones are skipped."""
+    open_ids, titles, branches = set(), set(), set()
+    for path in item_paths(workspace, archived=False):
+        try:
+            meta, _ = parse_item(path)
+        except ValueError:
+            open_ids.add((path.parts[-4], path.parent.name.split("-")[0]))
+            continue
+        if meta["status"] not in ("done", "dropped"):
+            open_ids.add((path.parts[-4], meta["id"].zfill(3)))
+            titles.add(meta["title"])
+            branches.add(plan_branch(path.parent))
+    found = []
+    for folder in sorted(p for p in (workspace / "reviews").glob("*") if p.is_dir()):
+        tidy = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-tidy(?:-\d+)?", folder.name)
+        if tidy and f"Tidy {tidy.group(1)}" not in titles:
+            found.append(("review folder", f"reviews/{folder.name}"))
+        elif not re.match(r"\d{4}-\d{2}-\d{2}-", folder.name):
+            found += [("review folder", f"reviews/{folder.name}/{d.name}") for d in sorted(folder.iterdir())
+                      if d.is_dir() and (folder.name, d.name.zfill(3)) not in open_ids]
+    root = workspace / "worktrees"
+    for tree in worktree_dirs(root):
+        parts = tree.relative_to(root).parts
+        if len(parts) > 1 and "/".join(parts[1:]) not in branches:
+            found.append(("worktree", f"worktrees/{'/'.join(parts)}"))
+    repos = {}
+    for path in sorted(workspace.glob("projects/*/project.md")):
+        try:
+            section = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", path.read_text(), re.S | re.M)
+        except (UnicodeDecodeError, OSError):
+            continue
+        for name, repo in re.findall(r"^- `?([^`:\s]+)`?: (/[^,\s]+)", section.group(1) if section else "", re.M):
+            repos.setdefault(repo, name)
+    for repo, name in repos.items():
+        found += [("branch", f"{name}:{b}") for b in merged_branches(repo) or [] if b not in branches]
+    return found
 
 
 def log_checks(workspace):
@@ -479,7 +661,8 @@ def render_waiting(items, problems=()):
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
-def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=()):
+def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), consolidation=None, checks=(), memory=(),
+           deferrals=(), leftovers=()):
     out = tables(items)
     if not items:
         out += ["No open items.", ""]
@@ -495,6 +678,12 @@ def render(items, problems, inbox, calibration, projects=(), inbox_flag=(), cons
     if projects:
         out.append("Stale project.md (refresh with /repo-context): " + ", ".join(
             f"{name} ({'no refresh date' if value is None else value})" for name, value in projects))
+    if memory:
+        out.append("Stale memory: " + ", ".join(name + " (missing)" * missing for name, missing in memory))
+    if deferrals:
+        out.append("Deferred checks waiting: " + ", ".join(f"{ref} ({n}, oldest {date})" for ref, n, date in deferrals))
+    if leftovers:
+        out.append("Leftovers: " + ", ".join(f"{kind} {name}" for kind, name in leftovers))
     if calibration:
         out.append("Calibration due (run /hq tidy): " + "; ".join(calibration))
     for p in problems:
@@ -528,17 +717,24 @@ def main():
     if stale_days(ROOT / "docs/criteria.md") is None:
         problems.append("can't read the stale-item threshold in docs/criteria.md#context")
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    memory = stale_memory(memory_dir(ROOT), criteria_path=ROOT / "docs/criteria.md", problems=problems)
+    deferrals = aged_deferrals(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     entries = inbox_entries(workspace)
     flags = inbox_flags(entries, ROOT / "docs/criteria.md", problems=problems)
     consolidation = consolidation_due(workspace, ROOT / "docs/criteria.md", problems=problems, calibration=calibration)
     checks = log_checks(workspace)
+    left = leftovers(workspace)
     if args.json:
         print(json.dumps({"items": items, "inbox": len(entries), "inbox_flags": flags, "calibration_due": calibration,
                           "consolidation_due": consolidation,
                           "stale_projects": [{"project": n, "refreshed": v} for n, v in projects],
+                          "stale_memory": [{"file": f, "missing": m} for f, m in memory],
+                          "aged_deferrals": [{"item": r, "count": n, "oldest": d} for r, n, d in deferrals],
+                          "leftovers": [{"kind": k, "name": n} for k, n in left],
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
-        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks))
+        print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory,
+                     deferrals, left))
     return 0
 
 

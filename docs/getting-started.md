@@ -20,7 +20,7 @@ Set up and start a session as in the [README](../README.md#setup).
 
 ## 5. Deliver
 
-Deliver shows one plan and asks for **one approval** for its commits, push, PR and review ([gate policy](criteria.md#gate-policy)). It builds in a worktree (`workspace/worktrees/my-api/<branch>`), so your checkout is untouched, verifies every acceptance criterion, opens the PR and reviews it. You merge (unless the [merge rule](criteria.md#merge-rule) lets Claude), then run `/hq my-api 001` to close it. If something fails, the item is marked **blocked** with the cause and nothing is pushed past it.
+Deliver shows one plan and asks for **one approval** for its commits, push, PR and review ([gate policy](criteria.md#gate-policy)). It builds in a worktree (`workspace/worktrees/my-api/<branch>`), so your checkout is untouched, verifies every acceptance criterion, opens the PR and reviews it. You merge (unless the [merge rule](criteria.md#merge-rule) lets Claude), then run `/hq my-api 001` to close it, which fast-forwards your checkout if it's on the default branch and clean. If something fails, the item is marked **blocked** with the cause and nothing is pushed past it.
 
 ## 6. Pick up later
 

@@ -1,5 +1,6 @@
 """Check the repo's docs: every relative link and #anchor resolves, and every
-skill, agent and template has an entry in its reference doc.
+skill, agent and template has an entry in its reference doc, and each custom agent's
+roster row matches its frontmatter.
 
 Usage: python3 -I scripts/check_docs.py
 See docs/contributing.md#testing.
@@ -62,9 +63,36 @@ def check_coverage(root=ROOT):
     return problems
 
 
+def frontmatter(path):
+    m = re.match(r"---\n(.*?)\n---", path.read_text(), re.S)
+    return dict(re.findall(r"^(\w+):\s*(.*?)\s*$", m[1] if m else "", re.M))
+
+
+def check_roster(root=ROOT):
+    problems = []
+    rows = re.findall(r"^\| \[([\w-]+)\]\(\.\./\.claude/agents/[\w-]+\.md\) \| custom \|(.*)$",
+                      (root / "docs/agents.md").read_text(), re.M)
+    for name, rest in rows:
+        path = root / f".claude/agents/{name}.md"
+        if not path.exists():
+            continue
+        cells = [c.strip() for c in rest.split("|")]
+        if len(cells) < 3:
+            problems.append(f"roster row for {name} in docs/agents.md has too few cells")
+            continue
+        model, _, effort = (s.strip() for s in cells[1].partition("·"))
+        meta = frontmatter(path)
+        for field, value in {"model": model, "effort": effort, "tools": cells[2]}.items():
+            fm = meta.get(field, "")
+            norm = (lambda v: {t.strip() for t in v.split(",")}) if field == "tools" else str
+            if norm(value) != norm(fm):
+                problems.append(f"roster mismatch: {name} {field}: docs/agents.md '{value}', frontmatter '{fm}'")
+    return problems
+
+
 def main():
     files = tracked_markdown()
-    problems = check_links(files) + check_coverage()
+    problems = check_links(files) + check_coverage() + check_roster()
     for p in problems:
         print(p)
     print(f"{len(files)} markdown files checked, {len(problems)} problems")
