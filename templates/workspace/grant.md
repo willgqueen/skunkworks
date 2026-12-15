@@ -1,0 +1,23 @@
+# Grant
+
+## Words
+<!-- The user's exact words. -->
+{{words}}
+
+## Start
+<!-- YYYY-MM-DD HH:MM -->
+{{start}}
+
+## Projects
+<!-- Only projects with Autonomy allowed: yes, one bullet each. -->
+- {{project}}
+
+## Waives gates
+<!-- yes when the user's words ask to skip approvals, else no. -->
+{{waives}}
+
+## Run log
+<!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|blocked|failed> -->
+
+## Ended
+<!-- ended: YYYY-MM-DD HH:MM: <reason> -->

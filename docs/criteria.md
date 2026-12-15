@@ -94,7 +94,7 @@ Kind is the type of work, regardless of size.
 
 ## Decisions
 
-- **Significant decision** (ask the user, with options and a recommendation) if *any* of these hold:
+- **Significant decision** (ask the user, with options and a recommendation, unless the [operating mode](#operating-modes) says otherwise) if *any* of these hold:
   - it's hard to reverse
   - it touches a public interface or risk area
   - there are ≥2 workable options and the choice changes other tasks or what the user sees
@@ -105,7 +105,7 @@ Kind is the type of work, regardless of size.
 
 ## Gaps
 
-- **Scope-changing gap** (ask the user): the answer would add or remove an acceptance criterion, move something in or out of scope, or touch a risk area.
+- **Scope-changing gap** (ask the user, or park per the [operating mode](#operating-modes)): the answer would add or remove an acceptance criterion, move something in or out of scope, or touch a risk area.
 - **Minor gap** (take the default and record it as an assumption): a repo convention or standard practice settles it, and guessing wrong costs ≤1 task of rework.
 
 ## Work units
@@ -122,7 +122,7 @@ Kind is the type of work, regardless of size.
 
 ## Gate policy
 
-project.md's *Gate policy*: `manual` (the default) or `auto`.
+`manual` or `auto`, set by the project's [operating mode](#operating-modes).
 
 - **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes (logged `auto-approved: challenge passed`) when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section, reviewed at the PR (local only: the merge report).
@@ -131,7 +131,36 @@ project.md's *Gate policy*: `manual` (the default) or `auto`.
 
 ## Operating modes
 
-- **Run limits:** a grant run stops after **3** blocked or failed results in a row (K), **5** items (N) or **4** hours (T) *(provisional)*.
+project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed: yes|no` (`no` for new projects). Read the effective policy with `python3 -I scripts/board.py --policy <project>`, never from project.md directly.
+
+| Mode | Gate policy | Merge policy | Standing authorization |
+|---|---|---|---|
+| supervised | manual | manual | none |
+| autonomous | auto | auto (the [merge rule](#merge-rule) still applies) | [low-risk](#gate-policy) items |
+
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
+
+| Action | supervised | autonomous, or a grant |
+|---|---|---|
+| planning gate | stop and ask | challenge; auto-approve, or park on a [needs-user](#gate-policy) condition |
+| scope question in scope | ask | proceed and record (*Auto-decided*) |
+| needs-user question (scope change, priorities, architecture) | ask | park |
+| significant decision in scope | ask | proceed and record |
+| outward action (commit, push, PR) | per-item approval | standing authorization for low-risk items, else park |
+| merge | user | merge rule (passed review, green, no risk area), else user |
+| risk-area merge | user | user |
+| [host change](#building-blocks) | stop and ask now | stop and ask now |
+| destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
+| between items | stop | stop; carry on only under a grant |
+
+- **Park:** log `waiting on you: <question>` instead of asking. Parked questions are asked in batches through the prompt when the run stops (without a grant, when hq stops); "stop and ask now" is asked at once.
+- **Grant:** the user's words asking Claude to keep working or skip approvals, written once confirmed to `workspace/grants/<date>-<slug>.md` ([template](../templates/workspace/grant.md)): the exact words, its start (date and time), the projects it covers (only those with `Autonomy allowed: yes`; name any left out and why), whether it waives planning gates, and a run log. It's active until it has an `ended:` line; with several active, the newest wins and the board reports a problem.
+  - Covered projects take the right-hand column, except merges: those always follow the project's own merge policy.
+  - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, logged `<phase> waived: grant: <the user's words>`, while needs-user questions still park.
+  - Run log: hq appends `- YYYY-MM-DD HH:MM: <project>/<id> <event>`: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question was parked), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
+  - **Carry-on:** whenever an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude, in board order, within the grant's projects. It never starts `proposed` items; it lists them at the run's stop.
+- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), or **4** hours have passed since its start (T) *(provisional)*. `run_stop()` in board.py computes it.
+- **Ending:** when the user ends it or the run stops, add `ended: <date time>: <reason>` to the grant. At the stop, hq names the condition, asks the parked questions and lists the `proposed` items.
 
 ## Definitions of done
 
@@ -162,7 +191,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 ### Merge rule
 
 Deliver merges only when **all** of these hold. Otherwise it stops and the user merges.
-- project.md's *Merge policy* is `auto` (the default is `manual`)
+- the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and CI (where there is CI) are green
 - the item touches no [risk area](#building-blocks)
@@ -182,8 +211,8 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due; `/hq tidy backlog` is the pass.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **24,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always; or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **28,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (under a [grant](#operating-modes), at the run's stop instead); or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
 
@@ -257,3 +286,4 @@ Calibrate the provisional numbers from completed items, not intuition.
 | 2026-12-11 | Stale items include `active`, not only `proposed` | Two items waiting on the user went 31 days unflagged because only proposed items counted (tidy) |
 | 2026-12-11 | criteria.md size budget 20,000 → 24,000 characters | Trims to fit 20,000 dropped meaning and had to be restored (tidy) |
 | 2026-12-11 | Other provisional numbers kept | Most have no or thin data: no token, CI-override, repo-count, hand-off or cost data yet (tidy) |
+| 2026-12-15 | criteria.md size budget 24,000 → 28,000 characters | The operating-modes decision table doesn't fit 24,000, and compacting to fit had already lost meaning |

@@ -10,7 +10,8 @@ DEST (absent or empty; default: a new temp folder) gets:
     remote.git/  with --remote: a local bare repo, target's origin
 
 --seed fills the workspace from tests/fixtures/sandbox-workspace/: a `greet`
-project for target, items in the states the scenarios start from, and an inbox.
+project for target, a `pilot` project in autonomous mode with no repo, items in
+the states the scenarios start from, and an inbox.
 
 Start the test session with: cd DEST/skunkworks && claude
 """

@@ -390,7 +390,7 @@ def grants(workspace):
 
 def project_policy(workspace, project, problems=None, active=None):
     """The effective {mode, gate, merge, standing, autonomy_allowed, grant} from project.md and any active grant
-    (docs/criteria.md#gate-policy). Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
+    (docs/criteria.md#operating-modes). Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
     path = workspace / "projects" / project / "project.md"
     try:
         text = path.read_text()
