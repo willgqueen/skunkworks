@@ -95,7 +95,7 @@ jobs:
       - if: inputs.audit != ''
         uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
-          tool: cargo-audit@0.22.2
+          tool: cargo-audit@0.23.0
       - if: inputs.install != ''
         run: ${{ inputs.install }}
       - if: inputs.audit != ''
