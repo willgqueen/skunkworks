@@ -74,6 +74,20 @@ class NextActionTable(unittest.TestCase):
     def test_waiting_on_you(self):
         self.expect("012", "AC3 pending (needs a GPU)", "you")
 
+    def test_parked_in_planning_phase(self):
+        self.expect("060", "which store, A or B?", "you")
+
+    def test_later_line_clears_parked(self):
+        self.expect("061", "Answer and approve the define gate", "you")
+        meta = {"status": "proposed", "phase": "define", "kind": "feature", "size": "M"}
+        parked = [("2026-10-23", "define drafted"), ("2026-10-23", "waiting on you: ")]
+        self.assertEqual(board.next_action(meta, parked), ("See the log", "you"))
+        self.assertEqual(board.next_action(meta, parked + [("2026-10-24", "define approved")]),
+                         ("Run /deliver", "claude"))
+
+    def test_deliver_parked_rule_unchanged(self):
+        self.expect("062", "AC2 pending", "you")
+
     def test_waiting_on_items(self):
         self.expect("013", "Wait for items 014, 015", "items")
 
@@ -1086,12 +1100,12 @@ class ProjectPolicy(unittest.TestCase):
         (self.ws / f"projects/{name}").mkdir(parents=True)
         (self.ws / f"projects/{name}/project.md").write_text(f"# {name}\n\n{body}\n## Conventions learned\n")
 
-    def grant(self, stem, start, projects, ended=False):
+    def grant(self, stem, start, projects, ended=False, words="keep going", waives="no", log=""):
         (self.ws / "grants").mkdir(exist_ok=True)
         (self.ws / f"grants/{stem}.md").write_text(
-            f"# Grant\n\n## Words\nkeep going\n\n## Start\n{start}\n\n## Projects\n"
-            + "".join(f"- {p}\n" for p in projects) + "\n## Run log\n\n## Ended\n<!-- ended: <date time>: <reason> -->\n"
-            + ("ended: 2026-12-15 12:00: user\n" if ended else ""))
+            f"# Grant\n\n## Words\n{words}\n\n## Start\n{start}\n\n## Projects\n"
+            + "".join(f"- {p}\n" for p in projects) + f"\n## Waives gates\n{waives}\n\n## Run log\n{log}\n"
+            + "## Ended\n<!-- ended: <date time>: <reason> -->\n" + ("ended: 2026-12-15 12:00: user\n" if ended else ""))
 
     def policy(self):
         problems = []
@@ -1151,8 +1165,34 @@ class ProjectPolicy(unittest.TestCase):
     def test_grants_newest_first(self):
         self.grant("a", "2026-12-15 10:00", ["`p`"])
         self.grant("b", "2026-12-15 11:00", ["q"])
-        self.assertEqual(board.grants(self.ws), [{"id": "b", "start": "2026-12-15 11:00", "projects": ["q"]},
-                                                 {"id": "a", "start": "2026-12-15 10:00", "projects": ["p"]}])
+        self.assertEqual([(g["id"], g["start"], g["projects"]) for g in board.grants(self.ws)],
+                         [("b", "2026-12-15 11:00", ["q"]), ("a", "2026-12-15 10:00", ["p"])])
+
+    def test_grant_words_waiver_and_run_log(self):
+        self.grant("a", "2026-12-15 10:00", ["p"], words="keep working\nuntil blocked", waives="Yes",
+                   log="<!-- - <date time>: <project>/<id> <event> -->\n- 2026-12-15 10:30: p/001 advanced\n"
+                       "- 2026-12-15 10:40: p/001 note\n- 2026-12-15 11:00: p/002 parked\n")
+        grant = board.grants(self.ws)[0]
+        self.assertEqual((grant["words"], grant["waives"]), ("keep working until blocked", True))
+        self.assertEqual(grant["log"], [("2026-12-15 10:30", "p/001", "advanced"), ("2026-12-15 11:00", "p/002", "parked")])
+        self.grant("b", "2026-12-15 11:00", ["p"])
+        self.assertEqual((board.grants(self.ws)[0]["waives"], board.grants(self.ws)[0]["log"]), (False, []))
+
+    def test_several_active_grants(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-15-new", "2026-12-15 10:00", ["p"])
+        self.grant("2026-12-14-old", "2026-12-14 09:00", ["p"])
+        self.assertEqual(board.collect(self.ws, criteria_path=self.ws / "missing.md")[1],
+                         ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-new")
+
+    def test_waiting_prints_active_grant(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n")
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p", "q"], words="keep working until truly blocked")
+        self.grant("2026-12-14-gone", "2026-12-14 09:00", ["p"], ended=True)
+        self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n"
+                         "Grant: keep working until truly blocked (p, q, since 2026-12-15 10:00)\n")
 
     def test_collect_reports_problems(self):
         self.project("## Mode\nfast\n")

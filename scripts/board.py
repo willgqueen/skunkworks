@@ -26,6 +26,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
+RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
 
@@ -76,6 +77,10 @@ def next_action(meta, log):
     if status == "blocked":
         cause = next((e[len("blocked: "):] for _, e in reversed(log) if e.startswith("blocked:")), "see log")
         return f"Resolve the block ({cause}), then resume", "you"
+    if phase != "deliver":
+        rest = [e for _, e in log if not e.startswith("handoff:")]
+        if rest and rest[-1].startswith("waiting on you:"):
+            return rest[-1][len("waiting on you: "):].strip() or "See the log", "you"
     events = [m.group(2) for _, e in log if (m := PHASE_EVENT.match(e)) and m.group(1) == phase]
     # Approved per docs/criteria.md#phase-state: approved, auto-approved or waived, with no later reopened.
     # Deliver's authorization can never be waived, so a deliver waiver is ignored.
@@ -362,7 +367,8 @@ def section(text, name):
 
 
 def grants(workspace):
-    """Active grants (no `ended:` line) in workspace/grants/, newest start first."""
+    """Active grants (no `ended:` line) in workspace/grants/, newest start first. `log` holds the run log's
+    (date time, <project>/<id>, event) entries."""
     found = []
     for path in sorted((workspace / "grants").glob("*.md")):
         try:
@@ -372,7 +378,10 @@ def grants(workspace):
         if re.search(r"^ended:", text, re.M):
             continue
         projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
-        found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects})
+        waives = (section(text, "Waives gates") or [""])[0].casefold() == "yes"
+        log = [m.groups() for line in section(text, "Run log") or [] if (m := RUN_LOG_LINE.match(line))]
+        found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
+                      "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log})
     return sorted(found, key=lambda g: g["start"], reverse=True)
 
 
@@ -408,8 +417,8 @@ def project_policy(workspace, project, problems=None, active=None):
             "grant": grant}
 
 
-def policies(workspace, problems=None):
-    active = grants(workspace)
+def policies(workspace, problems=None, active=None):
+    active = grants(workspace) if active is None else active
     return {p.name: project_policy(workspace, p.name, problems, active)
             for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
 
@@ -462,7 +471,10 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
                       "stale": stale,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
-    policies(workspace, problems)
+    active = grants(workspace)
+    policies(workspace, problems, active)
+    if len(active) > 1:
+        problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
     return nest(items), problems
 
 
@@ -723,10 +735,13 @@ def tables(items):
     return out
 
 
-def render_waiting(items, problems=()):
-    """Only the rows waiting on you, then the problems (kept after compaction by a SessionStart hook)."""
+def render_waiting(items, problems=(), grant=None):
+    """Only the rows waiting on you, then the active grant and the problems (kept after compaction by a SessionStart
+    hook)."""
     waiting = [{**i, "depth": 0} for i in items if i["waiting_on"] == "you"]
     out = ["\n".join(tables(waiting)).rstrip() if waiting else "Nothing is waiting on you."]
+    if grant:
+        out.append(f"Grant: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
@@ -787,7 +802,7 @@ def main():
         print(json.dumps(match[0], indent=2))
         return 0
     if args.waiting:
-        print(render_waiting(items, problems))
+        print(render_waiting(items, problems, (grants(workspace) or [None])[0]))
         return 0
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
     if stale_days(ROOT / "docs/criteria.md") is None:

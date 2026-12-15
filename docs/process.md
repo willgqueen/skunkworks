@@ -37,6 +37,7 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 |---|---|---|
 | `status: blocked` | Resolve the logged cause, then resume | you |
 | `status: done` or `dropped` | None (not shown on the board) | |
+| Phase discover, define or develop, latest line other than `handoff:` is `waiting on you: …` (a parked question) | What that line says | you |
 | Current phase not drafted yet | Run that phase's skill | claude |
 | Latest line for the phase is `reopened` | Revise the phase doc | claude |
 | Latest line is `drafted` or `revised` | Answer and approve the gate | you |
