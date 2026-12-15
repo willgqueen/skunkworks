@@ -1076,6 +1076,114 @@ class AgedDeferrals(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["aged_deferrals"], [{"item": "p/001", "count": 1, "oldest": "2020-01-01"}])
 
 
+class ProjectPolicy(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def project(self, body, name="p"):
+        (self.ws / f"projects/{name}").mkdir(parents=True)
+        (self.ws / f"projects/{name}/project.md").write_text(f"# {name}\n\n{body}\n## Conventions learned\n")
+
+    def grant(self, stem, start, projects, ended=False):
+        (self.ws / "grants").mkdir(exist_ok=True)
+        (self.ws / f"grants/{stem}.md").write_text(
+            f"# Grant\n\n## Words\nkeep going\n\n## Start\n{start}\n\n## Projects\n"
+            + "".join(f"- {p}\n" for p in projects) + "\n## Run log\n\n## Ended\n<!-- ended: <date time>: <reason> -->\n"
+            + ("ended: 2026-12-15 12:00: user\n" if ended else ""))
+
+    def policy(self):
+        problems = []
+        return board.project_policy(self.ws, "p", problems), problems
+
+    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0):
+        policy, found = self.policy()
+        self.assertEqual(policy, {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto",
+                                  "autonomy_allowed": allowed, "grant": grant})
+        self.assertEqual(len(found), problems, found)
+        return found
+
+    def test_supervised(self):
+        self.project("## Mode\nsupervised\n<!-- supervised | autonomous -->\nAutonomy allowed: no\n\n## Gate policy\nauto\n")
+        self.expect("supervised", "manual", "manual")
+
+    def test_autonomous(self):
+        self.project("## Mode\nautonomous\nAutonomy allowed: yes\n\n## Merge policy\nmanual\n")
+        self.expect("autonomous", "auto", "auto", allowed=True)
+
+    def test_custom_reads_old_sections(self):
+        self.project("## Mode\nAutonomy allowed: yes\n\n## Merge policy\nmanual\n\n## Gate policy\nauto\n<!-- auto | manual -->\n")
+        self.expect("custom", "auto", "manual", allowed=True)
+
+    def test_missing_old_section_reads_manual(self):
+        self.project("## Merge policy\nauto\n")
+        self.expect("custom", "manual", "auto")
+
+    def test_nothing_reads_supervised(self):
+        self.project("## Repos\nnone yet\n")
+        self.expect("supervised", "manual", "manual")
+
+    def test_invalid_mode_falls_back(self):
+        self.project("## Mode\nfast\n\n## Gate policy\nauto\n")
+        self.assertEqual(self.expect("custom", "auto", "manual", problems=1),
+                         ["projects/p/project.md: invalid mode 'fast' (supervised or autonomous)"])
+
+    def test_autonomy_not_allowed_counts_as_supervised(self):
+        self.project("## Mode\nautonomous\nAutonomy allowed: no\n\n## Gate policy\nauto\n")
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertEqual(self.expect("supervised", "manual", "manual", problems=1),
+                         ["projects/p/project.md: mode autonomous without `Autonomy allowed: yes`; counts as supervised"])
+
+    def test_grant_covering_project(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-14-old", "2026-12-14 09:00", ["p"])
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["q", "p"])
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run")
+
+    def test_ended_or_other_project_grant_ignored(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-15-ended", "2026-12-15 10:00", ["p"], ended=True)
+        self.grant("2026-12-15-other", "2026-12-15 11:00", ["q"])
+        self.expect("supervised", "manual", "manual", allowed=True)
+        self.assertEqual([g["id"] for g in board.grants(self.ws)], ["2026-12-15-other"])
+
+    def test_grants_newest_first(self):
+        self.grant("a", "2026-12-15 10:00", ["`p`"])
+        self.grant("b", "2026-12-15 11:00", ["q"])
+        self.assertEqual(board.grants(self.ws), [{"id": "b", "start": "2026-12-15 11:00", "projects": ["q"]},
+                                                 {"id": "a", "start": "2026-12-15 10:00", "projects": ["p"]}])
+
+    def test_collect_reports_problems(self):
+        self.project("## Mode\nfast\n")
+        self.project("## Mode\nautonomous\n", name="q")
+        self.assertEqual(board.collect(self.ws, criteria_path=self.ws / "missing.md")[1], [
+            "projects/p/project.md: invalid mode 'fast' (supervised or autonomous)",
+            "projects/q/project.md: mode autonomous without `Autonomy allowed: yes`; counts as supervised"])
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.ws), *args]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = board.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_policy_line_and_json(self):
+        self.project("## Mode\nAutonomy allowed: yes\n\n## Gate policy\nmanual\n")
+        self.assertEqual(self.run_main("--policy", "p"), (
+            0, "mode: custom · gate: manual · merge: manual · standing: no · autonomy allowed: yes\n", ""))
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertEqual(self.run_main("--policy", "p")[1],
+                         "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
+                         " · grant: 2026-12-15-run\n")
+        self.assertEqual(json.loads(self.run_main("--json")[1])["policy"], {"p": {
+            "mode": "custom", "gate": "auto", "merge": "manual", "standing": True, "autonomy_allowed": True,
+            "grant": "2026-12-15-run"}})
+
+    def test_unknown_project(self):
+        self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))
+
+
 class Leftovers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -9,6 +9,7 @@ Usage:
     python3 -I scripts/board.py --json               the same, as JSON
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
+    python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
@@ -26,6 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
+MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
 
 
 def item_paths(workspace, archived=True):
@@ -353,6 +355,72 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
     return found
 
 
+def section(text, name):
+    """The non-blank lines of a `## <name>` section, comments removed, or None if there's no such section."""
+    m = re.search(rf"^## {re.escape(name)}\n(.*?)(?=^## |\Z)", re.sub(r"<!--.*?-->", "", text, flags=re.S), re.S | re.M)
+    return [line.strip() for line in m.group(1).splitlines() if line.strip()] if m else None
+
+
+def grants(workspace):
+    """Active grants (no `ended:` line) in workspace/grants/, newest start first."""
+    found = []
+    for path in sorted((workspace / "grants").glob("*.md")):
+        try:
+            text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S)
+        except (UnicodeDecodeError, OSError):
+            continue
+        if re.search(r"^ended:", text, re.M):
+            continue
+        projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
+        found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects})
+    return sorted(found, key=lambda g: g["start"], reverse=True)
+
+
+def project_policy(workspace, project, problems=None, active=None):
+    """The effective {mode, gate, merge, standing, autonomy_allowed, grant} from project.md and any active grant
+    (docs/criteria.md#gate-policy). Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
+    path = workspace / "projects" / project / "project.md"
+    try:
+        text = path.read_text()
+    except (UnicodeDecodeError, OSError):
+        text = ""
+    lines = section(text, "Mode") or []
+    allowed = any(re.fullmatch(r"autonomy allowed:\s*yes", line, re.I) for line in lines)
+    values = [line for line in lines if not re.match(r"autonomy allowed:", line, re.I)]
+    mode = values[0].casefold() if values else None
+    where = f"projects/{project}/project.md"
+    if mode == "autonomous" and not allowed:
+        if problems is not None:
+            problems.append(f"{where}: mode autonomous without `Autonomy allowed: yes`; counts as supervised")
+        mode = "supervised"
+    if mode in MODES:
+        gate, merge = MODES[mode]
+    else:
+        if values and problems is not None:
+            problems.append(f"{where}: invalid mode {values[0]!r} (supervised or autonomous)")
+        old = [section(text, name) for name in ("Gate policy", "Merge policy")]
+        gate, merge = ("auto" if s and s[0].casefold() == "auto" else "manual" for s in old)
+        mode = "custom" if any(s is not None for s in old) else "supervised"
+    grant = next((g["id"] for g in (grants(workspace) if active is None else active) if project in g["projects"]),
+                 None) if allowed else None
+    gate = "auto" if grant else gate
+    return {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
+            "grant": grant}
+
+
+def policies(workspace, problems=None):
+    active = grants(workspace)
+    return {p.name: project_policy(workspace, p.name, problems, active)
+            for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
+
+
+def render_policy(policy):
+    yes = lambda v: "yes" if v else "no"
+    line = (f"mode: {policy['mode']} · gate: {policy['gate']} · merge: {policy['merge']} · "
+            f"standing: {yes(policy['standing'])} · autonomy allowed: {yes(policy['autonomy_allowed'])}")
+    return line + (f" · grant: {policy['grant']}" if policy["grant"] else "")
+
+
 def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
     items, problems = [], []
     today = today or datetime.date.today()
@@ -394,6 +462,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
                       "stale": stale,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
+    policies(workspace, problems)
     return nest(items), problems
 
 
@@ -698,8 +767,15 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--item", help="<project>/<id>")
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
+    parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
+    if args.policy:
+        if not (workspace / "projects" / args.policy).is_dir():
+            print(f"board.py: no project {args.policy}", file=sys.stderr)
+            return 1
+        print(render_policy(project_policy(workspace, args.policy)))
+        return 0
     items, problems = collect(workspace)
     if args.item:
         project, _, item_id = args.item.partition("/")
@@ -731,6 +807,7 @@ def main():
                           "stale_memory": [{"file": f, "missing": m} for f, m in memory],
                           "aged_deferrals": [{"item": r, "count": n, "oldest": d} for r, n, d in deferrals],
                           "leftovers": [{"kind": k, "name": n} for k, n in left],
+                          "policy": policies(workspace),
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
         print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory,
