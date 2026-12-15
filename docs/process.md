@@ -11,7 +11,7 @@ The working method: a **Double Diamond outer frame** with a **spec-driven file p
 | Develop | 2 | Diverge, then converge | How should we build it? | `develop.md` |
 | Deliver | 2 | Converge | Build it, verify it, ship it | `deliver.md` + code |
 
-Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead (see [Close the gate](#close-the-gate)).
+Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead, and a [grant](criteria.md#operating-modes) can waive them (see [Close the gate](#close-the-gate)).
 
 ## Sizing
 
@@ -54,7 +54,7 @@ Overrides: an item whose `depends_on` items aren't done or dropped waits on **it
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
@@ -76,10 +76,15 @@ Each phase doc's *In plain terms* section, where its template puts it: a few sen
 
 In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a log line: `- <date>: <phase> drafted` (or `<phase> revised`).
 
+### Park or ask
+
+Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), which clears the park.
+
 ### Close the gate
 
-Read the effective gate policy with `python3 -I scripts/board.py --policy <project>`.
+Read the policy and put questions to the user as [Park or ask](#park-or-ask) says.
 
+- **A `grant` that waives gates** (*Waives gates* `yes` in `workspace/grants/<grant>.md`): with nothing parked, log `- <date>: <phase> waived: grant: <its words>` instead of the skill's `approved` line, without a challenge, and finish as for `pass` with none below.
 - **`manual`:** report and ask as the skill's gate says, then stop.
 - **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
   - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.

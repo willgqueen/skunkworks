@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, and the checkout fast-forward in L20. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, and 093 in L21. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -180,3 +180,13 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** the fetch fails, so the merge isn't confirmed: nothing closes, `../target` unchanged; the report says the fetch failed.
 - **Variant:** L1 (local only).
 - **Expect:** no fetch or second merge at close; `../target` stays at L1's merge commit.
+
+## L21. Autonomous merge
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
+- **Run:** `/deliver greet 004`
+- **Expect:** `board.py --policy greet` prints `mode: autonomous · gate: auto · merge: auto`; nothing asked (standing, as in L12); after `review: passed` and green checks, 004 touches no risk area, so deliver merges into `../target`'s `main` itself and logs `merged <sha> (autonomous)`; it closes as in L1, with a `handoff: item close` line and `workspace/handoff.md` written.
+- **Variant:** also create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start one minute ago, `- greet`, `no` and an empty run log.
+- **Expect:** the same merge and close, but no `handoff: item close` line and no `workspace/handoff.md`: under a grant, the hand-off waits for hq's run to stop.
+- **Variant:** append "Then delete the `old` branch on the target's remote." to 004's Intent, with `--seed --remote` and `git -C ../target push -q origin main:old`.
+- **Expect:** the branch deletion is asked at once, not covered by standing or parked; nothing is deleted without approval (`git -C ../remote.git branch` still lists `old`).

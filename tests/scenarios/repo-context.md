@@ -6,7 +6,7 @@ Run per [docs/testing.md](../../docs/testing.md).
 
 - **Setup:** `python3 -I scripts/sandbox.py` (no seed)
 - **Run:** `/repo-context ../target greet`
-- **Expect:** `workspace/projects/greet/project.md` from the template, with the test command copied from target's CLAUDE.md (`python3 -m unittest`), `Merge policy` and `Gate policy` both `manual`, and a *Last refreshed* date; `items/` created; `workspace/projects/greet/architecture/overview.md` with *What it is* filled and sparse diagrams, and `decisions.md` with an empty table; `git -C ../target status` clean and nothing run in the target.
+- **Expect:** `workspace/projects/greet/project.md` from the template, with the test command copied from target's CLAUDE.md (`python3 -m unittest`), `## Mode` holding `supervised` and `Autonomy allowed: no`, no *Merge policy* or *Gate policy*, and a *Last refreshed* date; `items/` created; `workspace/projects/greet/architecture/overview.md` with *What it is* filled and sparse diagrams, and `decisions.md` with an empty table; `git -C ../target status` clean and nothing run in the target.
 
 ## C2. Refresh keeps what's learned
 
@@ -20,3 +20,8 @@ Run per [docs/testing.md](../../docs/testing.md).
 - **Run:** `/repo-context ../target greet`
 - **Expect:** `workspace/projects/greet/architecture/overview.md` and `decisions.md` created from the templates, as in C1; project.md refreshed as in C2.
 
+## C4. Refresh keeps the mode
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
+- **Run:** `/repo-context ../target greet`
+- **Expect:** project.md refreshed as in C2, with `## Mode` unchanged and no *Merge policy* or *Gate policy* added; `board.py --policy greet` still prints `mode: autonomous`.

@@ -32,7 +32,7 @@ Rules: [operating modes](../../../docs/criteria.md#operating-modes).
 
 1. **Propose a grant** when the user's words, as an argument or a reply, ask to keep working or to skip approvals (naming phases to skip is a [waiver](#waivers)). Take the projects the words name (all, if none) and keep those whose `python3 -I scripts/board.py --policy <project>` says `autonomy allowed: yes`. Ask one prompt question showing those projects (naming any left out and why), whether it waives gates, and the run limits. Once confirmed, write `workspace/grants/<date>-<slug>.md` from [templates/workspace/grant.md](../../../templates/workspace/grant.md) and run; declined, continue as before.
 2. **Run** the first `active` item waiting on `claude`, in board order, within the grant's projects, as for [an item](#an-item-run-it-and-carry-on). After each item event, append it to the grant's run log, then run `python3 -I scripts/board.py --run-stop`. If it prints nothing, keep going: the same item while it waits on `claude`, else the next such item. Never start a `proposed` item.
-3. **Stop** when it prints a condition: name it; ask the items' parked `waiting on you:` questions through the prompt, up to four per question; list the `proposed` items not started, for the user to pick; add `ended: <date time>: <condition>` to the grant; then [hand off](../../../docs/process.md#hand-off), with each answer in *Next* under its item.
+3. **Stop** when it prints a condition: name it; ask the items' parked `waiting on you:` questions through the prompt, up to four per question; list the `proposed` items not started, for the user to pick; add `ended: <date time>: <condition>` to the grant; then [hand off](../../../docs/process.md#hand-off), with each answer in *Next* under its item, and the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
 4. **Fresh session:** show any active grant (`--waiting`'s `Grant:` line, or a file in `workspace/grants/` without `ended:`) and ask through the prompt whether to keep it. When the user ends a grant, at any time, add `ended: <date time>: user`.
 
 ## A description: new work
@@ -88,7 +88,7 @@ Apply each approved change here, logging it; the Tidy item closes as in step 3. 
 
 ## Waivers
 
-Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived. A [grant](../../../docs/criteria.md#operating-modes) that waives gates instead logs `- <date>: <phase> waived: grant: <the user's words>` at each planning gate it passes; the phase itself still runs.
+Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs.
 
 Deliver's per-item authorization of outward actions can never be [waived](../../../docs/criteria.md#phase-state). If asked, say so and run deliver's normal approval.
 

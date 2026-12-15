@@ -15,6 +15,8 @@ workspace/
   .lock                       # the id lock, held by scripts/reserve_id.py
   inbox.md                    # raw ideas, not yet triaged
   handoff.md                  # latest handoff note, overwritten each time; shown by /hq, removed by a fresh session's /hq
+  grants/
+    <date>-<slug>.md          # one per grant, kept once ended (criteria.md#operating-modes)
   projects/
     <project>/                # one per repo or idea; slug matches the repo folder name
       project.md              # what it is, repo path(s), stack, learned conventions
@@ -67,7 +69,7 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `created` | new-item |
 | `<planning phase> drafted` / `<planning phase> revised` | discover, define, develop |
 | `<phase> reopened` | the phase skill, when revising an approved phase |
-| `<phase> waived: <reason>` | hq, only when the user explicitly waives a gate |
+| `<phase> waived: <reason>` / `<phase> waived: grant: <the user's words>` | hq, only when the user explicitly waives a gate; the phase skill, at a gate a [grant](criteria.md#operating-modes) waives |
 | `discover answers: <summary>` | discover, whenever the user answers open questions |
 | `<phase> approved` | the phase skill, on the user's approval |
 | `<phase> auto-approved: <reason>` | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
@@ -79,11 +81,11 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `check deferred to <NNN>: <check>` / `check deferred to <NNN> (from <origin NNN>): <check>` | deliver: the first in the original item, the second in the follow-up |
 | `PR opened <url>` | deliver |
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
-| `merged <sha>` | deliver |
+| `merged <sha>` / `merged <sha> (autonomous)` | deliver; `(autonomous)` when it merged under the [merge rule](criteria.md#merge-rule) |
 | `split: <choice>` / `split: child of <id>` / `re-kinded <old>→initiative: <signal>` | split; hq, on `tidy backlog` grouping (`child of`) |
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
-| `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's |
+| `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's; `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `corrections`, `stale spec` or `fill` |
 | `ledger: <note>` | anyone: an optional note for the change ledger |

@@ -2,7 +2,7 @@
 
 A reference for every skill in [`.claude/skills/`](../.claude/skills/). Each one is invoked as `/<name>`, and Claude also picks one up on its own when a request matches its description. For task-based recipes, see [how-to.md](how-to.md). For the rules skills apply, see [process.md](process.md) and [criteria.md](criteria.md).
 
-Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it.
+Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it or a [grant](criteria.md#operating-modes) waives it. Under mode `autonomous` or a grant, it [parks](process.md#park-or-ask) questions for you instead of asking.
 
 ## hq
 
@@ -72,7 +72,7 @@ Sets up the [standard CI](ci.md) in a GitHub repo.
 
 ## repo-context
 
-Builds or refreshes a project's `project.md` and `architecture/` folder from a target repo, read-only.
+Builds or refreshes a project's `project.md` and `architecture/` folder from a target repo, read-only. New projects start `supervised`; a refresh keeps the project's mode.
 
 | | |
 |---|---|
@@ -128,17 +128,17 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 | **Asks** | The constraints and quality attributes it can't find, and confirmation of recorded drivers it reuses |
 | **Calls** | develop, when an item is named and develop isn't the caller |
 | **Agents** | architect (drafts), then researcher, one per option with facts to check, in parallel |
-| **Gate** | You choose an option (or "explain more"); nothing is recorded before you choose. Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
+| **Gate** | You choose an option (or "explain more"), or the choice is [parked](process.md#park-or-ask) with its report; nothing is recorded before you choose. Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
 
 ## deliver
 
-The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't. Resumable.
+The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off) (under a grant, hq does when the run stops). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't. Resumable.
 
 | | |
 |---|---|
 | **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` |
 | **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule) |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).
