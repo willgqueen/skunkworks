@@ -10,11 +10,11 @@ The front door: shows the board and routes work to the other skills. The board f
 
 | | |
 |---|---|
-| **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to triage the inbox, to see what changed (`ledger`), to calibrate and tidy (`tidy`), or to consolidate the backlog (`tidy backlog`) |
+| **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to have Claude keep working under a [grant](criteria.md#operating-modes), to triage the inbox, to see what changed (`ledger`), to calibrate and tidy (`tidy`), or to consolidate the backlog (`tidy backlog`) |
 | **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `inbox`, `tidy [backlog]`, or `ledger [range] [project]` |
 | **Calls** | new-item, discover, define, develop, deliver |
 | **Agents** | researcher and Explore, in parallel, when advancing several items or gathering `tidy` evidence |
-| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired |
+| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired. Under a grant it moves on to the next item, and stops when the run does |
 
 ## new-item
 

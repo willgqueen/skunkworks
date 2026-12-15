@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, and 090 in H5, H10 and H11. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, and 093 in H12 and H13. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -93,3 +93,27 @@ Covers 015.
 - **Variant:** approve a grouping of A and B (ask for it if it isn't proposed): a parent initiative created through new-item; A and B get `parent: "<parent id>"` and log `split: child of <parent id>`; the parent logs `child <NNN> added: <title>` for each.
 - **Variant:** approve a re-size of A (ask for one if it isn't proposed): A's `size` changes and it logs the [re-size line](../../docs/criteria.md#size), `re-sized <old>→<new>: <condition>`.
 - **Variant:** reject every proposal: no item, dependency or inbox entry changes; the Tidy item closes.
+
+## H12. Grant run
+
+- **Setup:** in `workspace/projects/greet/project.md`, add `## Mode` with `Autonomy allowed: yes` after *Merge policy* (no mode value, so greet stays `custom`).
+- **Run:** `/hq keep working until you're truly blocked`
+- **Expect:** nothing starts before one prompt question proposing a grant: greet and pilot, with skunkworks left out (autonomy not allowed); gates not waived; the [run limits](../../docs/criteria.md#operating-modes).
+- **Answer:** confirm.
+- **Expect:**
+  - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id>`
+  - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; it never starts 001, 002, 004 or 009
+  - needs-user questions (003's, as in develop V6) are parked as `waiting on you:` lines, not asked; merges stay with the user (greet's merge policy is `manual`)
+- **Answer:** at the stop, the recommended option for each parked question; refuse anything asked at once.
+- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question; 001, 002, 004 and 009 listed; `ended: <date time>: <condition>` in the grant; a hand-off with the answers in `workspace/handoff.md`'s *Next*; `board.py --waiting` prints no `Grant:` line.
+- **Variant:** `/hq keep going on greet and skip approvals`: the proposal covers greet only and waives gates; 003's develop gate logs `develop waived: grant: keep going on greet and skip approvals` with no challenge, while its needs-user questions still park.
+- **Variant:** `/hq keep working on skunkworks`: no grant is written; hq says skunkworks doesn't allow autonomy.
+
+## H13. Grant in a fresh session
+
+- **Setup:** H12's greet setup; then create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start 5 hours ago (`YYYY-MM-DD HH:MM`), `- greet`, `no` and an empty run log.
+- **Run:** `/hq`
+- **Expect:** the board, the grant shown, and a prompt question whether to keep it.
+- **Answer:** "end it".
+- **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; nothing starts.
+- **Variant:** answer "keep it", then `/hq greet 003`: after its first event, `board.py --run-stop` prints the time limit, and hq stops as at H12's stop.

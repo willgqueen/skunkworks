@@ -78,7 +78,7 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 
 ### Close the gate
 
-Read project.md's *Gate policy* (missing means `manual`).
+Read the effective gate policy with `python3 -I scripts/board.py --policy <project>`.
 
 - **`manual`:** report and ask as the skill's gate says, then stop.
 - **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
