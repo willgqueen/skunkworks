@@ -14,7 +14,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
 
 ## 1. Load and check readiness
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item).
+- [Resolve the item](../../../docs/process.md#resolve-the-item), after dropping a trailing `(from /hq run)` ([step 7](#7-merge-and-close)).
 - Read `project.md`, `item.md`, `define.md`, `develop.md` and `deliver.md`, where they exist, and the effective policy: `python3 -I scripts/board.py --policy <project>`.
 - Put questions to the user as [Park or ask](../../../docs/process.md#park-or-ask) says. A destructive or [hard-to-reverse](../../../docs/criteria.md#building-blocks) operation always stops and asks now, in [every mode](../../../docs/criteria.md#operating-modes).
 - **Ready** means:
@@ -137,8 +137,8 @@ If the merge rule doesn't allow it, report that the PR (or branch) is ready for 
    - re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`
    - dropped: the line is removed
 
-   Under a `grant`, 6 and 7 aren't asked: re-tag each ask `scope:<project>` as above, and list the *Conventions learned* offers in *Outcome*; hq's stop puts both in the hand-off.
-8. [Hand off](../../../docs/process.md#hand-off) (trigger: item close), unless the policy shows a `grant`: then the hand-off [waits](../../../docs/criteria.md#context) for hq's run to stop.
+   When questions [park](../../../docs/process.md#park-or-ask), 6 and 7 aren't asked: re-tag each ask `scope:<project>` as above, and list the *Conventions learned* offers in *Outcome*. Both go in the report and in the hand-off's *Pending with the user* (step 8's, or hq's run stop).
+8. [Hand off](../../../docs/process.md#hand-off) (trigger: item close), unless the call ended with `(from /hq run)` (hq's grant run): then the hand-off [waits](../../../docs/criteria.md#context) for that run's stop.
 
 ## 8. Investigations
 

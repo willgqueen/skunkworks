@@ -78,13 +78,13 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 
 ### Park or ask
 
-Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), which clears the park.
+Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which the skill applies on its next run; any later line clears the park.
 
 ### Close the gate
 
 Read the policy and put questions to the user as [Park or ask](#park-or-ask) says.
 
-- **A `grant` that waives gates** (*Waives gates* `yes` in `workspace/grants/<grant>.md`): with nothing parked, log `- <date>: <phase> waived: grant: <its words>` instead of the skill's `approved` line, without a challenge, and finish as for `pass` with none below.
+- **A `grant` that waives gates** (`--policy` prints `waives gates: yes`): with nothing parked, log `- <date>: <phase> waived: grant: <its words>` instead of the skill's `approved` line, without a challenge, and finish as for `pass` with none below.
 - **`manual`:** report and ask as the skill's gate says, then stop.
 - **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
   - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.

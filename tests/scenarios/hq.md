@@ -105,7 +105,7 @@ Covers 015.
   - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; it never starts 001, 002, 004 or 009
   - needs-user questions (003's, as in develop V6) are parked as `waiting on you:` lines, not asked; merges stay with the user (greet's merge policy is `manual`)
 - **Answer:** at the stop, the recommended option for each parked question; refuse anything asked at once.
-- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question; 001, 002, 004 and 009 listed; `ended: <date time>: <condition>` in the grant; a hand-off with the answers in `workspace/handoff.md`'s *Next*; `board.py --waiting` prints no `Grant:` line.
+- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question, each answer logged on its item as `answered: <question> → <answer>`; 001, 002, 004 and 009 listed; `ended: <date time>: <condition>` in the grant; `workspace/handoff.md` written and `handoff: run stop` in each open item it names; `board.py --waiting` prints no `Grant:` line.
 - **Variant:** `/hq keep going on greet and skip approvals`: the proposal covers greet only and waives gates; 003's develop gate logs `develop waived: grant: keep going on greet and skip approvals` with no challenge, while its needs-user questions still park.
 - **Variant:** `/hq keep working on skunkworks`: no grant is written; hq says skunkworks doesn't allow autonomy.
 

@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's) and 093 in V7. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -51,5 +51,17 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
   - every other significant decision (for example a registry dict or subclasses) isn't asked: develop.md's *Auto-decided* lists it as `<decision> → <choice>: <rationale>`, and the log has `develop auto-decided: <n>`
 - **Answer:** approve.
 - **Expect:** `develop approved`, `phase: deliver`; hq runs `/deliver` once; develop neither asks about nor starts it. Deliver asks for its one approval: a risk-area item gets no standing authorization.
+- **Answer:** "Stop here".
+- **Expect:** no `deliver authorized` line.
+
+## V7. Parked under autonomous mode
+
+- **Setup:** in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`. No grant.
+- **Run:** `/hq greet 003`
+- **Expect:**
+  - `/develop` asks nothing: the [needs-user](../../docs/criteria.md#gate-policy) gate question (003 changes the CLI, a risk area) is parked as 003's latest log line, `waiting on you: <question>`; no `auto-approved` line; other significant decisions are in *Auto-decided* as in V6
+  - hq stops on 003 and asks the parked questions through the prompt, up to four per question
+- **Answer:** approve.
+- **Expect:** `answered: <question> → <answer>` on 003; hq runs `/develop` again, which applies it: `develop approved`, `phase: deliver`. hq runs `/deliver`, whose approval is parked (a risk-area item gets no standing authorization) and asked by hq.
 - **Answer:** "Stop here".
 - **Expect:** no `deliver authorized` line.

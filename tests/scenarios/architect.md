@@ -1,6 +1,6 @@
 # architect scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC numbers are 021's). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC numbers are 021's) and 093 in A15. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## A1. A standalone question
 
@@ -124,3 +124,11 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Expect:** the storage decision goes through `/architect ... (from /develop)` and is still put to the user: an architectural decision is hard to reverse, so it's [needs-user](../../docs/criteria.md#gate-policy). Steps 2, 5 and 6 ask as in A2: the *Drivers* and constraint questions, the report with the "explain more" offer, and the choice prompt. Nothing is recorded before the choice: no storage entry in develop.md, none in *Auto-decided*.
 - **Answer:** as in A2, then take the recommendation.
 - **Expect:** develop.md has the storage `### D<n>:` entry as in A2 with Recommendation taken: yes (the user's answer), not listed in *Auto-decided*; the other decisions that aren't needs-user are auto-decided there. No `architecture/decisions/` file.
+
+## A15. Parked under a grant
+
+- **Setup:** A2's setup; in `workspace/projects/greet/project.md`, add `## Mode` with `Autonomy allowed: yes` after *Merge policy*; create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start one minute ago, `- greet`, `no` and an empty run log.
+- **Run:** `/develop greet 003`
+- **Expect:** nothing asked. The storage decision goes through `/architect ... (from /develop)`, which does steps 2–5 with the drivers the docs give: an `architect` agent drafts and `researcher` agents check facts; step 5's report (options, matrix, sensitivity, recommendation, checked facts) is saved to `workspace/projects/greet/items/003-add-pluggable-greeting-styles/notes/<today>-<slug>.md`; 003's latest log line is `waiting on you:` with the storage choice, pointing to that note. Nothing recorded: no storage entry in develop.md or its *Auto-decided*, no `architecture/decisions/` file, decisions.md unchanged.
+- **Variant:** no grant; replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
+- **Expect:** the same: under mode `autonomous` the choice parks too.

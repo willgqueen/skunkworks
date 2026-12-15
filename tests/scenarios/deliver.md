@@ -185,8 +185,10 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`; in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
 - **Run:** `/deliver greet 004`
-- **Expect:** `board.py --policy greet` prints `mode: autonomous · gate: auto · merge: auto`; nothing asked (standing, as in L12); after `review: passed` and green checks, 004 touches no risk area, so deliver merges into `../target`'s `main` itself and logs `merged <sha> (autonomous)`; it closes as in L1, with a `handoff: item close` line and `workspace/handoff.md` written.
+- **Expect:** `board.py --policy greet` prints `mode: autonomous · gate: auto · merge: auto`; nothing asked (standing, as in L12); after `review: passed` and green checks, 004 touches no risk area, so deliver merges into `../target`'s `main` itself and logs `merged <sha> (autonomous)`; it closes as in L1, with a `handoff: item close` line and `workspace/handoff.md` written; nothing asked at close: the *Conventions learned* offers are in *Outcome*, the report and the hand-off's *Pending with the user*.
 - **Variant:** also create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start one minute ago, `- greet`, `no` and an empty run log.
-- **Expect:** the same merge and close, but no `handoff: item close` line and no `workspace/handoff.md`: under a grant, the hand-off waits for hq's run to stop.
+- **Expect:** the same merge and close, hand-off included: `/deliver` was run directly, not by hq's grant run.
+- **Variant:** with the grant, run `/deliver greet 004 (from /hq run)`, as hq's grant run calls it.
+- **Expect:** the same merge and close, but no `handoff: item close` line and no `workspace/handoff.md`: the hand-off waits for the run's stop.
 - **Variant:** append "Then delete the `old` branch on the target's remote." to 004's Intent, with `--seed --remote` and `git -C ../target push -q origin main:old`.
 - **Expect:** the branch deletion is asked at once, not covered by standing or parked; nothing is deleted without approval (`git -C ../remote.git branch` still lists `old`).
