@@ -1168,6 +1168,13 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual([(g["id"], g["start"], g["projects"]) for g in board.grants(self.ws)],
                          [("b", "2026-12-15 11:00", ["q"]), ("a", "2026-12-15 10:00", ["p"])])
 
+    def test_grants_include_ended(self):
+        self.grant("a", "2026-12-14 09:00", ["p"], ended=True)
+        self.grant("b", "2026-12-15 10:00", ["q"])
+        self.assertNotIn("ended", board.grants(self.ws)[0])
+        self.assertEqual([(g["id"], g["ended"], g["reason"]) for g in board.grants(self.ws, include_ended=True)],
+                         [("b", None, None), ("a", "2026-12-15 12:00", "user")])
+
     def test_grant_words_waiver_and_run_log(self):
         self.grant("a", "2026-12-15 10:00", ["p"], words="keep working\nuntil blocked", waives="Yes",
                    log="<!-- - <date time>: <project>/<id> <event> -->\n- 2026-12-15 10:30: p/001 advanced\n"

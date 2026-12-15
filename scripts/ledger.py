@@ -2,7 +2,8 @@
 
 One entry per committed task or merge (from item logs and deliver.md tasks),
 grouped under its item. Items without such lines get one entry from their
-Outcome. See docs/how-to.md#see-what-changed.
+Outcome. Grants are listed by their start, never in the changelog. See
+docs/how-to.md#see-what-changed.
 
 Usage:
     python3 -I scripts/ledger.py [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--project P]
@@ -52,8 +53,8 @@ def entries(workspace):
                     changes.append(committed[n])
                 if ref not in [r for _, r in committed[n][1]]:
                     committed[n][1].append((date, ref))
-            elif m := re.match(r"merged (\S+)", line):
-                changes.append(("Merged", [(date, m.group(1))]))
+            elif m := re.match(r"merged (\S+)( \(autonomous\))?", line):
+                changes.append(("Merged" + (m.group(2) or ""), [(date, m.group(1))]))
             elif line.startswith("ledger: "):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
@@ -66,7 +67,7 @@ def entries(workspace):
         decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "status": meta["status"],
-                      "merged": any(s == "Merged" for s, _ in changes), "repos": meta.get("repos", ""), "changes": changes,
+                      "merged": any(s.startswith("Merged") for s, _ in changes), "repos": meta.get("repos", ""), "changes": changes,
                       "notes": notes, "decisions": decisions, "date": max(d for _, cs in changes for d, _ in cs)})
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
@@ -84,8 +85,9 @@ SENSITIVE = re.compile("|".join([
 ]))
 
 
-def render(items, since=None, until=None, project=None):
-    out = []
+def render(items, since=None, until=None, project=None, grants=()):
+    """grants: board.grants(..., include_ended=True); their words are never shown."""
+    blocks = []
     for i in items:
         changes = []  # (date of the latest in-range commit, summary, in-range shas)
         for summary, commits in i["changes"]:
@@ -95,12 +97,19 @@ def render(items, since=None, until=None, project=None):
         if not changes or (project and i["project"] != project):
             continue
         repos = ", ".join(re.findall(r"[\w.-]+", i["repos"] or "")) or "no repo"
-        out.append(f"## {max(c[0] for c in changes)} · {i['project']} · {repos} · {i['id']} {i['title']} ({i['kind']}, {i['size']})")
+        out = [f"## {max(c[0] for c in changes)} · {i['project']} · {repos} · {i['id']} {i['title']} ({i['kind']}, {i['size']})"]
         out += [f"- {d} {summary}" + (f" ({ref})" if ref else "") for d, summary, ref in changes]
         out += [f"- Decision: {d}" for d in i["decisions"]]
         out += [f"- Note: {n}" for n in i["notes"]]
-        out.append("")
-    return "\n".join(out) or "No changes in range."
+        blocks.append((i["date"], out))
+    for g in grants:
+        day = g["start"][:10]
+        if (since and day < since) or (until and day > until) or (project and project not in g["projects"]):
+            continue
+        end = f"ended {g['ended']}" + (f": {g['reason']}" if g["reason"] else "") if g["ended"] else "active"
+        blocks.append((day, [f"## {day} · {', '.join(g['projects']) or 'no project'} · Grant", f"- {g['start']}, {end}"]))
+    blocks.sort(key=lambda b: b[0], reverse=True)
+    return "\n".join(line for _, out in blocks for line in out + [""]) or "No changes in range."
 
 
 def write_changelog(items, path, item=None):
@@ -203,7 +212,7 @@ def main():
             return 1
         print("CHANGELOG.md written")
     else:
-        print(render(items, a.since, a.until, a.project))
+        print(render(items, a.since, a.until, a.project, board.grants(workspace, include_ended=True)))
     return 0
 
 

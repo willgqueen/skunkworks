@@ -369,22 +369,26 @@ def section(text, name):
     return [line.strip() for line in m.group(1).splitlines() if line.strip()] if m else None
 
 
-def grants(workspace):
+def grants(workspace, include_ended=False):
     """Active grants (no `ended:` line) in workspace/grants/, newest start first. `log` holds the run log's
-    (date time, <project>/<id>, event) entries."""
+    (date time, <project>/<id>, event) entries. With include_ended, ended grants too, and every grant has
+    `ended` and `reason` (None while active)."""
     found = []
     for path in sorted((workspace / "grants").glob("*.md")):
         try:
             text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S)
         except (UnicodeDecodeError, OSError):
             continue
-        if re.search(r"^ended:", text, re.M):
+        ended = re.search(r"^ended:\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})?:?\s*(.*)$", text, re.M)
+        if ended and not include_ended:
             continue
         projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
         waives = (section(text, "Waives gates") or [""])[0].casefold() == "yes"
         log = [m.groups() for line in section(text, "Run log") or [] if (m := RUN_LOG_LINE.match(line))]
         found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
                       "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log})
+        if include_ended:
+            found[-1].update(ended=ended and (ended.group(1) or "?"), reason=ended and ended.group(2).strip())
     return sorted(found, key=lambda g: g["start"], reverse=True)
 
 

@@ -43,7 +43,7 @@ Main-session calls exit immediately, so deliver can still push and merge after i
 
 **It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell at all: only `implementer`, which never sees web pages, MCP results or PR text. The guard catches its mistakes. Full containment would need the Claude Code sandbox, which is off.
 
-Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
+Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user, and any active grant, survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
 
 A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` (`--prune`, at most once an hour by `FETCH_HEAD`'s age, 5-second limit) and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when even, or on any failure, it prints nothing.
 

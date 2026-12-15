@@ -101,6 +101,46 @@ class Ledger(unittest.TestCase):
         self.assertEqual(ledger.render(list(self.items.values()), project="other"), "No changes in range.")
 
 
+class Grants(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        (self.ws / "grants").mkdir()
+        for stem, start, projects, ended in [
+                ("2026-12-10-a", "2026-12-10 09:00", ["p"], "ended: 2026-12-10 13:00: 3 items parked"),
+                ("2026-12-15-b", "2026-12-15 10:00", ["p", "q"], ""),
+                ("2026-12-12-c", "2026-12-12 08:00", ["q"], "ended: 2026-12-12 09:00: user")]:
+            (self.ws / f"grants/{stem}.md").write_text(
+                f"# Grant\n\n## Words\nsecret plans\n\n## Start\n{start}\n\n## Projects\n"
+                + "".join(f"- {p}\n" for p in projects) + f"\n## Ended\n<!-- ended: <date time>: <reason> -->\n{ended}\n")
+        (self.ws / "projects/p/items/001-x").mkdir(parents=True)
+        (self.ws / "projects/p/items/001-x/item.md").write_text(
+            item_md("001", "active", ["merged abc1234 (autonomous)"]).replace("2026-10-02", "2026-12-11"))
+        self.grants = ledger.board.grants(self.ws, include_ended=True)
+
+    def render(self, **kw):
+        return ledger.render(ledger.entries(self.ws), grants=self.grants, **kw)
+
+    def test_active_and_ended_dated_by_start(self):
+        self.assertEqual(self.render(), "## 2026-12-15 · p, q · Grant\n- 2026-12-15 10:00, active\n\n"
+                         "## 2026-12-12 · q · Grant\n- 2026-12-12 08:00, ended 2026-12-12 09:00: user\n\n"
+                         "## 2026-12-11 · p · r · 001 T001 (feature, M)\n- 2026-12-11 Merged (autonomous) (abc1234)\n\n"
+                         "## 2026-12-10 · p · Grant\n- 2026-12-10 09:00, ended 2026-12-10 13:00: 3 items parked\n")
+
+    def test_range_and_project(self):
+        out = self.render(since="2026-12-11", until="2026-12-14", project="q")
+        self.assertEqual(out, "## 2026-12-12 · q · Grant\n- 2026-12-12 08:00, ended 2026-12-12 09:00: user\n")
+        self.assertEqual(self.render(since="2026-12-16"), "No changes in range.")
+        self.assertNotIn("Grant", self.render(project="r"))
+
+    def test_words_never_shown(self):
+        self.assertNotIn("secret plans", self.render())
+
+    def test_autonomous_merge_counts_as_merged(self):
+        self.assertTrue(ledger.entries(self.ws)[0]["merged"])
+
+
 def item_md(id_, status, log):
     return (f"---\nid: \"{id_}\"\ntitle: T{id_}\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n"
             f"repos: [r]\ncreated: 2026-10-01\nupdated: 2026-10-03\n---\n\n## Log\n" + "".join(f"- 2026-10-02: {l}\n" for l in log))
@@ -184,6 +224,17 @@ class Changelog(unittest.TestCase):
         first = self.out.read_text()
         self.run_main("--changelog", "--item", "085")
         self.assertEqual(self.out.read_text(), first)
+
+    def test_changelog_leaves_grants_out(self):
+        (self.ws / "grants").mkdir()
+        (self.ws / "grants/2026-10-02-run.md").write_text(
+            "# Grant\n\n## Words\nkeep going\n\n## Start\n2026-10-02 10:00\n\n## Projects\n- skunkworks\n\n## Ended\n")
+        self.assertEqual(self.run_main("--changelog")[0], 0)
+        self.assertNotIn("Grant", self.out.read_text())
+        with mock.patch.object(sys, "argv", ["ledger.py", "--workspace", str(self.ws)]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            ledger.main()
+        self.assertIn("## 2026-10-02 · skunkworks · Grant\n- 2026-10-02 10:00, active", out.getvalue())
 
     def test_without_item_only_done_or_merged(self):
         self.assertEqual(self.run_main("--changelog")[0], 0)

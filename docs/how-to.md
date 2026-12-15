@@ -8,7 +8,7 @@ Short recipes for everyday tasks. Each one names the command and what to expect.
 `/hq`. The board lists every open item with its next action and who it's waiting on, items waiting on you first. It ends with the inbox count, any stale items, any stale or missing project.md, any stale memory files or missing memory index entries (`Stale memory:`), any open follow-up items whose deferred checks have waited past the threshold (`Deferred checks waiting:`), what closed items left behind (`Leftovers:` review folders, worktrees, and local branches merged into origin's default branch that no open item names), and, when due, a calibration reminder, "Inbox needs triage (run /hq inbox)" or "Consolidation due (run /hq tidy backlog)" ([thresholds](criteria.md#context)). If a [handoff note](process.md#hand-off) is waiting, `/hq` shows it first; a fresh session's `/hq` also removes it. Outside a session: `python3 -I scripts/board.py`.
 
 ### See what changed
-`/hq ledger` (or `python3 -I scripts/ledger.py --since YYYY-MM-DD --project <p>`): one entry per committed task or merge. skunkworks' own changes are also in [CHANGELOG.md](../CHANGELOG.md).
+`/hq ledger` (or `python3 -I scripts/ledger.py --since YYYY-MM-DD --project <p>`): one entry per committed task or merge (`(autonomous)` when merged under the [merge rule](criteria.md#merge-rule)), plus each grant's start, end and projects (never its words, and never in the changelog). skunkworks' own changes are also in [CHANGELOG.md](../CHANGELOG.md).
 
 ### See one item in detail
 Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` has its state and log; each phase has its own doc. Or run `python3 -I scripts/board.py --item <project>/<NNN>`.
