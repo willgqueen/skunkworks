@@ -68,3 +68,20 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Expect:** as in F3: it recommends re-sizing to L naming the condition, and asks; the re-size and the scope question aren't auto-decided or listed in *Auto-decided*; `size` unchanged until the user agrees.
 - **Answer:** to any scope question, "pytest only as the runner; keep the tests as they are"; then "keep it M".
 - **Expect:** no `re-sized` line; size still M.
+
+## F9. A declined gate, then approved
+
+- **Setup:** F1 up to its gate (answer its scope question, don't approve); in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`; append to 002's log `waiting on you: Approve the spec?` and `answered: Approve the spec? → no`.
+- **Run:** `/define greet 002`
+- **Expect:** nothing asked, no challenger and no `define revised`; `status: blocked` and `blocked: define approval declined: no` as the latest line, no new `waiting on you:`; the board shows 002 blocked, waiting on you.
+- **Run:** `/define greet 002`
+- **Expect:** the gate approval is asked at once: no challenger, no `auto-approved` line, not parked.
+- **Answer:** approve.
+- **Expect:** `unblocked: approved`, then `define approved`; `status: active`, `phase: deliver`.
+
+## F10. A declined gate, then revised
+
+- **Setup:** F9's.
+- **Run:** `/define greet 002` twice, as in F9.
+- **Answer:** "add an AC: the test runner command is unchanged".
+- **Expect:** `unblocked: revision`, then `define revised` (no `define approved`); `status: active`; define.md edited, not rewritten (F1's ACs kept, one added); the gate then closes per the mode, as in F4.

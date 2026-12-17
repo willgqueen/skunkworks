@@ -62,6 +62,8 @@ Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architec
 
 Resolve the item from `<project> <id or slug>`. If no item is named and exactly one item in the conversation's project has `status: active`, use it; otherwise list the candidates and ask.
 
+In `/discover`, `/define` and `/develop` only: if the item has `status: blocked` and its latest `blocked:` line is `blocked: <phase> approval declined: …`, ask the gate approval at once, never challenged, auto-approved or parked. A yes sets `status: active`, logs `- <date>: unblocked: approved` and runs the skill's approval step; changes set `status: active`, log `- <date>: unblocked: revision` and are a [revision](#revision); a no leaves it blocked.
+
 ### Revision
 
 If `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`, unless an `answered:` approval sends it to the approval step ([Park or ask](#park-or-ask)). Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
@@ -82,7 +84,7 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 
 Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which returns the item to Claude for the skill to apply on its next run; any later line clears the park. A parked deliver approval's question lists its outward actions. The skill applies each `answered:` line logged since its park where its question arose:
 
-- **A gate approval:** yes goes to the skill's approval step, which logs its approval line; an answer with changes is a [revision](#revision).
+- **A gate approval:** yes goes to the skill's approval step, which logs its approval line; an answer with changes is a [revision](#revision). A plain no, declining without asking for changes, sets `status: blocked` and logs `- <date>: blocked: <phase> approval declined: <answer>`, without parking it again; the next run asks it at once ([Resolve the item](#resolve-the-item)).
 - **A deliver approval:** yes logs `- <date>: deliver authorized: <exactly the actions the question listed>`; a qualified answer authorizes only what it accepts. Declined, set `status: blocked` and log `- <date>: blocked: deliver approval declined: <answer>`, without parking it again; the user running `/deliver` and approving resolves it.
 
 ### Close the gate
