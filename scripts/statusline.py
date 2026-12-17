@@ -1,5 +1,5 @@
-"""Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while a grant is active and
-within its time limit), and a hand-off nudge at the fill threshold.
+"""Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while the newest grant is active
+and not lapsed), and a hand-off nudge at the fill threshold.
 
 The threshold is the fill trigger in docs/criteria.md (Context, Hand off bullet).
 Never fails: unknown or malformed input still prints a line and exits 0.

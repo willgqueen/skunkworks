@@ -159,8 +159,8 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, logged `<phase> waived: grant: <the user's words>`, while needs-user questions still park.
   - Run log: hq appends `- YYYY-MM-DD HH:MM: <project>/<id> <event>`: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question was parked), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
   - **Carry-on:** whenever an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude, in board order, within the grant's projects. It never starts `proposed` items; it lists them at the run's stop.
-- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), **4** hours have passed since its start (T) *(provisional)*, or its start is unreadable or in the future. `run_stop()` in board.py computes it.
-- **Ending:** when the user ends it, the run stops or it lapses, add `ended: <date time>: <reason>` to the grant. At the stop, hq names the condition, asks the parked questions and lists the `proposed` items.
+- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), **4** hours have passed since its start (T) *(provisional)*, or it has otherwise [lapsed](#operating-modes) (*Grant*). `run_stop()` in board.py computes it.
+- **Ending:** add `ended: <date time>: <reason>` to the grant: `user` when the user ends it, `lapsed: <why>` when it lapses, otherwise the run's stop condition. At the stop, hq names the condition, asks the parked questions and lists the `proposed` items.
 
 ## Definitions of done
 

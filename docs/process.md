@@ -67,7 +67,7 @@ In `/discover`, `/define` and `/develop` only: if the item has `status: blocked`
 
 ### Revision
 
-If `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`, unless an `answered:` approval sends it to the approval step ([Park or ask](#park-or-ask)). Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
+An `answered:` approval skips this step and goes to the approval step ([Park or ask](#park-or-ask)). Otherwise, if `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`. Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
 
 ### Size check
 
