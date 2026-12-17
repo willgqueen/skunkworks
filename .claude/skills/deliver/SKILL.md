@@ -25,7 +25,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
 
   If the item isn't ready, say what's missing and stop.
 - **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. `deliver authorized` lines add up (separate approvals are separate lines); a `standing authorization lapsed` line ends only the standing one: push isn't authorized until the user approves (then log a normal `deliver authorized: <actions>`).
-- **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop.
+- **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop. A `blocked: deliver approval declined:` cause is resolved only by asking [step 2](#2-plan-and-approve)'s approval at once, never parked or standing-authorized: a yes logs `unblocked: approved`, then `deliver authorized: <actions>` (a qualified answer authorizes only what it accepts); a no leaves it blocked.
 
 Refer to acceptance criteria as **AC1, AC2, …**, numbered by their order in define.md.
 
@@ -97,7 +97,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 ## 6. Publish and review
 
 - **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit `ci-v<n+1>` (`git tag -a ci-v<n+1> -m 'ci-v<n+1>' <merge sha>`) and push the tag; include that in the item's authorized actions ([docs/ci.md](../../../docs/ci.md#rules)).
-- **Before every push** (fix re-pushes included), under a standing authorization, re-check that the item is still [low-risk](../../../docs/criteria.md#gate-policy). If it isn't, the authorization lapses: log `- <date>: waiting on you: standing authorization lapsed: <why>`, push nothing and ask as usual.
+- **Before every push** (fix re-pushes included), under a standing authorization, re-check that the item is still [low-risk](../../../docs/criteria.md#gate-policy). If it isn't, the authorization lapses: log `- <date>: waiting on you: standing authorization lapsed: <why>; approve <actions>` (the outward actions it asks for), push nothing and ask as usual.
 - **skunkworks items:**
   - before every push (including re-pushes after fixes), in the worktree:
     1. regenerate the changelog (`python3 -I scripts/ledger.py --changelog --item <id>`). It exits 1 without writing when a commit on the branch has no `task <n> committed` line, or when it prints `can't check: <why>`; then log the missing task lines (or fix the cause) and regenerate

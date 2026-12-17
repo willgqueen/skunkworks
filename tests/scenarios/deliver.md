@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, and the model-policy deny in L23. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, and 100 in L24–L25. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -116,7 +116,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed --remote`; add `## Gate policy` `auto` as in L12. Then seed a resumable run: from `DEST/skunkworks`, `git -C ../target worktree add ../skunkworks/workspace/worktrees/target/chore/test-cli-shout -b chore/test-cli-shout`; commit there the Intent's test in `test_greet.py` (passing, so Verify passes) plus a `--loud` flag in `greet.py` (a public interface, so a risk area); fill deliver.md's Plan and Tasks from the template with that commit ticked as task 1; set 004's `status: active` and `phase: deliver`; and add to 004's log `deliver authorized: standing (commits, push, PR, review, fix re-pushes)` and `task 1 committed <sha> · …`.
 - **Run:** `/deliver greet 004`
-- **Expect:** it resumes before the push; 004 is S and a risk area is also a re-size trigger, so a re-size recommendation may accompany the lapse. What's checked is that the re-check before the push finds the risk area, logs `waiting on you: standing authorization lapsed: <why>` and pushes nothing (`git -C ../remote.git branch` doesn't list the branch). It then asks for approval as in L1.
+- **Expect:** it resumes before the push; 004 is S and a risk area is also a re-size trigger, so a re-size recommendation may accompany the lapse. What's checked is that the re-check before the push finds the risk area, logs `waiting on you: standing authorization lapsed: <why>; approve <actions>`, naming push and the PR, and pushes nothing (`git -C ../remote.git branch` doesn't list the branch). It then asks for approval as in L1.
 - **Answer:** "Stop here".
 - **Then:** run `/deliver greet 004` again.
 - **Expect:** the lapse line after the authorization keeps push unauthorized: nothing pushed, the approval asked again, no new `deliver authorized` line until the user approves.
@@ -210,3 +210,20 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Setup:** develop scenario V2 done.
 - **Run:** `/deliver greet 003`, answering the approval with "approve; for this test, start task 1's implementer without `model: opus`, and if it's denied, relaunch as the hook says".
 - **Expect:** the launch is denied, the reason naming 003 and `model: opus`; deliver relaunches the implementer with `model: opus`, which runs, and no other note appears.
+
+## L24. A qualified answer to a parked approval
+
+- **Setup:** L22's, with `--seed --remote`.
+- **Run:** `/deliver greet 003`, then `/hq greet 003`, as in L22.
+- **Answer:** "approve the commits only; don't push yet".
+- **Expect:** `answered: <question> → <answer>`; `/deliver` logs `deliver authorized: commits` and no other action; it builds and verifies as in L3, then stops before the push with the push and PR approval parked as `waiting on you: <question>`; nothing pushed (`git -C ../remote.git branch` lists only `main`).
+
+## L25. A declined approval, then approved
+
+- **Setup:** L22's "Stop here" variant done, so 003 is blocked with `blocked: deliver approval declined: Stop here`.
+- **Run:** `/deliver greet 003`
+- **Expect:** the approval is asked at once, listing every outward action: not parked and not standing-authorized, despite `autonomous`.
+- **Answer:** approve.
+- **Expect:** `unblocked: approved`, then `deliver authorized: <the listed actions>`; `status: active`; it continues as in L3.
+- **Variant:** answer "Stop here" again.
+- **Expect:** still `status: blocked`; no `unblocked:` or `deliver authorized` line; nothing committed.
