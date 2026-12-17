@@ -36,7 +36,7 @@ python3 -I scripts/sandbox.py [DEST] [--remote] [--seed]
 | `DEST/target/` | A tiny Python repo ([fixture](../tests/fixtures/target-repo/)), branch `main` |
 | `DEST/remote.git/` | With `--remote`: a local bare repo, target's `origin`. It stands in for a remote but isn't GitHub, so PRs, CI and rulesets need a real GitHub repo |
 
-`--seed` adds a `greet` project for the target, items in the states the scenarios start from, and an inbox ([fixture](../tests/fixtures/sandbox-workspace/)). `DEST` defaults to a new temp folder.
+`--seed` adds a `greet` project for the target, a `pilot` project in autonomous mode with no repo, items in the states the scenarios start from, and an inbox ([fixture](../tests/fixtures/sandbox-workspace/)). `DEST` defaults to a new temp folder.
 
 ### 2. Start a fresh session
 

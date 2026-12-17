@@ -8,7 +8,7 @@ Short recipes for everyday tasks. Each one names the command and what to expect.
 `/hq`. The board lists every open item with its next action and who it's waiting on, items waiting on you first. It ends with the inbox count, any stale items, any stale or missing project.md, any stale memory files or missing memory index entries (`Stale memory:`), any open follow-up items whose deferred checks have waited past the threshold (`Deferred checks waiting:`), what closed items left behind (`Leftovers:` review folders, worktrees, and local branches merged into origin's default branch that no open item names), and, when due, a calibration reminder, "Inbox needs triage (run /hq inbox)" or "Consolidation due (run /hq tidy backlog)" ([thresholds](criteria.md#context)). If a [handoff note](process.md#hand-off) is waiting, `/hq` shows it first; a fresh session's `/hq` also removes it. Outside a session: `python3 -I scripts/board.py`.
 
 ### See what changed
-`/hq ledger` (or `python3 -I scripts/ledger.py --since YYYY-MM-DD --project <p>`): one entry per committed task or merge. skunkworks' own changes are also in [CHANGELOG.md](../CHANGELOG.md).
+`/hq ledger` (or `python3 -I scripts/ledger.py --since YYYY-MM-DD --project <p>`): one entry per committed task or merge (`(autonomous)` when merged under the [merge rule](criteria.md#merge-rule)), plus each grant's start, end and projects (never its words, and never in the changelog). skunkworks' own changes are also in [CHANGELOG.md](../CHANGELOG.md).
 
 ### See one item in detail
 Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` has its state and log; each phase has its own doc. Or run `python3 -I scripts/board.py --item <project>/<NNN>`.
@@ -36,7 +36,7 @@ Add a line starting with `- ` to `workspace/inbox.md`, optionally with [tags](wo
 ## Moving work forward
 
 ### Continue an item
-`/hq <project> <NNN>`. It runs the item's next phase and carries on after each gate you approve ([gate policy](#let-the-challenger-pass-gates-in-a-project)), unless a [handoff](process.md#hand-off) trigger fired.
+`/hq <project> <NNN>`. It runs the item's next phase and carries on after each gate you approve ([operating modes](#choose-how-independently-claude-works)), unless a [handoff](process.md#hand-off) trigger fired.
 
 ### Run a specific phase yourself
 `/discover`, `/define`, `/develop` or `/deliver`, each with `<project> <NNN>`. Each checks that the item is ready for it and says so if it isn't.
@@ -50,11 +50,14 @@ Ask `/hq` to advance them. Research for each runs in parallel in the background;
 ### Skip a gate
 Say so explicitly, for example "skip to deliver". How a waived phase counts: [criteria.md](criteria.md#phase-state).
 
-### Let the challenger pass gates in a project
-Set *Gate policy* to `auto` in `workspace/projects/<project>/project.md`. The challenger then passes planning gates unless something [needs you](criteria.md#gate-policy), and low-risk items get a standing delivery authorization. You review what it decided at the PR (local only: the merge report). The default, `manual`, means you approve every gate.
+### Choose how independently Claude works
+Set `## Mode` in `workspace/projects/<project>/project.md`: `supervised` (the default) asks you at each gate and leaves merges to you; `autonomous` (needs `Autonomy allowed: yes`) lets the challenger pass planning gates unless something [needs you](criteria.md#gate-policy) (it [parks](process.md#park-or-ask) that question, and `/hq` asks it when it stops on the item), gives low-risk items a standing delivery authorization, and merges when the [merge rule](criteria.md#merge-rule) holds. You review what it decided at the PR (local only: the merge report). What each mode does alone: [operating modes](criteria.md#operating-modes). Check the effective policy with `python3 -I scripts/board.py --policy <project>`.
+
+### Let Claude keep working without you
+Say so, for example "keep working until you're blocked". hq proposes a [grant](criteria.md#operating-modes) covering projects with `Autonomy allowed: yes`, and once you confirm, works through their active items, parking questions for you until the run stops. Say so to end it early.
 
 ### Change something after you approved it
-Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again ([gate policy](#let-the-challenger-pass-gates-in-a-project)).
+Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again ([operating modes](#choose-how-independently-claude-works)).
 
 ### Split work that's too big
 Skills propose a split when work is [too big](criteria.md#splitting); or run `/split <project> <NNN>`. You [choose](skills.md#split) how it's split.
@@ -65,10 +68,7 @@ Skills recommend a [re-size](criteria.md#size) when a trigger fires, or you can 
 ## Delivery
 
 ### Approve delivery
-`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit. See [gate policy](#let-the-challenger-pass-gates-in-a-project) for low-risk items.
-
-### Let Claude merge in a project
-Set *Merge policy* to `auto` in `workspace/projects/<project>/project.md`. Claude then merges only when the [merge rule](criteria.md#merge-rule) holds. The default, `manual`, means you always merge.
+`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit. See [operating modes](#choose-how-independently-claude-works) for low-risk items.
 
 ### Merge it yourself, then close the item
 Merge the PR (or branch), then run `/deliver <project> <NNN>` (or `/hq <project> <NNN>`). It confirms the merge, removes the worktree and archives the item.

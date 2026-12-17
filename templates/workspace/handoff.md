@@ -9,7 +9,7 @@
 1. <action>
 
 ## Standing instructions
-<!-- The user's exact words that still apply, e.g. skipping approvals. -->
+<!-- The user's exact words that still apply; an active grant is in workspace/grants/, not here. -->
 - "<quote>"
 
 ## Authorized, not yet taken

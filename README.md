@@ -34,7 +34,7 @@ Later sessions start with `cd ~/repos/skunkworks && claude`. Skills, agents and 
 ## Where next
 
 - Using it: [getting-started](docs/getting-started.md), [how-to](docs/how-to.md) recipes, [skills](docs/skills.md) (every command), [integrations](docs/integrations.md), [ci](docs/ci.md)
-- Reference: [process](docs/process.md), [criteria](docs/criteria.md) (every rule, including [when it asks for approval](docs/criteria.md#gate-policy)), [workspace](docs/workspace.md), [agents](docs/agents.md), [templates](docs/templates.md), [architecture](docs/architecture/), [vision](docs/vision.md)
+- Reference: [process](docs/process.md), [criteria](docs/criteria.md) (every rule, including [when it asks for approval](docs/criteria.md#operating-modes)), [workspace](docs/workspace.md), [agents](docs/agents.md), [templates](docs/templates.md), [architecture](docs/architecture/), [vision](docs/vision.md)
 - Contributing: [contributing](docs/contributing.md), [testing](docs/testing.md)
 
 ## License

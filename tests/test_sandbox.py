@@ -93,6 +93,11 @@ class Sandbox(unittest.TestCase):
         for id, start in starts.items():
             self.assertIn(start, rows[id])
         self.assertIn("Inbox: 2 entries", board)
+        policy = lambda project: subprocess.run([sys.executable, "-I", "scripts/board.py", "--policy", project],
+                                                cwd=self.seeded / "skunkworks", capture_output=True, text=True,
+                                                check=True).stdout
+        self.assertTrue(policy("greet").startswith("mode: custom · gate: manual · merge: manual"))
+        self.assertTrue(policy("pilot").startswith("mode: autonomous · gate: auto · merge: auto"))
 
     def test_refuses_non_empty_dest(self):
         with self.assertRaises(SystemExit):

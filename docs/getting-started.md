@@ -16,11 +16,11 @@ Set up and start a session as in the [README](../README.md#setup).
 
 ## 4. Start the work
 
-`/hq Add rate limiting to the public endpoints` creates a numbered item with a [kind](criteria.md#kind) and [size](criteria.md#size), and asks before starting its first phase. Say yes, and hq runs the [phases](process.md) in order: discover (the problem and open questions), define (the spec), develop (the design), deliver. It stops at each gate for your approval ([gate policy](criteria.md#gate-policy)) and carries on after it. Smaller items skip phases.
+`/hq Add rate limiting to the public endpoints` creates a numbered item with a [kind](criteria.md#kind) and [size](criteria.md#size), and asks before starting its first phase. Say yes, and hq runs the [phases](process.md) in order: discover (the problem and open questions), define (the spec), develop (the design), deliver. It stops at each gate for your approval and carries on after it, as the project's [mode](criteria.md#operating-modes) says (`python3 -I scripts/board.py --policy my-api` shows it). Smaller items skip phases.
 
 ## 5. Deliver
 
-Deliver shows one plan and asks for **one approval** for its commits, push, PR and review ([gate policy](criteria.md#gate-policy)). It builds in a worktree (`workspace/worktrees/my-api/<branch>`), so your checkout is untouched, verifies every acceptance criterion, opens the PR and reviews it. You merge (unless the [merge rule](criteria.md#merge-rule) lets Claude), then run `/hq my-api 001` to close it, which fast-forwards your checkout if it's on the default branch and clean. If something fails, the item is marked **blocked** with the cause and nothing is pushed past it.
+Deliver shows one plan and asks for **one approval** for its commits, push, PR and review ([operating modes](criteria.md#operating-modes)). It builds in a worktree (`workspace/worktrees/my-api/<branch>`), so your checkout is untouched, verifies every acceptance criterion, opens the PR and reviews it. You merge (unless the [merge rule](criteria.md#merge-rule) lets Claude), then run `/hq my-api 001` to close it, which fast-forwards your checkout if it's on the default branch and clean. If something fails, the item is marked **blocked** with the cause and nothing is pushed past it.
 
 ## 6. Pick up later
 

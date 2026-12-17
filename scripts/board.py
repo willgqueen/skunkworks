@@ -9,6 +9,8 @@ Usage:
     python3 -I scripts/board.py --json               the same, as JSON
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
+    python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
+    python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
@@ -25,7 +27,11 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
+RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
+MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
+RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 5),
+              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 4))
 
 
 def item_paths(workspace, archived=True):
@@ -74,6 +80,12 @@ def next_action(meta, log):
     if status == "blocked":
         cause = next((e[len("blocked: "):] for _, e in reversed(log) if e.startswith("blocked:")), "see log")
         return f"Resolve the block ({cause}), then resume", "you"
+    if phase != "deliver":
+        rest = [e for _, e in log if not e.startswith("handoff:")]
+        if rest and rest[-1].startswith("waiting on you:"):
+            return rest[-1][len("waiting on you: "):].strip() or "See the log", "you"
+        if rest and rest[-1].startswith("answered:"):
+            return f"Apply the answers (/{phase})", "claude"
     events = [m.group(2) for _, e in log if (m := PHASE_EVENT.match(e)) and m.group(1) == phase]
     # Approved per docs/criteria.md#phase-state: approved, auto-approved or waived, with no later reopened.
     # Deliver's authorization can never be waived, so a deliver waiver is ignored.
@@ -87,10 +99,12 @@ def next_action(meta, log):
         latest = drafting[-1] if drafting else None
     if phase == "deliver":
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
-                                                            "PR opened", "waiting on ", "unblocked"))]
+                                                            "PR opened", "waiting on ", "unblocked", "answered"))]
         last = deliver_lines[-1] if deliver_lines else ""
-        # Auto-approvals, auto-decisions and standing authorization (docs/criteria.md#gate-policy) are reviewed at the PR (local only, the merge report).
-        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|deliver authorized: standing\b", e) for _, e in log)
+        # Auto-approvals, auto-decisions, standing authorization (docs/criteria.md#gate-policy) and grant waivers
+        # (docs/criteria.md#operating-modes) are reviewed at the PR (local only, the merge report).
+        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
+                   for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
         flag = f" · review auto-decisions in the {where}" if auto else ""
         if last.startswith("waiting on you:"):
@@ -353,7 +367,127 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
     return found
 
 
-def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
+def section(text, name):
+    """The non-blank lines of a `## <name>` section, comments removed, or None if there's no such section."""
+    m = re.search(rf"^## {re.escape(name)}\n(.*?)(?=^## |\Z)", re.sub(r"<!--.*?-->", "", text, flags=re.S), re.S | re.M)
+    return [line.strip() for line in m.group(1).splitlines() if line.strip()] if m else None
+
+
+def grants(workspace, include_ended=False):
+    """Active grants (no `ended:` line) in workspace/grants/, newest start first. `log` holds the run log's
+    (date time, <project>/<id>, event) entries. With include_ended, ended grants too, and every grant has
+    `ended` and `reason` (None while active)."""
+    found = []
+    for path in sorted((workspace / "grants").glob("*.md")):
+        try:
+            text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S)
+        except (UnicodeDecodeError, OSError):
+            continue
+        ended = re.search(r"^ended:\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})?:?\s*(.*)$", text, re.M)
+        if ended and not include_ended:
+            continue
+        projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
+        waives = (section(text, "Waives gates") or [""])[0].casefold() == "yes"
+        log = [m.groups() for line in section(text, "Run log") or [] if (m := RUN_LOG_LINE.match(line))]
+        found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
+                      "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log})
+        if include_ended:
+            found[-1].update(ended=ended and (ended.group(1) or "?"), reason=ended and ended.group(2).strip())
+    return sorted(found, key=lambda g: g["start"], reverse=True)
+
+
+def grant_age(grant, now):
+    try:
+        return now - datetime.datetime.strptime(grant["start"], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def lapse(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """Why the grant no longer applies (docs/criteria.md#operating-modes): an unreadable or future start, or its T
+    limit passed; else None."""
+    age = grant_age(grant, now or datetime.datetime.now())
+    t = run_limits(criteria_path)[2]
+    if age is None:
+        return f"unreadable grant start {grant['start']!r}"
+    if age < datetime.timedelta(0):
+        return "grant start in the future"
+    if age >= datetime.timedelta(hours=t):
+        return f"{t} h since the grant started"
+    return None
+
+
+def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    return lapse(grant, now, criteria_path) is not None
+
+
+def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the newest
+    active grant, unless it has lapsed (docs/criteria.md#operating-modes). Appends an invalid mode, or autonomous
+    without autonomy allowed, to `problems`."""
+    path = workspace / "projects" / project / "project.md"
+    try:
+        text = path.read_text()
+    except (UnicodeDecodeError, OSError):
+        text = ""
+    lines = section(text, "Mode") or []
+    allowed = any(re.fullmatch(r"autonomy allowed:\s*yes", line, re.I) for line in lines)
+    values = [line for line in lines if not re.match(r"autonomy allowed:", line, re.I)]
+    mode = values[0].casefold() if values else None
+    where = f"projects/{project}/project.md"
+    if mode == "autonomous" and not allowed:
+        if problems is not None:
+            problems.append(f"{where}: mode autonomous without `Autonomy allowed: yes`; counts as supervised")
+        mode = "supervised"
+    if mode in MODES:
+        gate, merge = MODES[mode]
+    else:
+        if values and problems is not None:
+            problems.append(f"{where}: invalid mode {values[0]!r} (supervised or autonomous)")
+        old = [section(text, name) for name in ("Gate policy", "Merge policy")]
+        gate, merge = ("auto" if s and s[0].casefold() == "auto" else "manual" for s in old)
+        mode = "custom" if any(s is not None for s in old) else "supervised"
+    newest = ((grants(workspace) if active is None else active) or [None])[0]
+    applies = allowed and newest and project in newest["projects"] and not lapsed(newest, now, criteria_path)
+    gate = "auto" if applies else gate
+    return {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
+            "grant": newest["id"] if applies else None, "waives": bool(applies and newest["waives"])}
+
+
+def policies(workspace, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    active = grants(workspace) if active is None else active
+    return {p.name: project_policy(workspace, p.name, problems, active, now, criteria_path)
+            for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
+
+
+def run_limits(criteria_path):
+    """docs/criteria.md#operating-modes: K, N and T, else their defaults."""
+    return [threshold(criteria_path, pattern) or default for pattern, default in RUN_LIMITS]
+
+
+def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
+    """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
+    k, n, _ = run_limits(criteria_path)
+    if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
+               for i in items):
+        return "no active item waiting on Claude"
+    results = [event for _, _, event in grant["log"] if event != "parked"][-k:]
+    if len(results) == k and all(e in ("blocked", "failed") for e in results):
+        return f"{k} blocked or failed in a row"
+    if len({ref for _, ref, _ in grant["log"]}) >= n:
+        return f"{n} items in the run"
+    return lapse(grant, now, criteria_path)
+
+
+def render_policy(policy):
+    yes = lambda v: "yes" if v else "no"
+    line = (f"mode: {policy['mode']} · gate: {policy['gate']} · merge: {policy['merge']} · "
+            f"standing: {yes(policy['standing'])} · autonomy allowed: {yes(policy['autonomy_allowed'])}")
+    return line + (f" · grant: {policy['grant']}" if policy["grant"] else "") + \
+        (" · waives gates: yes" if policy["waives"] else "")
+
+
+def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=None):
     items, problems = [], []
     today = today or datetime.date.today()
     days = stale_days(criteria_path)
@@ -394,6 +528,12 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md"):
                       "stale": stale,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
+    active = grants(workspace)
+    policies(workspace, problems, active, now, criteria_path)
+    if len(active) > 1:
+        problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
+    problems += [f"grants: {g['id']} has lapsed ({why}); end it"
+                 for g in active if (why := lapse(g, now, criteria_path))]
     return nest(items), problems
 
 
@@ -654,10 +794,15 @@ def tables(items):
     return out
 
 
-def render_waiting(items, problems=()):
-    """Only the rows waiting on you, then the problems (kept after compaction by a SessionStart hook)."""
+def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """Only the rows waiting on you, then the newest active grant and the problems (kept after compaction by a
+    SessionStart hook)."""
     waiting = [{**i, "depth": 0} for i in items if i["waiting_on"] == "you"]
     out = ["\n".join(tables(waiting)).rstrip() if waiting else "Nothing is waiting on you."]
+    if grant:
+        why = lapse(grant, now, criteria_path)
+        label = f"Grant (lapsed: {why})" if why else "Grant"
+        out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
@@ -698,9 +843,23 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--item", help="<project>/<id>")
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
+    parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
+    parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
+    if args.policy:
+        if not (workspace / "projects" / args.policy).is_dir():
+            print(f"board.py: no project {args.policy}", file=sys.stderr)
+            return 1
+        print(render_policy(project_policy(workspace, args.policy)))
+        return 0
     items, problems = collect(workspace)
+    if args.run_stop:
+        active = grants(workspace)
+        fired = active and run_stop(workspace, active[0], items, datetime.datetime.now())
+        if fired:
+            print(fired)
+        return 0
     if args.item:
         project, _, item_id = args.item.partition("/")
         match = [i for i in items if i["project"] == project and
@@ -711,7 +870,7 @@ def main():
         print(json.dumps(match[0], indent=2))
         return 0
     if args.waiting:
-        print(render_waiting(items, problems))
+        print(render_waiting(items, problems, (grants(workspace) or [None])[0]))
         return 0
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
     if stale_days(ROOT / "docs/criteria.md") is None:
@@ -731,6 +890,7 @@ def main():
                           "stale_memory": [{"file": f, "missing": m} for f, m in memory],
                           "aged_deferrals": [{"item": r, "count": n, "oldest": d} for r, n, d in deferrals],
                           "leftovers": [{"kind": k, "name": n} for k, n in left],
+                          "policy": policies(workspace),
                           "problems": problems, "log_checks": [{"item": r, "issue": i} for r, i in checks]}, indent=2))
     else:
         print(render(items, problems, len(entries), calibration, projects, flags, consolidation, checks, memory,

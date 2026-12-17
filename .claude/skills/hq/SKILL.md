@@ -1,16 +1,16 @@
 ---
 name: hq
-description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Also triages the inbox, records gate waivers the user gives explicitly, runs the combined calibration and tidy pass, and consolidates the open backlog (`tidy backlog`). Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to triage the inbox, what changed recently, or to calibrate or tidy.
-argument-hint: "[<project> <item> | <description of new work> | inbox | tidy [backlog] | ledger [range] [project]]"
+description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Proposes a grant when the user asks it to keep working or skip approvals, then works through items until the run stops. Also triages the inbox, records gate waivers the user gives explicitly, runs the combined calibration and tidy pass, and consolidates the open backlog (`tidy backlog`). Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to keep working on its own, to triage the inbox, what changed recently, or to calibrate or tidy.
+argument-hint: "[<project> <item> | <description of new work> | keep working … | inbox | tidy [backlog] | ledger [range] [project]]"
 ---
 
 # hq
 
-Route work through the phase skills and keep the user oriented. hq decides **which skill runs next**; the phase skills do the work. It never duplicates their steps, and never gets past a gate without the user, except by the [gate policy](../../../docs/criteria.md#gate-policy).
+Route work through the phase skills and keep the user oriented. hq decides **which skill runs next**; the phase skills do the work. It never duplicates their steps, and never gets past a gate without the user, except by the [gate policy](../../../docs/criteria.md#gate-policy) or a [grant](../../../docs/criteria.md#operating-modes).
 
 The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py). Every condition (approval, waivers, parallel work) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply them exactly.
 
-In every mode, first: if `workspace/handoff.md` exists, show it; delete it only if this session didn't write it (a fresh session consumes it). Its standing instructions are the user's earlier words: confirm they still apply before relying on them.
+In every mode, first: if `workspace/handoff.md` exists, show it; delete it only if this session didn't write it (a fresh session consumes it). Its standing instructions are the user's earlier words: confirm they still apply before relying on them; asking to keep working or skip approvals counts only as a grant ([Autonomous runs](#autonomous-runs)). In a fresh session, then check for an active grant ([Autonomous runs](#autonomous-runs), step 4).
 
 ## No arguments: the board
 
@@ -22,9 +22,18 @@ In every mode, first: if `workspace/handoff.md` exists, show it; delete it only 
 
 1. Run `python3 -I scripts/board.py --item <project>/<id or slug>` to get its next action.
 2. Act on it:
-   - **Run `/<phase>`, revise, or resume `/deliver`:** invoke that skill with the Skill tool, passing `<project> <id>`.
-   - **Waiting on the user:** say exactly what's needed (the open gate, the block's cause, the merge) and stop.
-3. **Carry on:** when the user approves at a gate, after the phase skill has logged the approval, or after it logs `auto-approved`: if a [handoff trigger](../../../docs/criteria.md#context) has fired, run [Hand off](../../../docs/process.md#hand-off) and stop; otherwise run step 1 again for the same item and continue. Also stop when the item is done (deliver hands off), when the board says it's waiting on `you` or `items`, or when the skill's own report says the next step isn't Claude's, even if the board disagrees. Report which phase is next before starting it.
+   - **Run `/<phase>`, revise, apply the answers, or resume `/deliver`:** invoke that skill with the Skill tool, passing `<project> <id>`.
+   - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them through the prompt, up to four per question, log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
+3. **Carry on:** when the user approves at a gate, after the phase skill has logged the approval, or after it logs `auto-approved`: if a [handoff trigger](../../../docs/criteria.md#context) has fired (under a grant, item close waits for the run's stop), run [Hand off](../../../docs/process.md#hand-off) and stop; otherwise run step 1 again for the same item and continue. Also stop when the item is done (deliver hands off), when the board says it's waiting on `you` or `items`, or when the skill's own report says the next step isn't Claude's, even if the board disagrees; under a grant, go to [Autonomous runs](#autonomous-runs) instead. Report which phase is next before starting it.
+
+## Autonomous runs
+
+Rules: [operating modes](../../../docs/criteria.md#operating-modes).
+
+1. **Propose a grant** when the user's words, as an argument or a reply, ask to keep working or to skip approvals (naming phases to skip is a [waiver](#waivers)). Take the projects the words name (all, if none) and keep those whose `python3 -I scripts/board.py --policy <project>` says `autonomy allowed: yes`. Ask one prompt question showing those projects (naming any left out and why), whether it waives gates, and the run limits. Once confirmed, write `workspace/grants/<date>-<slug>.md` from [templates/workspace/grant.md](../../../templates/workspace/grant.md) and run; declined, continue as before.
+2. **Run** the first `active` item waiting on `claude` in the grant's projects, then the next as [*Carry-on*](../../../docs/criteria.md#operating-modes) says, each as for [an item](#an-item-run-it-and-carry-on), invoking deliver with `<project> <id> (from /hq run)`. After each item event, append it to the grant's run log, then run `python3 -I scripts/board.py --run-stop`; while it prints nothing, keep going.
+3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions through the prompt, up to four per question, logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
+4. **Fresh session:** show any active grant (`--waiting`'s `Grant:` line, or a file in `workspace/grants/` without `ended:`) and ask through the prompt whether to keep it. A lapsed one (`Grant (lapsed: <why>):`) isn't offered: add `ended: <date time>: lapsed: <why>` and say so. When the user ends a grant, at any time, add `ended: <date time>: user`.
 
 ## A description: new work
 
@@ -79,7 +88,7 @@ Apply each approved change here, logging it; the Tidy item closes as in step 3. 
 
 ## Waivers
 
-Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived.
+Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs.
 
 Deliver's per-item authorization of outward actions can never be [waived](../../../docs/criteria.md#phase-state). If asked, say so and run deliver's normal approval.
 
@@ -94,5 +103,5 @@ Drafting phase docs and every gate stay in the main session, because the phase s
 ## Never
 
 - Take an outward action (commit, push, PR, merge) except through deliver and its per-item approval.
-- Change an item's state except through the phase skills, new-item, a waiver the user gave, or `tidy backlog`'s approved changes.
+- Change an item's state except through the phase skills, new-item, a waiver the user gave, `tidy backlog`'s approved changes, or an `answered:` line.
 - Restate a rule from process.md or criteria.md. Link to it.

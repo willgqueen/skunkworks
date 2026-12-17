@@ -15,13 +15,10 @@
 ## Layout
 <!-- Top-level directories and what lives in each. -->
 
-## Merge policy
-manual
-<!-- auto | manual. auto lets deliver merge when docs/criteria.md#merge-rule allows; manual means the user always merges. -->
-
-## Gate policy
-manual
-<!-- manual | auto. auto lets the challenger pass planning gates and low-risk items get a standing deliver authorization: docs/criteria.md#gate-policy. Missing means manual. -->
+## Mode
+supervised
+Autonomy allowed: no
+<!-- supervised | autonomous: docs/criteria.md#operating-modes. Autonomy allowed: yes | no, set only by the user; autonomous, or a grant covering the project, needs yes. -->
 
 ## Conventions learned
 <!-- Things discovered while working here that future work should follow. Never dropped on refresh. -->

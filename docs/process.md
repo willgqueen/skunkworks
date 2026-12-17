@@ -11,7 +11,7 @@ The working method: a **Double Diamond outer frame** with a **spec-driven file p
 | Develop | 2 | Diverge, then converge | How should we build it? | `develop.md` |
 | Deliver | 2 | Converge | Build it, verify it, ship it | `deliver.md` + code |
 
-Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead (see [Close the gate](#close-the-gate)).
+Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead, and a [grant](criteria.md#operating-modes) can waive them (see [Close the gate](#close-the-gate)).
 
 ## Sizing
 
@@ -37,6 +37,8 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 |---|---|---|
 | `status: blocked` | Resolve the logged cause, then resume | you |
 | `status: done` or `dropped` | None (not shown on the board) | |
+| Phase discover, define or develop, latest line other than `handoff:` is `waiting on you: …` (a parked question) | What that line says | you |
+| Phase discover, define or develop, latest line other than `handoff:` is `answered: …` | Apply the answers (run that phase's skill) | claude |
 | Current phase not drafted yet | Run that phase's skill | claude |
 | Latest line for the phase is `reopened` | Revise the phase doc | claude |
 | Latest line is `drafted` or `revised` | Answer and approve the gate | you |
@@ -47,13 +49,14 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
 | Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
+| Phase deliver, latest deliver line is `answered: …` | Resume deliver, which applies the answers | claude |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
@@ -61,7 +64,7 @@ Resolve the item from `<project> <id or slug>`. If no item is named and exactly 
 
 ### Revision
 
-If `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`. Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
+If `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`, unless an `answered:` approval sends it to the approval step ([Park or ask](#park-or-ask)). Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
 
 ### Size check
 
@@ -75,10 +78,18 @@ Each phase doc's *In plain terms* section, where its template puts it: a few sen
 
 In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a log line: `- <date>: <phase> drafted` (or `<phase> revised`).
 
+### Park or ask
+
+Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which returns the item to Claude for the skill to apply on its next run; any later line clears the park. A parked deliver approval's question lists its outward actions. The skill applies each `answered:` line logged since its park where its question arose:
+
+- **A gate approval:** yes goes to the skill's approval step, which logs its approval line; an answer with changes is a [revision](#revision).
+- **A deliver approval:** yes logs `- <date>: deliver authorized: <exactly the actions the question listed>`; a qualified answer authorizes only what it accepts. Declined, set `status: blocked` and log `- <date>: blocked: deliver approval declined: <answer>`, without parking it again; the user running `/deliver` and approving resolves it.
+
 ### Close the gate
 
-Read project.md's *Gate policy* (missing means `manual`).
+Read the policy and put questions to the user as [Park or ask](#park-or-ask) says.
 
+- **A `grant` that waives gates** (`--policy` prints `waives gates: yes`): with nothing parked, log `- <date>: <phase> waived: grant: <its words>` instead of the skill's `approved` line, without a challenge, and finish as for `pass` with none below.
 - **`manual`:** report and ask as the skill's gate says, then stop.
 - **`auto`:** start the `challenger` agent, applying the model policy, with the phase, the doc's path and the item's path. Record each result in the doc's *Challenge* section (add it, and *Auto-decided*, if an older doc lacks them): the verdict, its findings and how each was fixed. Also check the [needs-user](criteria.md#gate-policy) conditions yourself, since the challenger reads untrusted content and its `NEEDS USER` line isn't enough.
   - **Findings:** fix the doc and challenge again, up to the [re-run limit](criteria.md#gate-policy); still failing, continue as `manual`, listing the challenger's open findings in the gate report.

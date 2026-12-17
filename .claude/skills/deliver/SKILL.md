@@ -14,8 +14,9 @@ The target repo receives only its own code, tests and docs; nothing else from th
 
 ## 1. Load and check readiness
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item).
-- Read `project.md`, `item.md`, `define.md`, `develop.md` and `deliver.md`, where they exist.
+- [Resolve the item](../../../docs/process.md#resolve-the-item), after dropping a trailing `(from /hq run)` ([step 7](#7-merge-and-close)).
+- Read `project.md`, `item.md`, `define.md`, `develop.md` and `deliver.md`, where they exist, and the effective policy: `python3 -I scripts/board.py --policy <project>`.
+- Put questions to the user as [Park or ask](../../../docs/process.md#park-or-ask) says, and apply `answered:` lines logged since a park as it says. A destructive or [hard-to-reverse](../../../docs/criteria.md#building-blocks) operation always stops and asks now, in [every mode](../../../docs/criteria.md#operating-modes).
 - **Ready** means:
   - S: always
   - investigation and initiative, at any size: define [approved](../../../docs/criteria.md#phase-state)
@@ -44,7 +45,7 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
    - **Inbox asks:** for a feature or task, open `workspace/inbox.md` asks tagged `scope:<project>/<id>` for this item are offered as extra tasks in the plan; accepted ones become tasks and their bullets are removed from the inbox. Under a [standing authorization](../../../docs/criteria.md#gate-policy) the plan lists them without adding them (they're left for close). Investigations and initiatives skip this.
    - **Branch:** follow the repo's convention if its CLAUDE.md or CONTRIBUTING states one; otherwise `<type>/<slug>` (`feat` for features; `fix`, `chore` or `refactor` for tasks).
 4. **Show the plan:** definition of done, worktree path, branch, tasks, and every outward action: commits, push, PR, review, and merge, saying whether the [merge rule](../../../docs/criteria.md#merge-rule) can allow deliver to merge or whether the user will. List any [host change](../../../docs/criteria.md#building-blocks) the item's Intent, spec or check commands already need (a fetch that can't be turned off, such as `./gradlew`; never for investigations) as its own question. For each one approved, log `- <date>: host change approved: <what> at <where> via <how>` and make it before [step 4](#4-build-one-task-at-a-time).
-5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. Under [gate policy](../../../docs/criteria.md#gate-policy) `auto`, a low-risk item isn't asked for the actions the [standing authorization](../../../docs/criteria.md#gate-policy) covers: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue. Any other planned outward action is asked as its own approval, and merge follows the [merge rule](../../../docs/criteria.md#merge-rule). Step 6 re-checks low-risk before each push.
+5. **Ask for one approval for the whole item.** When given, log `- <date>: deliver authorized: <actions>` and set `status: active`, `phase: deliver` and `updated`. Don't ask again per commit. When the policy shows `standing: yes`, a [low-risk](../../../docs/criteria.md#gate-policy) item isn't asked for the actions the [standing authorization](../../../docs/criteria.md#gate-policy) covers: log `- <date>: deliver authorized: standing (<actions>)` instead, state that authorization and the plan in chat, and continue. Any other planned outward action is asked as its own approval, and merge follows the [merge rule](../../../docs/criteria.md#merge-rule). Step 6 re-checks low-risk before each push.
 
 ## 3. Create the worktree
 
@@ -105,7 +106,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
   - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
-  - if the item's log has `auto-approved`, `auto-decided` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section (the *auto-decided summary*): each auto-approved gate with its challenger findings and fixes, each auto-decision with its rationale, the standing authorization, and any tasks drafted after a waived phase. Summarize in plain words from the phase docs' *Challenge* and *Auto-decided* sections; no workspace paths, file:line locations into workspace docs, internal links or copied planning text ([containment rule](../../../docs/workspace.md#the-containment-rule))
+  - if the item's log has `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section (the *auto-decided summary*): each auto-approved gate with its challenger findings and fixes, each gate a grant waived, each auto-decision with its rationale, the standing authorization, and any tasks drafted after a waived phase. Summarize in plain words from the phase docs' *Challenge* and *Auto-decided* sections; no workspace paths, file:line locations into workspace docs, internal links or copied planning text ([containment rule](../../../docs/workspace.md#the-containment-rule))
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict).
@@ -116,13 +117,13 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 
 ## 7. Merge and close
 
-**Merge:** if the merge rule allows it, merge:
+**Merge:** if the [merge rule](../../../docs/criteria.md#merge-rule) allows it (the policy's `merge`), merge:
 - **Remote:** use the repo's preferred method if it states one; otherwise a merge commit, which keeps the per-task commits.
 - **Local only:** merge into the default branch in the user's checkout. Do this only if that checkout is on the default branch and clean; otherwise ask.
 
-Log `- <date>: merged <sha>`.
+Log `- <date>: merged <sha> (autonomous)`.
 
-If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged: `gh pr view <pr> --json state` for a PR; otherwise, with a remote, `git -C <repo> fetch` (if it fails, say so and stop), then `git -C <repo> merge-base --is-ancestor <branch> origin/<default>`; local only, `git -C <repo> branch --merged <default>`.
+If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged: `gh pr view <pr> --json state` for a PR; otherwise, with a remote, `git -C <repo> fetch` (if it fails, say so and stop), then `git -C <repo> merge-base --is-ancestor <branch> origin/<default>`; local only, `git -C <repo> branch --merged <default>`. Once merged, log `- <date>: merged <sha>`.
 
 **Close**, once the definition of done is met:
 1. **Update the checkout** (code items with a remote): `git -C <repo> fetch`, then, only if the user's checkout is on the default branch and clean (`git -C <repo> status --porcelain` empty), `git -C <repo> merge --ff-only origin/<default>`. Otherwise (another branch, uncommitted changes, a failed fetch, or a diverged branch the fast-forward refuses) change nothing and say why in the report. A local-only repo already has the merge.
@@ -135,7 +136,9 @@ If the merge rule doesn't allow it, report that the PR (or branch) is ready for 
    - a new item, through **new-item**, which removes the line
    - re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`
    - dropped: the line is removed
-8. [Hand off](../../../docs/process.md#hand-off) (trigger: item close).
+
+   When questions [park](../../../docs/process.md#park-or-ask), 6 and 7 aren't asked: re-tag each ask `scope:<project>` as above, and list the *Conventions learned* offers in *Outcome*. Both go in the report and in the hand-off's *Pending with the user* (step 8's, or hq's run stop).
+8. [Hand off](../../../docs/process.md#hand-off) (trigger: item close), unless the call ended with `(from /hq run)` (hq's grant run): then the hand-off [waits](../../../docs/criteria.md#context) for that run's stop.
 
 ## 8. Investigations
 
