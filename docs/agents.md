@@ -35,6 +35,7 @@ Agents started from the main session run in the background, and their results co
 - **Bash** is parsed, not pattern-matched (quotes, operators, `$(…)`, `bash -c`, `env`/`sudo` wrappers):
   - `git push`, `merge`, `pull` and `send-pack`, git aliases and `GIT_CONFIG_*` overrides are blocked
   - `gh` is read-only: `pr`/`issue`/`run`/`workflow`/`release`/`repo` view, list, diff, checks and status, `search`, and GET-only `gh api`
+  - `scripts/review_status.py post` (it writes a commit status) is blocked
   - network tools (`curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`, …) are blocked
 - **Files:** `.env*` files (except `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
 - Unreadable input, a missing python3, or any hook error blocks.

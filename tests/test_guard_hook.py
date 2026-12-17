@@ -214,6 +214,19 @@ class GuardHook(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertEqual(bash(cmd), 0)
 
+    def test_review_status_post_and_pr_comment(self):
+        for cmd in ["python3 scripts/review_status.py post 12", "python3 -I scripts/review_status.py post 12",
+                    f"{REPO}/scripts/review_status.py post 12", "./scripts/review_status.py post",
+                    "cd /r && python3 -I scripts/review_status.py post 12", "env python3 scripts/review_status.py post",
+                    "bash -c 'python3 scripts/review_status.py post 1'", "gh pr comment 12 --body-file f.md",
+                    "gh -R o/r pr comment 1 -b x"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(bash(cmd), 2)
+        for cmd in ["python3 -I scripts/review_status.py required 12", "python3 scripts/review_status.py required",
+                    "cd /r && python3 -I scripts/review_status.py required 12"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(bash(cmd), 0)
+
     def test_secrets_and_guard_files(self):
         self.assertEqual(call("Read", file_path="/r/.env.local"), 2)
         self.assertEqual(call("Grep", pattern="KEY", path="/r/.env"), 2)
