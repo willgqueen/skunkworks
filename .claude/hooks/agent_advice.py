@@ -1,6 +1,6 @@
-"""Advisory PreToolUse hook on agent launches (docs/agents.md#reminders-on-agent-launches).
+"""PreToolUse hook on agent launches (docs/agents.md#reminders-on-agent-launches).
 
-Reads the payload on stdin and prints additionalContext reminders; never a permission decision.
+Reads the payload on stdin; denies model-policy slips and prints other notes as additionalContext reminders.
 Subagent calls, and any error, give no output and exit 0.
 """
 import json
@@ -17,6 +17,7 @@ except Exception:
     board = None
 
 POLICY = "docs/criteria.md#agents-and-parallelism"
+MODEL_NOTE = "Model policy"
 
 
 def custom_agents(root=ROOT):
@@ -68,11 +69,17 @@ def advice(data, workspace, home):
     if kind in custom and custom[kind] != "opus" and model != "opus":
         hits = [ref for ref, meta in items(workspace, prompt) if meta["size"] == "L" or board.item_risk(meta)]
         if hits:
-            notes.append(f"Model policy ({POLICY}): {', '.join(hits)} is L or a risk area; pass model: opus to {kind}.")
+            notes.append(f"{MODEL_NOTE} ({POLICY}): {', '.join(hits)} is L or a risk area; pass model: opus to {kind}.")
     user_scope = re.fullmatch(r"[\w-]+", kind) and (pathlib.Path(home) / ".claude/agents" / f"{kind}.md").is_file()
     if kind not in custom and kind not in builtin_agents() and not user_scope:
         notes.append(f"Roster rule ({POLICY}): skills spawn only roster agents (docs/agents.md); {kind} isn't one.")
     return notes
+
+
+def split(notes):
+    """(the model-policy note or None, the other notes)."""
+    model = [n for n in notes if n.startswith(MODEL_NOTE)]
+    return (model[0] if model else None), [n for n in notes if not n.startswith(MODEL_NOTE)]
 
 
 def main():
@@ -81,9 +88,14 @@ def main():
     data = json.loads(sys.stdin.read())
     if not isinstance(data, dict) or data.get("agent_id"):
         return
-    notes = advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~"))
-    if notes:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(notes)}}))
+    model, rest = split(advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~")))
+    out = {"hookEventName": "PreToolUse"}
+    if model:
+        out.update(permissionDecision="deny", permissionDecisionReason=model)
+    if rest:
+        out["additionalContext"] = "\n".join(rest)
+    if len(out) > 1:
+        print(json.dumps({"hookSpecificOutput": out}))
 
 
 if __name__ == "__main__":

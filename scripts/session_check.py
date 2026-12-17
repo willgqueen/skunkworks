@@ -1,14 +1,17 @@
-"""SessionStart hook: says when skunkworks' main checkout lacks commits from origin's default branch.
+"""SessionStart hook: says when skunkworks' main checkout lacks commits from origin's default branch,
+and when the installed Claude Code differs from the version on docs/agents.md's `Deny tested interactively:` line.
 
 Measures the main checkout (from --git-common-dir), never a worktree. Fetches origin at most once
 an hour (FETCH_HEAD age), within a time limit; its only writes are the fetch's refs.
-Prints nothing and exits 0 when even, or on any failure (no git repo, no origin, fetch error or timeout).
+Each notice is skipped on any failure (no git repo, no origin, fetch error, timeout, no `claude`, no tested line);
+prints nothing when neither fires, and always exits 0.
 
 Usage: python3 -I scripts/session_check.py
 """
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -17,6 +20,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TIMEOUT = 5
 MAX_AGE = 3600
+TESTED = re.compile(r"Deny tested interactively: \S+, Claude Code ([^,\s]+),")
 
 
 def git(common, *args, timeout=TIMEOUT):
@@ -62,8 +66,24 @@ def message(path=ROOT, now=time.time, timeout=TIMEOUT):
     return f"skunkworks' {f'{branch} branch' if branch else 'detached HEAD'} lacks {commits} from origin/{default}."
 
 
+def version_notice(doc=ROOT / "docs" / "agents.md", run=subprocess.run, timeout=TIMEOUT):
+    """A notice when installed Claude Code differs from the version the deny was tested on, else None."""
+    try:
+        tested = next((m[1] for line in pathlib.Path(doc).read_text().splitlines() if (m := TESTED.match(line))), None)
+        if not tested:
+            return None
+        out = run(["claude", "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
+        installed = out.stdout.split()[0] if not out.returncode else None
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+    if not installed or installed == tested:
+        return None
+    return (f"Claude Code {installed} differs from {tested}, the version the agent-launch deny was tested on; "
+            "re-test it (docs/agents.md).")
+
+
 def main():
-    msg = message()
+    msg = "\n".join(m for m in (message(), version_notice()) if m)
     if msg:
         print(json.dumps({"systemMessage": msg,
                           "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": msg}}))
