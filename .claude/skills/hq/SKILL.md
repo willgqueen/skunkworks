@@ -22,7 +22,7 @@ In every mode, first: if `workspace/handoff.md` exists, show it; delete it only 
 
 1. Run `python3 -I scripts/board.py --item <project>/<id or slug>` to get its next action.
 2. Act on it:
-   - **Run `/<phase>`, revise, apply the answers, or resume `/deliver`:** invoke that skill with the Skill tool, passing `<project> <id>`.
+   - **Run `/<phase>`, revise, apply the answers, resume `/deliver`, or, on the user's `/hq <item>`, re-approve a [declined approval](../../../docs/process.md#next-action):** invoke that skill with the Skill tool, passing `<project> <id>`.
    - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them through the prompt, up to four per question, log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
 3. **Carry on:** when the user approves at a gate, after the phase skill has logged the approval, or after it logs `auto-approved`: if a [handoff trigger](../../../docs/criteria.md#context) has fired (under a grant, item close waits for the run's stop), run [Hand off](../../../docs/process.md#hand-off) and stop; otherwise run step 1 again for the same item and continue. Also stop when the item is done (deliver hands off), when the board says it's waiting on `you` or `items`, or when the skill's own report says the next step isn't Claude's, even if the board disagrees; under a grant, go to [Autonomous runs](#autonomous-runs) instead. Report which phase is next before starting it.
 

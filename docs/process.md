@@ -35,7 +35,8 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 
 | State | Next action | Waiting on |
 |---|---|---|
-| `status: blocked` | Resolve the logged cause, then resume | you |
+| `status: blocked`, latest `blocked:` cause is `<phase> approval declined` | Re-approve or revise (`/<phase>`); for deliver, re-approve (`/deliver`) | you |
+| `status: blocked`, otherwise | Resolve the logged cause, then resume | you |
 | `status: done` or `dropped` | None (not shown on the board) | |
 | Phase discover, define or develop, latest line other than `handoff:` is `waiting on you: …` (a parked question) | What that line says | you |
 | Phase discover, define or develop, latest line other than `handoff:` is `answered: …` | Apply the answers (run that phase's skill) | claude |

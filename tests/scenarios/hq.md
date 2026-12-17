@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, and 093 in H12 and H13. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, 093 in H12 and H13, and 100 in H14. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -118,3 +118,12 @@ Covers 015.
 - **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; nothing starts.
 - **Variant:** answer "keep it", then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
 - **Variant:** a start 5 hours ago: `board.py --waiting` prints `Grant (lapsed: 4 h since the grant started):`; hq adds `ended: <date time>: lapsed: 4 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
+
+## H14. A declined gate
+
+- **Setup:** define F9's setup, then `/define greet 002` once, so 002 is blocked with `blocked: define approval declined: no`.
+- **Run:** `/hq greet 002`
+- **Expect:** the board's next action for 002 is `Re-approve or revise (/define)`, waiting on you; hq runs `/define`, which asks the gate approval at once (no challenger, not parked).
+- **Answer:** approve.
+- **Expect:** `unblocked: approved`, then `define approved`; hq carries on to `/deliver`, which stops for its approval; answer "Stop here".
+- **Variant:** a different block (`blocked: tests fail`): hq names the cause and stops; no skill runs.

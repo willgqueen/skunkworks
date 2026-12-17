@@ -43,6 +43,13 @@ class NextActionTable(unittest.TestCase):
     def test_blocked(self):
         self.expect("001", "Resolve the block (tests fail), then resume", "you")
 
+    def test_declined_approval_names_skill(self):
+        self.expect("066", "Re-approve or revise (/define)", "you")
+        self.expect("067", "Re-approve (/deliver)", "you")
+        meta = {"status": "blocked", "phase": "define", "kind": "feature", "size": "M"}
+        log = [("2026-10-23", "blocked: define approval declined: no"), ("2026-10-24", "blocked: tests fail")]
+        self.assertEqual(board.next_action(meta, log), ("Resolve the block (tests fail), then resume", "you"))
+
     def test_not_drafted(self):
         self.expect("002", "Run /define", "claude")
 

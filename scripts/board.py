@@ -79,6 +79,9 @@ def next_action(meta, log):
     status, phase = meta["status"], meta["phase"]
     if status == "blocked":
         cause = next((e[len("blocked: "):] for _, e in reversed(log) if e.startswith("blocked:")), "see log")
+        if declined := re.match(r"(discover|define|develop|deliver) approval declined\b", cause):
+            p = declined.group(1)
+            return ("Re-approve (/deliver)" if p == "deliver" else f"Re-approve or revise (/{p})"), "you"
         return f"Resolve the block ({cause}), then resume", "you"
     if phase != "deliver":
         rest = [e for _, e in log if not e.startswith("handoff:")]
