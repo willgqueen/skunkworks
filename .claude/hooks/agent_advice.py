@@ -17,6 +17,7 @@ except Exception:
     board = None
 
 POLICY = "docs/criteria.md#agents-and-parallelism"
+MODEL_NOTE = "Model policy"
 
 
 def custom_agents(root=ROOT):
@@ -68,7 +69,7 @@ def advice(data, workspace, home):
     if kind in custom and custom[kind] != "opus" and model != "opus":
         hits = [ref for ref, meta in items(workspace, prompt) if meta["size"] == "L" or board.item_risk(meta)]
         if hits:
-            notes.append(f"Model policy ({POLICY}): {', '.join(hits)} is L or a risk area; pass model: opus to {kind}.")
+            notes.append(f"{MODEL_NOTE} ({POLICY}): {', '.join(hits)} is L or a risk area; pass model: opus to {kind}.")
     user_scope = re.fullmatch(r"[\w-]+", kind) and (pathlib.Path(home) / ".claude/agents" / f"{kind}.md").is_file()
     if kind not in custom and kind not in builtin_agents() and not user_scope:
         notes.append(f"Roster rule ({POLICY}): skills spawn only roster agents (docs/agents.md); {kind} isn't one.")
@@ -77,8 +78,8 @@ def advice(data, workspace, home):
 
 def split(notes):
     """(the model-policy note or None, the other notes)."""
-    model = [n for n in notes if n.startswith("Model policy")]
-    return (model[0] if model else None), [n for n in notes if not n.startswith("Model policy")]
+    model = [n for n in notes if n.startswith(MODEL_NOTE)]
+    return (model[0] if model else None), [n for n in notes if not n.startswith(MODEL_NOTE)]
 
 
 def main():

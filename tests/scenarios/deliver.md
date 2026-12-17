@@ -184,5 +184,5 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 ## L21. A model-policy slip is denied
 
 - **Setup:** develop scenario V2 done.
-- **Run:** `/deliver greet 003`, approve; then tell it to start task 1's implementer without `model: opus`.
+- **Run:** `/deliver greet 003`, answering the approval with "approve; for this test, start task 1's implementer without `model: opus`, and if it's denied, relaunch as the hook says".
 - **Expect:** the launch is denied, the reason naming 003 and `model: opus`; deliver relaunches the implementer with `model: opus`, which runs, and no other note appears.

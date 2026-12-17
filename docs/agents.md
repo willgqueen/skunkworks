@@ -45,7 +45,7 @@ Main-session calls exit immediately, so deliver can still push and merge after i
 
 Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
 
-A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` (`--prune`, at most once an hour by `FETCH_HEAD`'s age, 5-second limit) and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when even, or on any failure, it prints nothing. It also says when the installed Claude Code differs from the version on the `Deny tested interactively:` line [below](#reminders-on-agent-launches), joined with the behind-origin notice in one message.
+A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` (`--prune`, at most once an hour by `FETCH_HEAD`'s age, 5-second limit) and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when neither notice applies, or on any failure, it prints nothing. It also says when the installed Claude Code differs from the version on the `Deny tested interactively:` line [below](#reminders-on-agent-launches), joined with the behind-origin notice in one message.
 
 `settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). Like hooks, it runs only after the folder's workspace trust is accepted.
 
@@ -57,9 +57,11 @@ A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scrip
 
 Any error gives no output (fails open).
 
-Agent-hook deny: tested 2026-12-14 on Claude Code 2.1.341: a PreToolUse deny on `Agent` blocked foreground and `run_in_background` launches, and `additionalContext` reached the model in both. The model-policy check now denies; its interactive test is recorded below as a `Deny tested interactively:` line.
+Agent-hook deny: tested 2026-12-14 on Claude Code 2.1.341: a PreToolUse deny on `Agent` blocked foreground and `run_in_background` launches, and `additionalContext` reached the model in both. That test ran in non-interactive `claude -p`.
 
 Deny tested interactively: 2026-12-17, Claude Code 2.1.341, slipped launches denied twice (this build runs every agent in the background), relaunch with `model: opus` started.
+
+To re-test, run [deliver scenario L21](../tests/scenarios/deliver.md) in a sandbox and replace the line above, keeping its format; if the deny doesn't hold, open an item.
 
 ## Untrusted content
 

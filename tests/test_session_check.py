@@ -169,6 +169,10 @@ class VersionNotice(unittest.TestCase):
         self.doc.unlink()
         self.assertIsNone(self.notice("2.1.400 (Claude Code)\n"))
 
+    def test_real_doc_has_tested_line(self):
+        lines = (ROOT / "docs/agents.md").read_text().splitlines()
+        self.assertTrue(any(session_check.TESTED.match(line) for line in lines))
+
 
 class Main(unittest.TestCase):
     def run_main(self, msg, notice=None):
