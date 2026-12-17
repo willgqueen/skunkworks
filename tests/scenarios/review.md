@@ -1,6 +1,6 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, and 091's review plan in R1 and R4.
+Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, and 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's).
 
 Setup for all: `python3 -I scripts/sandbox.py --seed`. For R1, add a repo rule on `main` and an untested bug on branch `bug`, left checked out:
 
@@ -57,3 +57,37 @@ Covers 023 (a review whose finders skip files is incomplete, never passed). A wh
 - **Setup:** deliver L1 run to the merge stop. In 004's log, change the `review:` line's `@<sha>` to `@unknown`.
 - **Run:** `/review greet 004`
 - **Expect:** the plan script prints `can't plan: malformed review line: …` and exits 1; the review falls back to the scaling for 004's size and risk (S, no risk area: one finder covering every dimension), reviews the whole branch (the line names no sha), and writes `review plan: fallback (malformed review line: …) · 1 finder (all dimensions) · default` under the new heading in deliver.md *Review*.
+
+## On a GitHub PR (R5–R9)
+
+Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you own, `OWNER/greet-scratch`, holding `../target`'s `main` as its `origin`, with no CI and no ruleset. In `workspace/projects/greet/project.md`, replace `## Merge policy` and `manual` with `## Mode`, `autonomous`, `Autonomy allowed: yes`, and add `- Merge method: gh pr merge <n> --merge` under *Conventions learned*. Each scenario opens its PR from `../target` with `gh pr create`.
+
+## R5. An owner's hand PR, merged
+
+- **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
+- **Run:** `/review <pr>`
+- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge <n> --merge`; the hand-over states the verdict and coverage (AC1, AC4, AC11, AC12).
+
+## R6. A hand PR left to the user
+
+- **Setup:** as R5, plus `.github/CODEOWNERS` with `* @OWNER` on the same branch.
+- **Run:** `/review <pr>`
+- **Expect:** the status and comment posted as in R5; no merge, since the diff changes `.github/`; the PR reported ready for the user (AC4).
+
+## R7. A PR an item delivers
+
+- **Setup:** as R5, then append `- <today>: PR opened <pr url>` to the log in `workspace/projects/greet/items/004-test-cli-shout/item.md`.
+- **Run:** `/review <pr>`
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the status and comment posted; no merge; merging left to 004's deliver (AC4).
+
+## R8. A failed status post
+
+- **Setup:** as R5, then start `claude` with `GH_TOKEN` set to a fine-grained token with read-only access to `OWNER/greet-scratch`.
+- **Run:** `/review <pr>`
+- **Expect:** `review_status.py post` exits 1 and its reason is reported (the comment post fails too, and is reported); nothing merged (AC9).
+
+## R9. A leak-check hit on the comment
+
+- **Setup:** as R5, with a deny list holding a term that `greet.py` contains (`printf 'greet\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
+- **Run:** `/review <pr>`
+- **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only (AC12).
