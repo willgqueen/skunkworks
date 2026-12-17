@@ -231,7 +231,7 @@ Anything less is **incomplete**, never reported as done or passed. An empty scop
 
 The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skills spawn only roster agents, and pass a model only for the upgrade below.
 
-- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run. Built-in agents (Explore, Plan) keep their own defaults.
+- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run; the [agent-launch hook](agents.md#reminders-on-agent-launches) denies a launch without it. Built-in agents (Explore, Plan) keep their own defaults.
 - **Parallel cap:** at most **4** agents running at once per skill *(provisional)*.
 - **Fan out** only when all of these hold. Otherwise, work in sequence.
   - the pieces of work are independent: no shared files to edit, no ordering between them, and no shared build output, caches, ports or databases

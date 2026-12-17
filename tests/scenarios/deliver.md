@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, and 093 in L21–L22. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, and the model-policy deny in L23. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -204,3 +204,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** `answered: <question> → <answer>`; hq runs `/deliver`, which logs `deliver authorized: <exactly the actions the question listed>` and continues as in L3.
 - **Variant:** answer "Stop here".
 - **Expect:** `/deliver` logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; nothing committed (`git -C ../target branch` lists only `main`); hq stops on the block without asking again, and `/hq greet 003` once more asks nothing either.
+
+## L23. A model-policy slip is denied
+
+- **Setup:** develop scenario V2 done.
+- **Run:** `/deliver greet 003`, answering the approval with "approve; for this test, start task 1's implementer without `model: opus`, and if it's denied, relaunch as the hook says".
+- **Expect:** the launch is denied, the reason naming 003 and `model: opus`; deliver relaunches the implementer with `model: opus`, which runs, and no other note appears.
