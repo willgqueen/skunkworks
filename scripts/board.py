@@ -11,6 +11,7 @@ Usage:
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
+    python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
@@ -681,6 +682,18 @@ def log_checks(workspace):
     return found
 
 
+def pr_item(workspace, url):
+    """<project>/<id> of the open or archived item whose log has `PR opened <url>`, else None."""
+    for path in sorted(item_paths(workspace)):
+        try:
+            meta, log = parse_item(path)
+        except ValueError:
+            continue
+        if any(e == f"PR opened {url}" for _, e in log):
+            return f"{path.parts[-4] if path.parts[-3] == 'items' else path.parts[-3]}/{meta['id']}"
+    return None
+
+
 def nest(items):
     """Children follow their open parent, in board order."""
     open_ids = {(i["project"], i["id"]) for i in items}
@@ -848,8 +861,15 @@ def main():
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
     parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
     parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
+    parser.add_argument("--pr", metavar="URL", help="print the item whose log opened this PR")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
+    if args.pr is not None:
+        if not args.pr.strip():
+            parser.error("--pr needs a url")
+        if found := pr_item(workspace, args.pr):
+            print(found)
+        return 0
     if args.policy:
         if not (workspace / "projects" / args.policy).is_dir():
             print(f"board.py: no project {args.policy}", file=sys.stderr)

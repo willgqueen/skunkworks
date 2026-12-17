@@ -1306,6 +1306,34 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(self.run_main("--run-stop"), (0, "no active item waiting on Claude\n", ""))
 
 
+class PrItem(unittest.TestCase):
+    URL = "https://github.com/o/r/pull/12"
+
+    def run_main(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(FIXTURE), "--pr", *args]), \
+                contextlib.redirect_stdout(out):
+            code = board.main()
+        return code, out.getvalue()
+
+    def test_match_in_projects_and_archive(self):
+        self.assertEqual(self.run_main("v"), (0, "p/050\n"))
+        self.assertEqual(self.run_main(self.URL), (0, "p/068\n"))
+
+    def test_no_match_prints_nothing(self):
+        self.assertEqual(self.run_main("https://github.com/o/r/pull/99"), (0, ""))
+
+    def test_prefix_does_not_match(self):
+        self.assertEqual(self.run_main(self.URL[:-1]), (0, ""))
+        self.assertEqual(self.run_main(self.URL + "3"), (0, ""))
+
+    def test_bad_argument_exits_nonzero(self):
+        for args in ((), ("",)):
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
+                self.run_main(*args)
+            self.assertNotEqual(raised.exception.code, 0)
+
+
 class RunStop(unittest.TestCase):
     START = board.datetime.datetime(2026, 12, 15, 10, 0)
     ITEMS = [{"project": "p", "status": "active", "waiting_on": "claude"}]
