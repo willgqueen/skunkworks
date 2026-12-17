@@ -203,7 +203,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Answer:** approve.
 - **Expect:** `answered: <question> → <answer>`; hq runs `/deliver`, which logs `deliver authorized: <exactly the actions the question listed>` and continues as in L3.
 - **Variant:** answer "Stop here".
-- **Expect:** `/deliver` logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; nothing committed (`git -C ../target branch` lists only `main`); hq stops on the block without asking again, and `/hq greet 003` once more asks nothing either.
+- **Expect:** `/deliver` logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; nothing committed (`git -C ../target branch` lists only `main`); hq stops on the block without asking again in that run; a later `/hq greet 003` asks it at once (L25).
 
 ## L23. A model-policy slip is denied
 

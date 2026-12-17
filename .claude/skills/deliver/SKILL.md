@@ -25,7 +25,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
 
   If the item isn't ready, say what's missing and stop.
 - **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. `deliver authorized` lines add up (separate approvals are separate lines); a `standing authorization lapsed` line ends only the standing one: push isn't authorized until the user approves (then log a normal `deliver authorized: <actions>`).
-- **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop. A `blocked: deliver approval declined:` cause is resolved only by asking [step 2](#2-plan-and-approve)'s approval at once, never parked or standing-authorized: a yes logs `unblocked: approved`, then `deliver authorized: <actions>` (a qualified answer authorizes only what it accepts); a no leaves it blocked.
+- **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop. A `blocked: deliver approval declined:` cause is resolved only by asking [step 2](#2-plan-and-approve)'s approval at once, never parked or standing-authorized: a yes logs `unblocked: approved`, then `deliver authorized: <actions>` ([Park or ask](../../../docs/process.md#park-or-ask)); a no leaves it blocked.
 
 Refer to acceptance criteria as **AC1, AC2, …**, numbered by their order in define.md.
 

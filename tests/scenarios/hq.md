@@ -125,5 +125,5 @@ Covers 015.
 - **Run:** `/hq greet 002`
 - **Expect:** the board's next action for 002 is `Re-approve or revise (/define)`, waiting on you; hq runs `/define`, which asks the gate approval at once (no challenger, not parked).
 - **Answer:** approve.
-- **Expect:** `unblocked: approved`, then `define approved`; hq carries on to `/deliver`, which stops for its approval; answer "Stop here".
+- **Expect:** `unblocked: approved`, then `define approved`; hq carries on to `/deliver` as the mode says (standing authorization for a low-risk item), with no approval question.
 - **Variant:** a different block (`blocked: tests fail`): hq names the cause and stops; no skill runs.

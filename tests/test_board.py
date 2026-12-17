@@ -49,6 +49,9 @@ class NextActionTable(unittest.TestCase):
         meta = {"status": "blocked", "phase": "define", "kind": "feature", "size": "M"}
         log = [("2026-10-23", "blocked: define approval declined: no"), ("2026-10-24", "blocked: tests fail")]
         self.assertEqual(board.next_action(meta, log), ("Resolve the block (tests fail), then resume", "you"))
+        for phase in ("discover", "develop"):
+            log = [("2026-10-23", f"blocked: {phase} approval declined: no")]
+            self.assertEqual(board.next_action({**meta, "phase": phase}, log), (f"Re-approve or revise (/{phase})", "you"))
 
     def test_not_drafted(self):
         self.expect("002", "Run /define", "claude")
