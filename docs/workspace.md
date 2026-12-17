@@ -77,7 +77,7 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `re-sized <old>→<new>: <condition>` | any skill, on the user's agreement |
 | `deliver authorized: <actions>` / `deliver authorized: standing (<actions>)` | deliver; `standing` under the [gate policy](criteria.md#gate-policy) |
 | `task <n> committed <sha> · <files> files, +<added>/-<deleted>` | deliver |
-| `blocked: <cause>` / `unblocked: <how>` | deliver |
+| `blocked: <cause>` / `unblocked: <how>` | deliver; discover, define, develop for a [declined](process.md#park-or-ask) parked gate approval (`blocked: <phase> approval declined: <answer>`), then `unblocked: approved` or `unblocked: revision` |
 | `check deferred to <NNN>: <check>` / `check deferred to <NNN> (from <origin NNN>): <check>` | deliver: the first in the original item, the second in the follow-up |
 | `PR opened <url>` | deliver |
 | `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
