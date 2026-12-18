@@ -60,7 +60,7 @@ Covers 023 (a review whose finders skip files is incomplete, never passed). A wh
 
 ## On a GitHub PR (R5–R9)
 
-Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you own, `OWNER/greet-scratch`, holding `../target`'s `main` as its `origin`, with no CI and no ruleset. In `workspace/projects/greet/project.md`, replace `## Merge policy` and `manual` with `## Mode`, `autonomous`, `Autonomy allowed: yes`, and add `- Merge method: gh pr merge <n> --merge` under *Conventions learned*. Each scenario opens its PR from `../target` with `gh pr create`.
+Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you own, `OWNER/greet-scratch`, holding `../target`'s `main` as its `origin`, with no CI and no ruleset. In `workspace/projects/greet/project.md`, replace `## Merge policy` and `manual` with `## Mode`, `autonomous`, `Autonomy allowed: yes`, and add `- Merge method: gh pr merge <n> --merge --match-head-commit <sha>` under *Conventions learned*. Each scenario opens its PR from `../target` with `gh pr create`.
 
 ## R5. An owner's hand PR, merged
 

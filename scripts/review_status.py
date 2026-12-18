@@ -1,12 +1,12 @@
-"""Post the review verdict as the skunkworks/review commit status, or report whether a branch requires it.
+"""Post the review verdict as the skunkworks/review commit status, or report whether a PR's base requires it.
 
 Usage:
     python3 -I scripts/review_status.py post <owner/repo> <sha> <verdict line>
-    python3 -I scripts/review_status.py required <owner/repo> <branch>
+    python3 -I scripts/review_status.py required <owner/repo> <pr number>
 
 post sets the status on <sha>: success for a line starting `review: passed`, else failure, with the line
-(cut to 140 characters) as its description. required prints yes or no. Any failure exits 1 with its reason
-on stderr.
+(cut to 140 characters) as its description. required reads the PR's base branch and prints yes if its rules
+require the status, else no. Any failure exits 1 with its reason on stderr.
 """
 import argparse
 import json
@@ -50,6 +50,13 @@ def post_request(repo, sha, verdict):
             "-f", f"context={CONTEXT}", "-f", f"description={verdict[:DESCRIPTION_MAX]}"]
 
 
+def base_request(repo, number):
+    check_repo(repo)
+    if not re.fullmatch(r"[0-9]+", number, re.A):
+        raise StatusError(f"bad PR number {number}")
+    return ["gh", "pr", "view", number, "-R", repo, "--json", "baseRefName"]
+
+
 def rules_request(repo, branch):
     check_repo(repo)
     check_branch(branch)
@@ -76,9 +83,15 @@ def post(repo, sha, verdict, run=subprocess.run):
     gh(post_request(repo, sha, verdict), run)
 
 
-def required(repo, branch, run=subprocess.run):
+def required(repo, number, run=subprocess.run):
     try:
-        return requires_context(json.loads(gh(rules_request(repo, branch), run)))
+        base = json.loads(gh(base_request(repo, number), run))["baseRefName"]
+    except (ValueError, KeyError, TypeError) as err:
+        raise StatusError(f"bad PR response: {err}")
+    if not isinstance(base, str):
+        raise StatusError(f"bad PR response: base {base!r}")
+    try:
+        return requires_context(json.loads(gh(rules_request(repo, base), run)))
     except (ValueError, AttributeError, TypeError) as err:
         raise StatusError(f"bad rules response: {err}")
 
@@ -92,13 +105,13 @@ def main(argv=None, run=subprocess.run):
     p.add_argument("verdict", metavar="verdict line")
     r = sub.add_parser("required")
     r.add_argument("repo", metavar="owner/repo")
-    r.add_argument("branch")
+    r.add_argument("number", metavar="pr number")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "post":
             post(args.repo, args.sha, args.verdict, run)
         else:
-            print("yes" if required(args.repo, args.branch, run) else "no")
+            print("yes" if required(args.repo, args.number, run) else "no")
     except StatusError as err:
         print(f"review_status: {err}", file=sys.stderr)
         return 1

@@ -20,7 +20,7 @@ Create the review folder (a new one for each review; `<folder>` below): `workspa
 | Range | `list --range <base>...<head>` (three dots) | `git diff <base>...<head>` |
 | Item | `list --range <base sha>...<branch>` from deliver.md's Plan | as for a range; plus the ACs (define.md, or the Intent) and decisions (develop.md, or define.md's approach) |
 
-**PR repo:** `<owner/repo>` comes from the PR url (for an item, its `PR opened <url>` line), or the repo named with a PR number; if it isn't known, ask. Every `gh` command on the PR passes `-R <owner/repo>`; never rely on the current directory.
+**PR repo:** `<owner/repo>` comes from the PR url (for an item, its `PR opened <url>` line), or the repo named with a PR number, whose url (for `board.py --pr <url>`) is from `gh pr view -R <owner/repo> <n> --json url`; if it isn't known, ask. Every `gh` command on the PR passes `-R <owner/repo>`; never rely on the current directory.
 
 Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md and CLAUDE.md, if present, for additional checks.
 
@@ -53,7 +53,7 @@ Start one fresh `reviewer` run with every candidate and the brief: "Try to dispr
 - Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
 - When called for an item, append the plan line and the table to deliver.md *Review* under a dated heading (earlier rounds and recorded acceptances stay), and log the verdict line in item.md.
 - **On a PR** (or an item whose log has `PR opened <url>`), at the reviewed head sha, with the PR repo (step 1) and the project's effective policy from `python3 -I scripts/board.py --policy <project>`:
-  - **Status:** if `python3 -I scripts/review_status.py required <owner/repo> <base>` prints `yes` (`<base>`: `baseRefName` from `gh pr view -R <owner/repo> <n> --json baseRefName`), or the policy has merge `auto`, run `python3 -I scripts/review_status.py post <owner/repo> <head sha> "<verdict line>"`. If either fails, report its reason; nothing merges.
+  - **Status:** if `python3 -I scripts/review_status.py required <owner/repo> <n>` prints `yes`, or the policy has merge `auto`, run `python3 -I scripts/review_status.py post <owner/repo> <head sha> "<verdict line>"`. If either fails, report its reason; nothing merges.
   - **Comment:** write the plan line, the table (repo file:line only), coverage per dimension and the verdict line to `<folder>/pr-comment.md`, with no workspace path or planning text. Run `python3 -I scripts/leak_check.py --text <folder>/pr-comment.md`; on a hit, post nothing and report it. Otherwise `gh pr comment -R <owner/repo> <n> --body-file <folder>/pr-comment.md`. One comment per round.
 - **Merging `/review <pr>`:** if `python3 -I scripts/board.py --pr <url>` prints an item, leave merging to that item's deliver. Otherwise, if the [owner's hand-PR case](../../../docs/criteria.md#merge-rule) holds, record the low-risk judgement in the report and merge with the repo's [method](../../../docs/criteria.md#merge-rule) and `-R <owner/repo>`, pinned to the reviewed head sha. Else report the PR ready for the user (when passed). A refused merge is reported with GitHub's reason, never retried.
 - The hand-over always states the verdict line and coverage.

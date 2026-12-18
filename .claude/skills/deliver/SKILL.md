@@ -111,7 +111,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict). No PR is reported ready or merged before a full review at its final pushed head ([merge rule](../../../docs/criteria.md#merge-rule)).
   - If the verdict is `incomplete`, run `/review` again, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); if it's still incomplete, stop and log `waiting on you: review incomplete (<what's missing>)`. An incomplete review never counts toward the merge rule.
-  - If the review's status post fails, log `- <date>: waiting on you: review status not posted: <reason>` and stop; nothing merges.
+  - If the review's status check or post fails, log `- <date>: waiting on you: review status not posted: <reason>` and stop; nothing merges. Once the cause is fixed, re-run only the status step (`review_status.py post`) with the verdict line already logged for that head; no new review.
   - Fix Blocking findings as extra tasks through step 4, or record the user's explicit acceptance.
   - After fix commits, push again (remote), then re-run the review on the new changes and wait for CI again. Only the results for the final pushed head count.
 - **CI:** if the repo has CI, wait until it's [green](../../../docs/criteria.md#definitions-of-done) (for example, `gh pr checks <pr url> --watch` filtered to the required checks and `ci-ok / ok`, in the background, with a time limit) and record the result in *CI*. A failing required check stops the run, as in step 4.
@@ -119,7 +119,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 ## 7. Merge and close
 
 **Merge:** if the [merge rule](../../../docs/criteria.md#merge-rule) allows it (the policy's `merge`), merge:
-- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule), pinned to the reviewed head sha. If GitHub refuses, report its reason, log `- <date>: waiting on you: merge refused: <reason>` and stop; never retry with other flags.
+- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule) with `-R <owner/repo>` from the `PR opened <url>` line, pinned to the reviewed head sha. If GitHub refuses, report its reason, log `- <date>: waiting on you: merge refused: <reason>` and stop; never retry with other flags.
 - **Local only:** merge into the default branch in the user's checkout. Do this only if that checkout is on the default branch and clean; otherwise ask.
 
 Log `- <date>: merged <sha> (autonomous)`.
