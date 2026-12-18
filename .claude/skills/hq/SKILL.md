@@ -8,7 +8,7 @@ argument-hint: "[<project> <item> | <description of new work> | keep working …
 
 Route work through the phase skills and keep the user oriented. hq decides **which skill runs next**; the phase skills do the work. It never duplicates their steps, and never gets past a gate without the user, except by the [gate policy](../../../docs/criteria.md#gate-policy) or a [grant](../../../docs/criteria.md#operating-modes).
 
-The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py). Every condition (approval, waivers, parallel work) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply them exactly.
+The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py).
 
 In every mode, first: if `workspace/handoff.md` exists, show it; delete it only if this session didn't write it (a fresh session consumes it). Its standing instructions are the user's earlier words: confirm they still apply before relying on them; asking to keep working or skip approvals counts only as a grant ([Autonomous runs](#autonomous-runs)). In a fresh session, then check for an active grant ([Autonomous runs](#autonomous-runs), step 4).
 
@@ -88,9 +88,7 @@ Apply each approved change here, logging it; the Tidy item closes as in step 3. 
 
 ## Waivers
 
-Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs.
-
-Deliver's per-item authorization of outward actions can never be [waived](../../../docs/criteria.md#phase-state). If asked, say so and run deliver's normal approval.
+When the user asks to skip a gate ("skip to deliver", "waive develop"), record a [waiver](../../../docs/criteria.md#phase-state) in item.md for each phase skipped, with the user's reason or `user request`, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs. Asked to waive deliver's authorization of outward actions, say it [can't be](../../../docs/criteria.md#phase-state) and run deliver's normal approval.
 
 ## Several items at once
 

@@ -8,8 +8,6 @@ argument-hint: <project> <item id or slug>
 
 Write the item's spec in `define.md`, following [docs/process.md](../../../docs/process.md). This phase decides **what** is done and **how we'll know it's done**. Deliver verifies its acceptance criteria one by one, so they must be checkable.
 
-Every condition below (sizes, gaps, approval) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly.
-
 ## 1. Load the item
 
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
@@ -54,7 +52,7 @@ Run the **split** skill on the draft spec.
 
 ## 6. Gate
 
-[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to define.md, the goal, how many acceptance criteria there are, the main scope decisions, and every assumption. Ask the user to approve the spec or request changes. **Stop here.**
+[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: report the path to define.md, the goal, how many acceptance criteria there are, the main scope decisions, and every assumption. Ask the user to approve the spec or request changes. **Stop here.**
 
 When the user approves:
 - Add the log line `- <date>: define approved` and set `phase` to the next phase: **develop** for L features and tasks, **deliver** for M items, investigations and initiatives.

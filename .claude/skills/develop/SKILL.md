@@ -8,8 +8,6 @@ argument-hint: <project> <item id or slug>
 
 Write the item's design in `develop.md`, following [docs/process.md](../../../docs/process.md). This phase decides **how** the spec in `define.md` gets built. Deliver works through its task list in order.
 
-Every condition below (sizes, significant vs. minor decisions, tasks, approval, Explore use) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly.
-
 ## 1. Load the item
 
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
@@ -27,7 +25,7 @@ For each repo in `repos`, read that repo's `CLAUDE.md`, then the code the design
 
 Draft the overall approach, then list every decision it depends on, plus any question marked "from /architect" (fresh run or revision; one that re-asks a listed decision revises that decision). Classify each one as [significant or minor](../../../docs/criteria.md#decisions); when it's unclear, treat it as significant.
 
-For a broad design, a Plan subagent may draft the options. When research is big enough for a subagent ([criteria.md](../../../docs/criteria.md#context)), independent research questions (how an area works, what a library supports) go to `researcher` agents, each with the list of what it must cover. Check their *Coverage* lines ([complete coverage](../../../docs/criteria.md#complete-coverage)). Run them in parallel when the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) allows, applying the model policy. Their output is input to you, not the decision.
+For a broad design, a Plan subagent may draft the options. When research is big enough for a subagent, independent research questions (how an area works, what a library supports) go to `researcher` agents, each with the list of what it must cover. Check their *Coverage* lines ([complete coverage](../../../docs/criteria.md#complete-coverage)). Run them in parallel when the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) allows, applying the model policy. Their output is input to you, not the decision.
 
 **Spec check:** if the design shows that define.md is wrong or incomplete (an acceptance criterion can't be met as written, something is missing, or the scope is unworkable), stop. Recommend a define revision and say exactly what needs to change. Don't edit define.md, and don't continue designing around the problem.
 
@@ -58,7 +56,7 @@ Run the **split** skill on the task list.
 
 ## 7. Gate
 
-[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to develop.md, the approach in two or three lines, each decision with its choice, the number of tasks, and the risks. Ask the user to approve the design or request changes. **Stop here.**
+[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: report the path to develop.md, the approach in two or three lines, each decision with its choice, the number of tasks, and the risks. Ask the user to approve the design or request changes. **Stop here.**
 
 When the user approves:
 - Add the log line `- <date>: develop approved` and set `phase: deliver`.

@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Checks assigned acceptance criteria against the built change, from check output the main session provides and by reading the code, and reports each one as verified, failed or pending, with how. Read-only. Used by deliver, in parallel batches.
+description: Checks assigned acceptance criteria against the built change, from check output the main session provides and by reading the code, and reports each one as verified, failed or pending, with how. Read-only.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob

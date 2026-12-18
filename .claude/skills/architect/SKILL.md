@@ -8,7 +8,7 @@ argument-hint: <project> [<item>] <question>
 
 Decide one architecture question the way [docs/architecture/](../../../docs/architecture/README.md) says. develop runs it for every [architectural decision](../../../docs/criteria.md#decisions); it also runs standalone.
 
-Every condition below (architectural and significant decisions, boring technology, phase state, complete coverage, agents and the model policy) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly. It never writes into a target repo.
+It never writes into a target repo.
 
 ## 1. Load
 

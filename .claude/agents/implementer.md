@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements one task from a deliver plan inside a given git worktree, runs the named checks, and reports what changed. Never commits. Used by the deliver skill, one task at a time.
+description: Implements one task from a deliver plan inside a given git worktree, runs the named checks, and reports what changed. Never commits.
 model: sonnet
 effort: high
 tools: Read, Grep, Glob, Edit, Write, Bash

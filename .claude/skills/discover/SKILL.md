@@ -8,8 +8,6 @@ argument-hint: <project> <item id or slug>
 
 Write the item's discovery in `discover.md`, following [docs/process.md](../../../docs/process.md). This phase is divergent: it finds out **what's really going on** and lays out the possibilities. It doesn't decide. Define and Develop decide, using what this phase finds.
 
-Every condition below (sizes, approval, Explore use, re-size) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly.
-
 ## 1. Load the item
 
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
@@ -19,7 +17,7 @@ Every condition below (sizes, approval, Explore use, re-size) is defined in [doc
 
 ## 2. Ground it
 
-For each repo in `repos`, read its `CLAUDE.md`, then the code and docs around the problem (read-only): what exists today, how it behaves, prior attempts, constraints. Use an Explore subagent when [criteria.md](../../../docs/criteria.md#context) says to. When the research is big enough for a subagent ([criteria.md](../../../docs/criteria.md#context)), split it into independent questions (separate code areas, external docs). Give each to a `researcher` or Explore agent with the list of what it must cover. Check each researcher's *Coverage* line and re-run gaps ([complete coverage](../../../docs/criteria.md#complete-coverage)). Run them in parallel when the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) allows, applying the model policy. Never write into a target repo in this phase.
+For each repo in `repos`, read its `CLAUDE.md`, then the code and docs around the problem (read-only): what exists today, how it behaves, prior attempts, constraints. Use an Explore subagent when [criteria.md](../../../docs/criteria.md#context) says to. When the research is big enough for a subagent, split it into independent questions (separate code areas, external docs). Give each to a `researcher` or Explore agent with the list of what it must cover. Check each researcher's *Coverage* line and re-run gaps ([complete coverage](../../../docs/criteria.md#complete-coverage)). Run them in parallel when the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) allows, applying the model policy. Never write into a target repo in this phase.
 
 ## 3. Map, don't decide
 
@@ -46,7 +44,7 @@ Start from [the template](../../../templates/workspace/discover.md) if the file 
 
 ## 6. Gate
 
-[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: open with [In plain terms](../../../docs/process.md#in-plain-terms), then report the path to discover.md, the problem in one or two lines, the options, and the numbered open questions. Ask the user to answer the questions and approve, or to request changes. **Stop here.**
+[Close the gate](../../../docs/process.md#close-the-gate). Its manual report: report the path to discover.md, the problem in one or two lines, the options, and the numbered open questions. Ask the user to answer the questions and approve, or to request changes. **Stop here.**
 
 **Whenever the user answers open questions** (all or some, with or without approval, alongside requested changes): write each answer next to its question in discover.md (`<question> → <answer>`) and log `- <date>: discover answers: <short summary>`. Answers never live only in chat.
 

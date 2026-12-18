@@ -8,8 +8,6 @@ argument-hint: <project> <item id or slug>
 
 Carry the item to its [definition of done](../../../docs/criteria.md#definitions-of-done), following [docs/process.md](../../../docs/process.md). `deliver.md` holds the state: every stage records its result there and in item.md's log, so running `/deliver` again picks up where the last run stopped.
 
-Every condition below (readiness, definitions of done, merge rule, deferral, sensitive content, host change, tasks, re-size) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly.
-
 The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches ([containment rule](../../../docs/workspace.md#the-containment-rule)).
 
 ## 1. Load and check readiness
@@ -86,11 +84,9 @@ End *Verification* with `Coverage: <accounted>/<total> ACs`; any AC not accounte
 
 A verifier's `failed` result is a failing check: fix it with an extra task through step 4, or stop as step 4 describes. A pending check that isn't deferred keeps the item open. Report it and stop; the next run resumes here.
 
-
-
 ## 6. Publish and review
 
-- **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit `ci-v<n+1>` (`git tag -a ci-v<n+1> -m 'ci-v<n+1>' <merge sha>`) and push the tag; include that in the item's authorized actions ([docs/ci.md](../../../docs/ci.md#rules)).
+- **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit with the next `ci-v<n>` release as [docs/ci.md](../../../docs/ci.md#rules) says and push the tag; include that in the item's authorized actions.
 - **Before every push** (fix re-pushes included), under a standing authorization, apply its [lapse](../../../docs/criteria.md#gate-policy) rule.
 - **skunkworks items:**
   - before every push (including re-pushes after fixes), in the worktree:
