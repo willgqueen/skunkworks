@@ -88,7 +88,7 @@ Apply each approved change here, logging it; the Tidy item closes as in step 3. 
 
 ## Waivers
 
-When the user asks to skip a gate ("skip to deliver", "waive develop"), record a [waiver](../../../docs/criteria.md#phase-state) in item.md for each phase skipped, with the user's reason or `user request`, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs. Asked to waive deliver's authorization of outward actions, say it [can't be](../../../docs/criteria.md#phase-state) and run deliver's normal approval.
+When the user explicitly asks to skip a gate ("skip to deliver", "waive develop"), record a [waiver](../../../docs/criteria.md#phase-state) in item.md for each phase skipped, with the user's reason or `user request`, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs. Asked to waive deliver's authorization of outward actions, say it [can't be](../../../docs/criteria.md#phase-state) and run deliver's normal approval.
 
 ## Several items at once
 
