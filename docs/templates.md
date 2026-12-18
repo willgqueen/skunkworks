@@ -1,6 +1,6 @@
 # Templates
 
-Files that skills copy when they create something. Placeholders look like `{{title}}`, and comments (`<!-- … -->`) explain what goes in each section. Skills replace placeholders and fill sections; they don't change a template's structure. To change the structure, edit the template; see [contributing.md](contributing.md).
+Files that skills copy when they create something. Placeholders in `templates/workspace/` and `templates/repo/` look like `{{title}}`, and comments (`<!-- … -->`) explain what goes in each section. Skills replace placeholders and fill sections; they don't change a template's structure. To change the structure, edit the template; see [contributing.md](contributing.md).
 
 ## Workspace templates
 

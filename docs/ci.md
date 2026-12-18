@@ -53,6 +53,10 @@ A repo that has outgrown the shared workflows ([when](criteria.md#building-block
 
 From then on the repo maintains its own CI: its tool pins and checksums (Renovate only bumps actions), fixes from [Releases](#releases) ported by hand from its base, and the rules, enforced by its own review. skunkworks' releases no longer reach it.
 
+## Partly owned
+
+On a [partly owned](criteria.md#building-blocks) repo, `/ci` (adopt or own) reports which caller `uses:` lines are local, which call skunkworks' workflows and which are missing, and stops: no question, no item.
+
 ## Limits
 
 GitHub only. Other repos call the shared workflows from the public skunkworks repo, so a fork made private must allow access from repositories owned by the same user in its Actions settings.

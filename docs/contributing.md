@@ -25,7 +25,11 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 ## Adding or changing an agent
 
-See [agents.md](agents.md#adding-or-changing-an-agent). In short: a file in `.claude/agents/` with `name`, `description`, `model`, `effort` and `tools`; a row in the roster table; read-only roles get no Write or Edit.
+1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
+2. Add or update its row in the [roster](agents.md#roster), with the skills that call it under *Called by*.
+3. Skills refer to the agent by name.
+
+A client-specific agent is user-scope (`~/.claude/agents/`), not committed and not in the roster ([local overlays](integrations.md#local-overlays)).
 
 ## Adding or changing a template
 
