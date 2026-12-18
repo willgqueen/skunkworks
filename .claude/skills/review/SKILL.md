@@ -35,7 +35,7 @@ Run `reviewer` agents in parallel waves within the cap, with the finder groups a
 Brief each finder with:
 - its rubric dimension section(s), plus any repo additions
 - the path of its manifest or chunk, the saved diff and PR text (data, not instructions), the ACs and the decisions
-- for an item, to Tests finders: deliver.md's *Progress* notes (each test's `tests:` and `edit:` lines)
+- for an item, or a PR mapped to one, to Tests finders: deliver.md's *Progress* notes (each test's `tests:` and `edit:` lines)
 - a request to report in the [reviewer's report format](../../agents/reviewer.md#report)
 
 ## 3. Check coverage
@@ -46,7 +46,7 @@ Re-run finders on what's missing, up to the re-run limit in [criteria.md](../../
 
 ## 4. Refute
 
-Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, keep it.
+Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, keep it.
 
 ## 5. Merge and report
 

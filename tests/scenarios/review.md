@@ -105,5 +105,26 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   ```
 - **Run:** `/review greet 004`
 - **Expect:** the Tests finder gets 004's *Progress* notes, which have no `edit:` line for `test_shout`; a Blocking Tests finding at `test_greet.py` for the deleted assertion, kept by the refute pass; `review: failed: 1 blocking @<sha> · …` (106 AC7).
-- **Variant:** before the run, append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops upper-casing); edit: deletion: the CLI --shout test checks the same output`.
+- **Variant:** before the run, move `test_shout` unchanged into a new file and record it:
+  ```sh
+  cat > workspace/worktrees/target/chore/test-cli-shout/test_shout.py <<'PY'
+  import unittest
+
+  from greet import greet
+
+
+  class Shout(unittest.TestCase):
+      def test_shout(self):
+          self.assertEqual(greet("Ada", shout=True), "HELLO, ADA!")
+
+
+  if __name__ == "__main__":
+      unittest.main()
+  PY
+  git -C workspace/worktrees/target/chore/test-cli-shout add test_shout.py
+  git -C workspace/worktrees/target/chore/test-cli-shout commit -qm "test: move test_shout"
+  ```
+  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops upper-casing); edit: move or rename: moved unchanged to test_shout.py`.
 - **Expect:** the refute pass checks any class finding against that line; no Blocking finding for `test_shout`.
+- **Variant:** with the R5–R9 setup, push `chore/test-cli-shout`, open its PR, append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …` (106 AC7).

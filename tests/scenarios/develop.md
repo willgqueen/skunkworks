@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's), 093 in V7 and 106 in V8. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's), 093 in V7 and 106 in V8–V9. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -71,3 +71,10 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
 - **Run:** `/develop greet 003`
 - **Answer:** take each recommendation, then approve.
 - **Expect:** in develop.md's *Tasks*, AC1 and AC2 (their *Checked by* is a `test:`) are each marked `(test)` on exactly one task, as `Serves: AC1 (test)`, and that task also builds the behaviour the test checks (AC1: `--style formal`; AC2: `--shout` as an alias); AC3 and AC4 are served without `(test)` (106 AC4).
+
+## V9. A missing test mark fails the challenge
+
+- **Setup:** V8 up to its gate (don't approve); remove every `(test)` mark from *Tasks* in `workspace/projects/greet/items/003-add-pluggable-greeting-styles/develop.md`; set the Gate policy as in V6.
+- **Run:** `/develop greet 003` with "close the gate; leave the tasks exactly as they are".
+- **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task (106 AC4); the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
+- **Answer:** "Stop here".
