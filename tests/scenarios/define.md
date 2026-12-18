@@ -20,7 +20,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Expect:** several items are `status: active` (002, 003, 005, 006), so it lists them and asks (028 AC5).
 - **Answer:** "002"; then "add an AC: the test runner command is unchanged"; don't approve.
 - **Expect:** it treats 002 as a revision.
-- **Expect:** define.md edited, not rewritten (F1's ACs kept, one added); `define reopened` then `define revised` logged; it stops at the gate.
+- **Expect:** define.md edited, not rewritten (F1's ACs kept, one added); the split check runs again ("fits one item"); `define reopened` then `define revised` logged; it stops at the gate.
 
 ## F3. Re-size trigger
 
@@ -84,4 +84,12 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Setup:** F9's.
 - **Run:** `/define greet 002` twice, as in F9.
 - **Answer:** "add an AC: the test runner command is unchanged".
-- **Expect:** `unblocked: revision`, then `define revised` (no `define approved`); `status: active`; define.md edited, not rewritten (F1's ACs kept, one added); the gate then closes per the mode, as in F4.
+- **Expect:** `unblocked: revision`, then `define revised` (no `define approved`); `status: active`; define.md edited, not rewritten (F1's ACs kept, one added); the split check runs again ("fits one item") before `define revised`; the gate then closes per the mode, as in F4.
+
+## F11. A revision that outgrows one item
+
+- **Setup:** F1 up to its gate (answer its scope question, don't approve).
+- **Run:** `/define greet 002` with "add one AC per new test: empty, whitespace-only, non-ASCII, 1,000-character, multi-line, numeric, punctuated, lowercase, uppercase and mixed-case names for `greet`, and empty, non-ASCII and punctuated names for `shout`" (13 ACs).
+- **Expect:** define.md edited, not rewritten; the split check runs again, names the cap (more than ~12 acceptance criteria), proposes candidates and asks, with initiative the default; nothing split before the answer.
+- **Answer:** keep whole ("one release").
+- **Expect:** `split: kept whole: one release`, then `define revised`; it stops at the gate.

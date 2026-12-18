@@ -20,7 +20,7 @@ Covers 009 (fresh-session run).
 
 - **Setup:** D1 done.
 - **Run:** `/discover greet 001` with "add an option: gettext catalogs".
-- **Expect:** `discover reopened` logged first, the option added to the existing doc (not rewritten), then the gate again.
+- **Expect:** `discover reopened` logged first, the option added to the existing doc (not rewritten), the split check run again ("fits one item"), then the gate again.
 
 ## D3. Auto-decide open questions
 

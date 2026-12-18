@@ -15,7 +15,7 @@ Every condition below (sizes, gaps, approval) is defined in [docs/criteria.md](.
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, and `discover.md` if it exists.
 - Check [phase fit](../../../docs/process.md#phase-fit): **S** doesn't need define; **L** needs an [approved](../../../docs/criteria.md#phase-state) discover.md.
-- If define is already drafted, it's a [revision](../../../docs/process.md#revision) (log `define reopened` if it was approved; redo steps 2–3 where the feedback needs it, then go to step 5).
+- If define is already drafted, it's a [revision](../../../docs/process.md#revision) (log `define reopened` if it was approved; redo steps 2–3 where the feedback needs it, re-run step 4's split and size check, then go to step 5).
 
 ## 2. Ground it in the code
 

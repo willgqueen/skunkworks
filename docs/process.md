@@ -71,7 +71,7 @@ Each skill names when the item doesn't belong in its phase. When its size or kin
 
 ### Revision
 
-An `answered:` approval skips this step and goes to the approval step ([Park or ask](#park-or-ask)). Otherwise, if `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`. Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current, then go to the skill's update-the-item step.
+An `answered:` approval skips this step and goes to the approval step ([Park or ask](#park-or-ask)). Otherwise, if `<phase>` is already [drafted](criteria.md#phase-state), this is a [revision](criteria.md#phase-state), which says when to log `<phase> reopened`. Apply the user's feedback to the existing doc instead of rewriting it, redoing the skill's grounding and drafting steps only where the feedback needs it and keeping [In plain terms](#in-plain-terms) current. Then re-run the skill's split and [size check](#size-check) on the revised doc (develop also its task AC-coverage check), and go to the skill's update-the-item step.
 
 ### Size check
 

@@ -15,7 +15,7 @@ Every condition below (sizes, approval, Explore use, re-size) is defined in [doc
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, and anything in the item's `notes/` folder.
 - Check [phase fit](../../../docs/process.md#phase-fit): discover is for any **investigation** or **L** item (initiatives are always L); an **S or M feature or task** doesn't need it.
-- If discover is already drafted, it's a [revision](../../../docs/process.md#revision) (log `discover reopened` if it was approved; redo steps 2–3 where the feedback needs it, then go to step 5). A discover.md that only holds template text isn't drafted, so start at step 2.
+- If discover is already drafted, it's a [revision](../../../docs/process.md#revision) (log `discover reopened` if it was approved; redo steps 2–3 where the feedback needs it, re-run step 3's split and size check, then go to step 5). A discover.md that only holds template text isn't drafted, so start at step 2.
 
 ## 2. Ground it
 
