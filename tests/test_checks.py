@@ -158,13 +158,13 @@ class LintSkills(unittest.TestCase):
         self.assertIn("process.md: no ## Phase skill steps section", problems)
         self.assertFalse(any("bogus written" in p for p in problems))
 
-    def lint_with(self, **files):
+    def lint_with(self, check=lint_skills.lint, **files):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp) / "lint"
             shutil.copytree(self.root, root)
             for name, text in files.items():
                 (root / name.replace("__", "/")).write_text(text)
-            return lint_skills.lint(root)
+            return check(root)
 
     def test_fixture_within_budgets(self):
         self.assertFalse(self.found("budget"))
@@ -172,11 +172,11 @@ class LintSkills(unittest.TestCase):
 
     def test_skill_over_line_budget(self):
         problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD + "x\n" * 5})
-        self.assertIn("good: SKILL.md over 8 lines", problems)
+        self.assertIn(".claude/skills/good/SKILL.md: over 8 lines", problems)
 
     def test_description_over_char_budget(self):
         problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD.replace("description: d", "description: " + "d" * 21)})
-        self.assertIn("good: description over 20 characters", problems)
+        self.assertIn(".claude/skills/good/SKILL.md description: over 20 characters", problems)
 
     def test_claude_md_over_line_budget(self):
         problems = self.lint_with(**{"CLAUDE.md": "x\n" * 4})
@@ -199,6 +199,47 @@ class LintSkills(unittest.TestCase):
     def test_budget_with_thousands_separator(self):
         text = (self.root / "docs/criteria.md").read_text().replace("**500 characters**", "**1,500 characters**")
         self.assertFalse(any("criteria.md: over" in p for p in self.lint_with(**{"docs__criteria.md": text + "x" * 600})))
+
+    def criteria_padded_to(self, chars):
+        text = (self.root / "docs/criteria.md").read_text()
+        return {"docs__criteria.md": text + "x" * (chars - len(text))}
+
+    def test_fixture_below_warning_level(self):
+        self.assertEqual(lint_skills.warnings(self.root), [])
+        self.assertEqual(self.lint_with(lint_skills.warnings, **self.criteria_padded_to(449)), [])
+
+    def test_warning_at_level(self):
+        files = {**self.criteria_padded_to(450), "CLAUDE.md": "x\n" * 3, ".claude__skills__good__SKILL.md": GOOD + "x\n" * 2}
+        self.assertEqual(self.lint_with(lint_skills.warnings, **files), [
+            "warning: CLAUDE.md: 3/3 lines",
+            "warning: docs/criteria.md: 450/500 characters",
+            "warning: .claude/skills/good/SKILL.md: 8/8 lines",
+        ])
+        self.assertFalse(any("over" in p for p in self.lint_with(**files)))
+
+    def test_over_cap_is_a_problem_not_a_warning(self):
+        files = self.criteria_padded_to(501)
+        self.assertEqual(self.lint_with(lint_skills.warnings, **files), [])
+        self.assertIn("docs/criteria.md: over 500 characters", self.lint_with(**files))
+
+    def test_unreadable_warning_level(self):
+        text = (self.root / "docs/criteria.md").read_text().replace("**90%**", "ninety percent")
+        self.assertIn("docs/criteria.md#context: can't read the warning level", self.lint_with(**{"docs__criteria.md": text}))
+        self.assertEqual(self.lint_with(lint_skills.warnings, **{"docs__criteria.md": text, "CLAUDE.md": "x\n" * 3}), [])
+
+    def test_warning_level_comes_from_criteria(self):
+        text = (self.root / "docs/criteria.md").read_text().replace("**90%**", "**60%**")
+        self.assertIn("warning: CLAUDE.md: 2/3 lines", self.lint_with(lint_skills.warnings, **{"docs__criteria.md": text, "CLAUDE.md": "x\n" * 2}))
+
+    def test_main_prints_warnings_and_passes(self):
+        def run(root):
+            for path in [*(root / ".claude/skills").iterdir(), root / ".claude/agents"]:
+                if path.name != "good":
+                    shutil.rmtree(path)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                return lint_skills.main(root), out.getvalue()
+        self.assertEqual(self.lint_with(run, **{"CLAUDE.md": "x\n" * 3, "docs__process.md": "# Process\n\n## Phase skill steps\n"}), (0, "warning: CLAUDE.md: 3/3 lines\nlint: 0 problems\n"))
 
 
 if __name__ == "__main__":

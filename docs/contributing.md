@@ -37,7 +37,22 @@ Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeh
 
 ## Changing a rule or threshold
 
-Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history.
+Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)); `lint_skills.py` warns as a file nears its cap.
+
+## Condensing at a size cap
+
+When a file reaches its [size cap](criteria.md#context), condense it: cut its text (this isn't backlog consolidation). A condition stays in criteria.md, its single source, even where it's restated. Audit every entry, recording the evidence with the change's planning notes, not in the repo:
+
+1. **Inventory.** Tag every entry as a condition, threshold, definition, procedure, rationale or example; record coverage n/n.
+2. **Script-read phrases.** Freeze the phrases `scripts/board.py`, `ledger.py`, `lint_skills.py`, `review_plan.py` and `statusline.py` read by regex; record checks showing no `can't read`.
+3. **Inbound links.** Read each link into a changed entry and confirm its target still answers what the linker needs; the docs check alone isn't enough.
+4. **Restatement.** Record each pair (file:line ↔ file:line) and the copy chosen as source.
+5. **Misplacement.** Record each move, its destination and that destination's cap headroom.
+6. **Wordiness.** Record each trim's before, after and character difference.
+7. **Meaning.** For every trimmed sentence, record its branches (inputs → outcome) before and after, confirmed blind by a challenger or reviewer. A lost exception, qualifier or "never" fails.
+8. **Verdict.** Mark every entry kept (with a reason), moved, merged or trimmed, none failing steps 4–6. The result is "condensed" or "as concise as possible".
+
+The caps' sources: CLAUDE.md's and SKILL.md's from vendor guidance; the description cap is where descriptions truncate; criteria.md's is its size when set plus room.
 
 ## Adding or changing a script
 

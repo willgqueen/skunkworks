@@ -32,7 +32,7 @@ Rules: [operating modes](../../../docs/criteria.md#operating-modes).
 
 1. **Propose a grant** when the user's words, as an argument or a reply, ask to keep working or to skip approvals (naming phases to skip is a [waiver](#waivers)). Take the projects the words name (all, if none) and keep those whose `python3 -I scripts/board.py --policy <project>` says `autonomy allowed: yes`. Ask one prompt question showing those projects (naming any left out and why), whether it waives gates, and the run limits. Once confirmed, write `workspace/grants/<date>-<slug>.md` from [templates/workspace/grant.md](../../../templates/workspace/grant.md) and run; declined, continue as before.
 2. **Run** the first `active` item waiting on `claude` in the grant's projects, then the next as [*Carry-on*](../../../docs/criteria.md#operating-modes) says, each as for [an item](#an-item-run-it-and-carry-on), invoking deliver with `<project> <id> (from /hq run)`. After each item event, append it to the grant's run log, then run `python3 -I scripts/board.py --run-stop`; while it prints nothing, keep going.
-3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions as [questions](../../../docs/criteria.md#gaps), logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
+3. **Stop** when it prints a condition: add `ended: <date time>: <condition>` to the grant (`lapsed: <condition>` for a lapse), name the condition, ask the parked questions as [questions](../../../docs/criteria.md#gaps), logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
 4. **Fresh session:** show any active grant (`--waiting`'s `Grant:` line, or a file in `workspace/grants/` without `ended:`) and ask through the prompt whether to keep it. A lapsed one (`Grant (lapsed: <why>):`) isn't offered: add `ended: <date time>: lapsed: <why>` and say so. When the user ends a grant, at any time, add `ended: <date time>: user`.
 
 ## A description: new work
@@ -62,7 +62,15 @@ Run `python3 -I scripts/ledger.py` with `--since`, `--until` and `--project` as 
 Run when the board says calibration is due, or on request. One pass covers [calibration](../../../docs/criteria.md#calibration) and consolidation.
 
 1. **Gather evidence.** Run `python3 -I scripts/test.py` and the board yourself, then give each area to a `researcher` agent in parallel (within the cap), with that output and the archived items, review findings and item logs (the main session saves it in `workspace/reviews/<date>-tidy/`):
-   - **calibration:** each *(provisional)* number in criteria.md against what completed items show
+   - **calibration:** each *(provisional)* number in criteria.md against what completed items (`workspace/projects/*/items/`, `workspace/archive/`) show:
+     - starting size vs. final size, and the `re-sized` log lines with their triggers
+     - planned task count in `deliver.md` (not review-fix tasks) against the [L](../../../docs/criteria.md#size) and [split](../../../docs/criteria.md#splitting) task thresholds
+     - files and lines changed per task and per item (from deliver's `task <n> committed` log lines)
+     - decisions the user overrode or questions they found unnecessary (from the `develop.md` decisions, standalone records' recommendation taken in `architecture/decisions/`, and the item logs)
+     - Explore subagent use, and project.md refreshes that turned out to be needed or not
+     - split proposals: how often a split was proposed, and how often you kept the work whole
+     - `handoff:` log lines per trigger, and slips (corrections, stale specs) before and after them
+     - agent runs per skill, the model used, and, for agents the [model policy](../../../docs/criteria.md#agents-and-parallelism) upgrades, whether upgraded runs found more (review findings, failed verifications) than default runs
    - **toolkit:** contradicting or restated rules, overlapping skills or docs, unused templates or agents, verbosity
    - **backlog and hygiene:** overlapping, [stale](../../../docs/criteria.md#context) or mis-sized items; leftover worktrees; items stuck waiting
 
@@ -84,7 +92,7 @@ Apply each approved change here, logging it; the Tidy item closes as in step 3. 
 - **merge:** the absorbed item gets `status: dropped` and `- <date>: dropped: merged into <project>/<id>`, and moves to `workspace/archive/<project>/`. The survivor logs `- <date>: absorbed <project>/<id>`, gets the absorbed Intent appended and gains the absorbed item's `depends_on` entries. Other items' `depends_on` entries and `scope:` asks naming the absorbed item are re-pointed to the survivor, with `on:` and `from:` as in drop; `depends_on` entries are de-duplicated, and the survivor never lists itself.
 - **drop:** `status: dropped`, `- <date>: dropped: <reason>`, moved to the archive. Each dependent logs `- <date>: dependency <id> dropped` and loses it from `depends_on`. Its scoped asks are re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`.
 - **group:** create the parent initiative through **new-item**. Each child gets `parent: "<id>"` and logs `- <date>: split: child of <id>`; the parent logs `- <date>: child <NNN> added: <title>` per child.
-- **re-size:** the [re-size log line](../../../docs/criteria.md#size).
+- **re-size:** the [re-size log line](../../../docs/workspace.md#log-vocabulary).
 
 ## Waivers
 

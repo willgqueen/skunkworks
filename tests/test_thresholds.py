@@ -43,6 +43,11 @@ class RealCriteria(unittest.TestCase):
                 self.assertGreater(limit, 0)
                 self.assertIn(f"**{limit:,} ", bullet("Size budgets"))
 
+    def test_size_warning_level(self):
+        level = lint_skills.warn_level(ROOT)
+        self.assertGreater(level or 0, 0)
+        self.assertIn(f"warns at **{level}%**", bullet("Size budgets"))
+
 
 if __name__ == "__main__":
     unittest.main()
