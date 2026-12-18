@@ -13,8 +13,8 @@ Numbers marked *(provisional)* are starting guesses. They must be calibrated aga
 - **Hard to reverse:** undoing it takes more than reverting the commit. Data has been written or migrated, others already depend on a published interface, there are external side effects (a deploy, a release, sent messages), or other code will be built on top of the choice (framework, datastore, core abstraction).
 - **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings).
   - Not one: the repo's own setup, meaning packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps for it, like Poetry's), what their own install steps download, and the download caches its package manager fills.
-  - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`), or a toolchain the repo pins. Checks run with every tool or toolchain auto-fetch off that the tooling allows (for example `RUSTUP_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `UV_PYTHON_DOWNLOADS=never`, `COREPACK_ENABLE_NETWORK=0`, `npm_config_yes=false`); a fetch that can't be turned off, such as `./gradlew`'s, is a host change to ask about.
-  - It needs the user's explicit approval of that change (what, where, and how it's installed); deliver's per-item authorization never covers one.
+  - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`), or a toolchain the repo pins. Checks run with every tool or toolchain auto-fetch off that the tooling allows ([examples](process.md#host-changes)); a fetch that can't be turned off, such as `./gradlew`'s, is a host change to ask about.
+  - It needs the user's explicit approval of that change; deliver's per-item authorization never covers one.
 - **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends an innovation token, of about three per project *(provisional)*. Each must be justified by the product's real differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
 - **On the standard CI:** the CI caller's three `uses:` lines (stack, `ci-workflow-lint.yml`, `ci-gate.yml`) call skunkworks' workflows from the owner of skunkworks' `origin`.
 - **Owns its CI:** all three of those `uses:` lines call local `./.github/workflows/` files.
@@ -55,7 +55,7 @@ Check for L first, then S. Anything else is M.
 
 **Too thin to size:** you can't say what changes or roughly where. Ask one question; don't guess.
 
-**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition holds any longer for an L item, or all S conditions turn out to hold for an M item. Recommend re-sizing; change the size only with the user's agreement, and log it as `- <date>: re-sized <old>→<new>: <condition that triggered it>`.
+**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition holds any longer for an L item, or all S conditions turn out to hold for an M item. Recommend re-sizing; change the size only with the user's agreement, and log it ([vocabulary](workspace.md#log-vocabulary)).
 
 ## Splitting
 
@@ -126,7 +126,7 @@ Kind is the type of work, regardless of size.
 
 `manual` or `auto`, set by the project's [operating mode](#operating-modes).
 
-- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes (logged `auto-approved: challenge passed`) when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
+- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section, reviewed at the PR (local only: the merge report).
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
@@ -157,13 +157,12 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>` instead of asking. Parked questions are asked in batches through the prompt when the run stops (without a grant, when hq stops); "stop and ask now" is asked at once.
-- **Grant:** the user's words asking Claude to keep working or skip approvals, written once confirmed to `workspace/grants/<date>-<slug>.md` ([template](../templates/workspace/grant.md)): the exact words, its start (date and time), the projects it covers (only those with `Autonomy allowed: yes`; name any left out and why), whether it waives planning gates, and a run log. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*), or with an unreadable or future start, it lapses and no longer applies, and the board reports a problem until it's ended.
+- **Grant:** the user's words asking Claude to keep working or skip approvals, written once confirmed to `workspace/grants/<date>-<slug>.md` ([template](../templates/workspace/grant.md)), covering only projects with `Autonomy allowed: yes`. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*), or with an unreadable or future start, it lapses and no longer applies, and the board reports a problem until it's ended.
   - Covered projects take the right-hand column, except merges: those always follow the project's own merge policy.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, logged `<phase> waived: grant: <the user's words>`, while needs-user questions still park.
   - Run log: hq appends `- YYYY-MM-DD HH:MM: <project>/<id> <event>`: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question was parked), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
   - **Carry-on:** whenever an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude, in board order, within the grant's projects. It never starts `proposed` items; it lists them at the run's stop.
-- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), **4** hours have passed since its start (T) *(provisional)*, or it has otherwise [lapsed](#operating-modes) (*Grant*). `run_stop()` in board.py computes it.
-- **Ending:** add `ended: <date time>: <reason>` to the grant: `user` when the user ends it, `lapsed: <why>` when it lapses, otherwise the run's stop condition. At the stop, hq names the condition, asks the parked questions and lists the `proposed` items.
+- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), **4** hours have passed since its start (T) *(provisional)*, or it has otherwise [lapsed](#operating-modes) (*Grant*).
 
 ## Definitions of done
 
@@ -202,13 +201,13 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head, and CI green.
 - **Owner's hand PRs:** `/review <pr>` may merge a PR authored by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review judges and records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
-- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: [`gh pr merge <n> --admin --merge --match-head-commit <sha>`](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge --match-head-commit <sha>`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and pins `--match-head-commit` to the reviewed head sha. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
+- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: the [admin merge](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge --match-head-commit <sha>`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and pins `--match-head-commit` to the reviewed head sha. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
 - **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push; the hand-over states the verdict and coverage.
 
 ### Deferring a check
 
 - A check may be deferred only when it **can't be run in the current environment**, because it needs a tool, service, session or person that isn't available. A failing or slow check is never deferred.
-- Move it to a named follow-up item: an existing one whose scope covers it, or a new one made with new-item. Log `check deferred to <NNN>: <check>` in the original item and `check deferred to <NNN> (from <origin NNN>): <check>` in the follow-up ([vocabulary](workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
+- Move it to a named follow-up item: an existing one whose scope covers it, or a new one made with new-item. Log the deferral in both items ([vocabulary](workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
 - Any other pending check keeps the item open.
 
 ## Context
@@ -220,8 +219,8 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due; `/hq tidy backlog` is the pass.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*. Enforced by `scripts/lint_skills.py`.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** *(provisional)* (`fill`). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
 
@@ -238,9 +237,9 @@ Anything less is **incomplete**, never reported as done or passed. An empty scop
 
 ## Agents and parallelism
 
-The agent roster (role, model, effort, tools) is in [agents.md](agents.md). Skills spawn only roster agents, and pass a model only for the upgrade below.
+Skills spawn only [roster](agents.md#roster) agents, and pass a model only for the upgrade below.
 
-- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run; the [agent-launch hook](agents.md#reminders-on-agent-launches) denies a launch without it. Built-in agents (Explore, Plan) keep their own defaults.
+- **Model policy:** a custom agent's frontmatter sets its default model and effort. When a skill spawns an agent for an **L item** or an item that touches a **[risk area](#building-blocks)**, it passes `model: opus` for that run. Built-in agents (Explore, Plan) keep their own defaults.
 - **Parallel cap:** at most **4** agents running at once per skill *(provisional)*.
 - **Fan out** only when all of these hold. Otherwise, work in sequence.
   - the pieces of work are independent: no shared files to edit, no ordering between them, and no shared build output, caches, ports or databases
@@ -267,17 +266,7 @@ Calibrate the provisional numbers from completed items, not intuition.
 
 **When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
 
-**Evidence** (from `workspace/projects/*/items/` and `workspace/archive/`):
-- Starting size vs. final size, and the `re-sized` log lines with their triggers
-- Planned task count in `deliver.md` (not review-fix tasks) against the ~6 (L) and ~8 (split) thresholds
-- Files and lines changed per task and per item (from deliver's `task <n> committed` log lines)
-- Decisions the user overrode or questions they found unnecessary (from the `develop.md` decisions, standalone records' recommendation taken in `architecture/decisions/`, and the item logs)
-- Explore subagent use, and project.md refreshes that turned out to be needed or not
-- Split proposals: how often a split was proposed, and how often you kept the work whole
-- `handoff:` log lines per trigger, and slips (corrections, stale specs) before and after them
-- Agent runs per skill, the model used, and, for agents whose default isn't opus, whether upgraded runs found more (review findings, failed verifications) than default runs
-
-**How:** run `/hq tidy`, which calibrates and consolidates in one pass. It proposes each number change, with evidence, for approval. Record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
+**How:** run [`/hq tidy`](../.claude/skills/hq/SKILL.md#tidy-calibrate-and-consolidate). Record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
 ### Calibration history
 

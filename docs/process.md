@@ -110,6 +110,10 @@ Read the policy and put questions to the user as [Park or ask](#park-or-ask) say
 
 A [host change](criteria.md#building-blocks) needs the user's explicit approval of what, where and how. Once approved, log `- <date>: host change approved: <what> at <where> via <how>`, make it once, and continue. A missing tool blocks with `blocked: needs <tool> (install it, or approve installing it at <where> via <how>)`, resolved only when the tool is on the host or the user approves that change. Re-running the skill is not approval, and an approval is spent once made: if the tool is still missing, block again with `blocked: needs <tool>; the approved change at <where> didn't provide it (install it, or approve another)`.
 
+Auto-fetch switches that checks [turn off](criteria.md#building-blocks) include `RUSTUP_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `UV_PYTHON_DOWNLOADS=never`, `COREPACK_ENABLE_NETWORK=0` and `npm_config_yes=false`.
+
 ### Hand off
 
 When a [handoff trigger](criteria.md#context) is met, write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names. Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself.
+
+The `corrections` trigger follows vendor guidance; the `fill` threshold has no published basis.

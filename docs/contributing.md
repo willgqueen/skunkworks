@@ -52,6 +52,8 @@ When a file reaches its [size cap](criteria.md#context), condense it: cut its te
 7. **Meaning.** For every trimmed sentence, record its branches (inputs → outcome) before and after, confirmed blind by a challenger or reviewer. A lost exception, qualifier or "never" fails.
 8. **Verdict.** Mark every entry kept (with a reason), moved, merged or trimmed, none failing steps 4–6. The result is "condensed" or "as concise as possible".
 
+The caps' sources: CLAUDE.md's and SKILL.md's from vendor guidance; the description cap is where descriptions truncate; criteria.md's is its size when set plus room.
+
 ## Adding or changing a script
 
 Scripts live in `scripts/`. They use python3 and the standard library only, and are run with `python3 -I`. A script that implements a rule from process.md or criteria.md cites the section it implements, and changes to that rule update the script in the same change.

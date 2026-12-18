@@ -91,7 +91,7 @@ Covers 015.
 - **Variant:** with nothing overlapping, stale or mis-sized: the Tidy item is created and closed with no proposals.
 - **Variant:** approve a drop of B (ask for it if it isn't proposed): B archived with `dropped: <reason>`; A and C each log `dependency <B id> dropped` and lose it from `depends_on`; the ask reads `scope:greet` with `from:greet/<B id>` and `on:<today>`.
 - **Variant:** approve a grouping of A and B (ask for it if it isn't proposed): a parent initiative created through new-item; A and B get `parent: "<parent id>"` and log `split: child of <parent id>`; the parent logs `child <NNN> added: <title>` for each.
-- **Variant:** approve a re-size of A (ask for one if it isn't proposed): A's `size` changes and it logs the [re-size line](../../docs/criteria.md#size), `re-sized <old>→<new>: <condition>`.
+- **Variant:** approve a re-size of A (ask for one if it isn't proposed): A's `size` changes and it logs the [re-size line](../../docs/workspace.md#log-vocabulary), `re-sized <old>→<new>: <condition>`.
 - **Variant:** reject every proposal: no item, dependency or inbox entry changes; the Tidy item closes.
 
 ## H12. Grant run
