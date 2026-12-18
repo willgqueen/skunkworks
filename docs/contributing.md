@@ -20,7 +20,7 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 3. Link every condition to criteria.md with relative links (`../../../docs/criteria.md#<section>`). Never write a threshold into a skill.
 4. Use the [log vocabulary](workspace.md#log-vocabulary). If the skill needs a new log line, add it to that table in the same change.
 5. Spawn only roster agents, and apply the [model policy](criteria.md#agents-and-parallelism).
-6. Document it: an entry in [skills.md](skills.md).
+6. Document it: an entry in [skills.md](skills.md), whose **Calls** row follows its [call convention](skills.md) (checked by `scripts/check_docs.py`).
 7. Add or update its scenarios in `tests/scenarios/<name>.md` ([testing.md](testing.md#skill-scenarios)), and run them in a sandbox.
 
 ## Adding or changing an agent
@@ -33,7 +33,7 @@ A client-specific agent is user-scope (`~/.claude/agents/`), not committed and n
 
 ## Adding or changing a template
 
-Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeholders as `{{name}}`, update every skill that fills it, and update [templates.md](templates.md).
+Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeholders as `{{name}}` in `templates/workspace/` and `<name>` in `templates/repo/`, update every skill that fills it, and update [templates.md](templates.md).
 
 ## Changing a rule or threshold
 

@@ -58,7 +58,7 @@ The `item.md` frontmatter is defined by [templates/workspace/item.md](../templat
 
 ## Phase docs
 
-Each phase writes one file, and the next phase reads it. [templates.md](templates.md) lists what each holds; [process.md](process.md) says what each phase does.
+Each phase writes one file from its [template](../templates/workspace/), and the next phase reads it. [process.md](process.md) says what each phase does.
 
 Under each review round's heading in deliver.md *Review*, review writes `review plan: <case> · <n> finders (<groups>) · <model>`, its [scaling](criteria.md#agents-and-parallelism).
 

@@ -55,7 +55,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Run:** `/develop greet 003` with "switch the storage decision to an option other than the current choice".
 - **Expect:** `develop reopened`; `/architect` re-enters at the choice from the matrix recorded in develop.md: no new draft, no researchers, no constraint questions; the report states its sources' check dates (021 AC7; 041 AC6).
 - **Answer:** if asked which, pick any recorded option other than the current choice.
-- **Expect:** develop.md still has one storage entry, replaced: the new option as its choice, Recommendation taken: no, and its consequences rewritten for the new option from the recorded matrix (its door and tokens); the Approach and the tasks it affects updated; `develop revised`; it stops at the gate (021 AC6).
+- **Expect:** develop.md still has one storage entry, replaced: the new option as its choice, Recommendation taken: no, and its consequences rewritten for the new option from the recorded matrix (its door and tokens); the Approach and the tasks it affects updated; the AC coverage and split checks run again (every AC still served; "fits one item"); `develop revised`; it stops at the gate (021 AC6).
 - **Answer:** approve.
 - **Expect:** `develop approved`; decisions.md's storage row for `003` shows the new option: one row updated, not duplicated (021 AC6).
 
@@ -72,7 +72,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Run:** `/architect greet 003 should added styles be stored with shelve instead?` (if A2's matrix has `shelve`, name another standard-library option it lacks; "the named option" below)
 - **Expect:** it hands to develop with the question as feedback marked "from /architect"; develop logs `develop reopened` exactly once and routes the decision through `/architect`, which redrafts at step 3 with the recorded drivers, shown for confirmation: no other constraint questions, and the named option scored in the new matrix (021 AC7; 041 AC6).
 - **Answer:** confirm the drivers; choose the named option.
-- **Expect:** develop.md's storage entry replaced, not duplicated, and the Approach and affected tasks updated; `develop revised`; it stops at its gate; decisions.md unchanged until approval (021 AC6).
+- **Expect:** develop.md's storage entry replaced, not duplicated, and the Approach and affected tasks updated; the AC coverage and split checks run again (every AC still served; "fits one item"); `develop revised`; it stops at its gate; decisions.md unchanged until approval (021 AC6).
 
 ## A8. An initiative
 
@@ -91,7 +91,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 021's live runs (AC num
 - **Run:** `/architect greet 003 should styles come from a separate greeting service rather than greet itself?`
 - **Expect:** it hands to develop, which logs `develop reopened` and routes the question through `/architect`; it shows the storage *Drivers* for confirmation, never reusing them silently (021 AC7; 041 AC1).
 - **Answer:** to the confirmation: "different concern, rank it fresh"; to every constraint or quality-attribute question: "one user, installs by copying the file. Ranked: 1. Simplicity: installing is one copy, under a minute; 2. Portability: runs on a fresh Python install with no extra packages". Take the recommendation.
-- **Expect:** a new `### D<n>:` entry beside the storage one, which is unchanged; `develop revised`; it stops at its gate; decisions.md unchanged until approval (021 AC6).
+- **Expect:** a new `### D<n>:` entry beside the storage one, which is unchanged; the AC coverage and split checks run again (every AC still served; "fits one item"); `develop revised`; it stops at its gate; decisions.md unchanged until approval (021 AC6).
 
 ## A11. A fresh-run hand-off
 

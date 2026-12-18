@@ -24,7 +24,7 @@ For each repo in `repos`, read its `CLAUDE.md`, then the code and docs around th
 - **Problem:** what's wrong or missing, and for whom, stated without a solution.
 - **Context:** facts that shape the work: relevant code and behavior, constraints (technical, time, dependencies), lessons from earlier items. Note sources.
 - **Options seen:** the directions worth considering, each with its main trade-off. List them without choosing. For an investigation, options are the possible answers or lines of inquiry.
-- **Open questions:** everything the user needs to answer before Define ([Park or ask](../../../docs/process.md#park-or-ask)). Phrase each so it can be answered directly, number them, and ask them as [questions](../../../docs/criteria.md#gaps). Under gate policy `auto`, those that aren't [needs-user](../../../docs/criteria.md#gate-policy) are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
+- **Open questions:** everything the user needs to answer before Define ([Park or ask](../../../docs/process.md#park-or-ask)). Phrase each so it can be answered directly, and number them. Under gate policy `auto`, those that aren't [needs-user](../../../docs/criteria.md#gate-policy) are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
 
 Anything that looks like a decision goes under *Options seen* or *Open questions*, never into the doc as settled. Don't invent requirements.
 

@@ -44,7 +44,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 
 - **Setup:** F1 up to its gate (answer its scope question, don't approve); then append the next-numbered AC `[ ] The new tests are clean and easy to read.` to `workspace/projects/greet/items/002-reorganize-the-tests/define.md`, and set the Gate policy as in F4.
 - **Run:** `/define greet 002` with "close the gate".
-- **Expect:** `define revised`; the challenger flags the new AC as uncheckable; define.md's *Challenge* records that finding, how the AC was made checkable, and the re-run's `pass`; `define auto-approved: challenge passed`; nothing asked; it stops with its report, and no `/deliver` starts.
+- **Expect:** `define revised`; the challenger flags the new AC as uncheckable; define.md's *Challenge* records that finding, how the AC was made checkable, and the re-run's `pass`; the split check runs again ("fits one item"); `define auto-approved: challenge passed`; nothing asked; it stops with its report, and no `/deliver` starts.
 
 ## F6. Findings it can't fix
 

@@ -107,7 +107,7 @@ Kind is the type of work, regardless of size.
 
 - **Scope-changing gap** (ask the user, or park per the [operating mode](#operating-modes)): the answer would add or remove an acceptance criterion, move something in or out of scope, or touch a risk area.
 - **Minor gap** (take the default and record it as an assumption): a repo convention or standard practice settles it, and guessing wrong costs ≤1 task of rework.
-- **Questions:** through the prompt, at most four at a time, each with 2–3 options and trade-offs, the recommended first, marked *(Recommended)*.
+- **Questions:** through the prompt, at most four at a time; a decision or gap offers 2–3 options with trade-offs, the recommended first, marked *(Recommended)*.
 
 ## Work units
 
@@ -120,7 +120,7 @@ Kind is the type of work, regardless of size.
 - **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived, except by the [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line. A phase doc that only holds template text (as new-item creates it) is not drafted.
 - **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first.
-- **Ready for deliver:** S always; L feature or task: develop approved; otherwise define approved.
+- **Ready for deliver:** S feature or task: always; L feature or task: develop approved; otherwise define approved.
 
 ## Gate policy
 

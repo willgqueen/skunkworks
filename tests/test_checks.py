@@ -62,6 +62,16 @@ class CheckDocs(unittest.TestCase):
             self.assertEqual(check_docs.main(), 1)
         self.assertIn("roster mismatch: a\n", out.getvalue())
 
+    def test_main_reports_calls(self):
+        out = io.StringIO()
+        with mock.patch.object(check_docs, "check_links", return_value=[]), \
+                mock.patch.object(check_docs, "check_coverage", return_value=[]), \
+                mock.patch.object(check_docs, "check_roster", return_value=[]), \
+                mock.patch.object(check_docs, "check_calls", return_value=["call missing from a's Calls row: b"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check_docs.main(), 1)
+        self.assertIn("call missing from a's Calls row: b\n", out.getvalue())
+
     def test_real_roster_matches(self):
         self.assertEqual(check_docs.check_roster(), [])
 
