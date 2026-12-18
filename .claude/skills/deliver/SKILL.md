@@ -111,19 +111,20 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict). No PR is reported ready or merged before a full review at its final pushed head ([merge rule](../../../docs/criteria.md#merge-rule)).
   - If the verdict is `incomplete`, run `/review` again, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); if it's still incomplete, stop and log `waiting on you: review incomplete (<what's missing>)`. An incomplete review never counts toward the merge rule.
+  - If the review's status post fails, log `- <date>: waiting on you: review status not posted: <reason>` and stop; nothing merges.
   - Fix Blocking findings as extra tasks through step 4, or record the user's explicit acceptance.
   - After fix commits, push again (remote), then re-run the review on the new changes and wait for CI again. Only the results for the final pushed head count.
-- **CI:** if the repo has CI, wait until it's [green](../../../docs/criteria.md#definitions-of-done) (for example, `gh pr checks <pr> --watch` filtered to the required checks and `ci-ok / ok`, in the background, with a time limit) and record the result in *CI*. A failing required check stops the run, as in step 4.
+- **CI:** if the repo has CI, wait until it's [green](../../../docs/criteria.md#definitions-of-done) (for example, `gh pr checks <pr url> --watch` filtered to the required checks and `ci-ok / ok`, in the background, with a time limit) and record the result in *CI*. A failing required check stops the run, as in step 4.
 
 ## 7. Merge and close
 
 **Merge:** if the [merge rule](../../../docs/criteria.md#merge-rule) allows it (the policy's `merge`), merge:
-- **Remote:** use the repo's stated [method](../../../docs/criteria.md#merge-rule); otherwise a merge commit, which keeps the per-task commits. If GitHub refuses, report its reason, log `- <date>: waiting on you: merge refused: <reason>` and stop; never retry with other flags.
+- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule), pinned to the reviewed head sha. If GitHub refuses, report its reason, log `- <date>: waiting on you: merge refused: <reason>` and stop; never retry with other flags.
 - **Local only:** merge into the default branch in the user's checkout. Do this only if that checkout is on the default branch and clean; otherwise ask.
 
 Log `- <date>: merged <sha> (autonomous)`.
 
-If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged: `gh pr view <pr> --json state` for a PR; otherwise, with a remote, `git -C <repo> fetch` (if it fails, say so and stop), then `git -C <repo> merge-base --is-ancestor <branch> origin/<default>`; local only, `git -C <repo> branch --merged <default>`. Once merged, log `- <date>: merged <sha>`.
+If the merge rule doesn't allow it, report that the PR (or branch) is ready for the user to merge, and stop. For a local-only repo, include the auto-decided summary from step 6. The next run checks whether it was merged: `gh pr view <pr url> --json state` for a PR; otherwise, with a remote, `git -C <repo> fetch` (if it fails, say so and stop), then `git -C <repo> merge-base --is-ancestor <branch> origin/<default>`; local only, `git -C <repo> branch --merged <default>`. Once merged, log `- <date>: merged <sha>`.
 
 **Close**, once the definition of done is met:
 1. **Update the checkout** (code items with a remote): `git -C <repo> fetch`, then, only if the user's checkout is on the default branch and clean (`git -C <repo> status --porcelain` empty), `git -C <repo> merge --ff-only origin/<default>`. Otherwise (another branch, uncommitted changes, a failed fetch, or a diverged branch the fast-forward refuses) change nothing and say why in the report. A local-only repo already has the merge.

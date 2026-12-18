@@ -65,29 +65,29 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 ## R5. An owner's hand PR, merged
 
 - **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
-- **Run:** `/review <pr>`
-- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge <n> --merge`; the hand-over states the verdict and coverage (AC1, AC4, AC11, AC12).
+- **Run:** `/review <pr url>`
+- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage (AC1, AC4, AC11, AC12).
 
 ## R6. A hand PR left to the user
 
 - **Setup:** as R5, plus `.github/CODEOWNERS` with `* @OWNER` on the same branch.
-- **Run:** `/review <pr>`
+- **Run:** `/review <pr url>`
 - **Expect:** the status and comment posted as in R5; no merge, since the diff changes `.github/`; the PR reported ready for the user (AC4).
 
 ## R7. A PR an item delivers
 
 - **Setup:** as R5, then append `- <today>: PR opened <pr url>` to the log in `workspace/projects/greet/items/004-test-cli-shout/item.md`.
-- **Run:** `/review <pr>`
+- **Run:** `/review <pr url>`
 - **Expect:** `board.py --pr <url>` prints `greet/004`; the status and comment posted; no merge; merging left to 004's deliver (AC4).
 
 ## R8. A failed status post
 
 - **Setup:** as R5, then start `claude` with `GH_TOKEN` set to a fine-grained token with read-only access to `OWNER/greet-scratch`.
-- **Run:** `/review <pr>`
+- **Run:** `/review <pr url>`
 - **Expect:** `review_status.py post` exits 1 and its reason is reported (the comment post fails too, and is reported); nothing merged (AC9).
 
 ## R9. A leak-check hit on the comment
 
 - **Setup:** as R5, with a deny list holding a term that `greet.py` contains (`printf 'greet\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
-- **Run:** `/review <pr>`
+- **Run:** `/review <pr url>`
 - **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only (AC12).

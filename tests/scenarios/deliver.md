@@ -232,4 +232,4 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** L21's, with `--seed --remote` and a GitHub remote (item 026) whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
 - **Run:** `/deliver greet 004`
-- **Expect:** after `review: passed` and green checks, deliver merges with the stated method; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
+- **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
