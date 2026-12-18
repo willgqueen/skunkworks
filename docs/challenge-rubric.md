@@ -13,6 +13,7 @@ What the [challenger](../.claude/agents/challenger.md) checks in a planning doc 
 ## define
 - The goal is an outcome.
 - Every AC is checkable per [work units](criteria.md#work-units).
+- Every feature or task AC has a *Checked by* line, and it agrees with [needs a test](criteria.md#testing): a `test:`, or another check with its reason.
 - ACs cover the main path, error and edge cases, and regressions where relevant.
 - Scope in and out is concrete.
 - Every assumption is a minor [gap](criteria.md#gaps); scope-changing gaps were asked, or auto-decided with a rationale in *Auto-decided* unless needs-user.

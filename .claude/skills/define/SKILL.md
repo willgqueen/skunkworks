@@ -13,7 +13,7 @@ Write the item's spec in `define.md`, following [docs/process.md](../../../docs/
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, and `discover.md` if it exists.
 - Check [phase fit](../../../docs/process.md#phase-fit): **S** doesn't need define; **L** needs an [approved](../../../docs/criteria.md#phase-state) discover.md.
-- If define is already drafted, it's a [revision](../../../docs/process.md#revision) (log `define reopened` if it was approved; redo steps 2–3 where the feedback needs it, re-run step 4's split and size check, then go to step 5).
+- If define is already drafted, it's a [revision](../../../docs/process.md#revision) (log `define reopened` if it was approved; redo steps 2–3 where the feedback needs it, give every feature or task AC a *Checked by* line (update changed ones, add missing ones), re-run step 4's split and size check, then go to step 5).
 
 ## 2. Ground it in the code
 
@@ -34,7 +34,7 @@ Start from [the template](../../../templates/workspace/define.md) if the file do
 - **Goal:** the outcome in one or two sentences, from the user's point of view.
 - **In plain terms:** as [the shared step](../../../docs/process.md#in-plain-terms) says.
 - **In / Out of scope:** concrete bullets. *Out of scope* is where tempting adjacent work goes, so later phases don't pick it up.
-- **Acceptance criteria:** observable behavior, each one a [checkable criterion](../../../docs/criteria.md#work-units). Cover the main path, the important error and edge cases, and "existing behavior X is unchanged" where there's regression risk. Avoid vague words like "fast", "clean" or "robust" unless they come with a measure.
+- **Acceptance criteria:** observable behavior, each one a [checkable criterion](../../../docs/criteria.md#work-units). Cover the main path, the important error and edge cases, and "existing behavior X is unchanged" where there's regression risk. Avoid vague words like "fast", "clean" or "robust" unless they come with a measure. For a feature or task, give each AC a *Checked by* line as the template shows; one that [needs a test](../../../docs/criteria.md#testing) names a `test:`, or another check and why.
 - **Assumptions:** see step 3.
 - **Approach (M only):** a few bullets on which files or modules change and how, plus the test strategy. Leave this section out for L items.
 
