@@ -1,6 +1,7 @@
 """Check the repo's docs: every relative link and #anchor resolves, and every
-skill, agent and template has an entry in its reference doc, and each custom agent's
-roster row matches its frontmatter.
+skill, agent and template has an entry in its reference doc, each custom agent's
+roster row matches its frontmatter, and each skill's Calls row in docs/skills.md lists
+exactly the skills its body calls.
 
 Usage: python3 -I scripts/check_docs.py
 See docs/contributing.md#testing.
@@ -90,9 +91,30 @@ def check_roster(root=ROOT):
     return problems
 
 
+CALL = r"\bthe \*\*([\w-]+)\*\* skill|\bthrough \*\*([\w-]+)\*\*|\bwith \*\*([\w-]+)\*\*"
+
+
+def check_calls(root=ROOT):
+    problems = []
+    sections = dict(re.findall(r"^## ([\w-]+)\n(.*?)(?=^## |\Z)", (root / "docs/skills.md").read_text(), re.M | re.S))
+    skills = {p.parent.name: p for p in (root / ".claude/skills").glob("*/SKILL.md")}
+    for name, path in sorted(skills.items()):
+        body = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(), flags=re.S)
+        calls = {n for m in re.findall(CALL, body) for n in m if n in skills and n != name}
+        row = re.search(r"^\| \*\*Calls\*\* \|(.*)\|$", sections.get(name, ""), re.M)
+        if not row:
+            if calls:
+                problems.append(f"no Calls row in docs/skills.md for {name}, which calls {', '.join(sorted(calls))}")
+            continue
+        listed = {n.strip() for n in row[1].split(",")} - {""}
+        problems += [f"call missing from {name}'s Calls row: {n}" for n in sorted(calls - listed)]
+        problems += [f"{name}'s Calls row names a skill its body doesn't call: {n}" for n in sorted(listed - calls)]
+    return problems
+
+
 def main():
     files = tracked_markdown()
-    problems = check_links(files) + check_coverage() + check_roster()
+    problems = check_links(files) + check_coverage() + check_roster() + check_calls()
     for p in problems:
         print(p)
     print(f"{len(files)} markdown files checked, {len(problems)} problems")
