@@ -4,14 +4,11 @@ How to change this repo: its skills, agents, templates, rules, scripts and docs.
 
 ## The ground rules
 
-Above all, be succinct: the shortest complete version, everywhere ([CLAUDE.md](../CLAUDE.md#rules)).
+These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 1. **Track it.** Every change starts as an item (`/new-item skunkworks <description>`), sized by [criteria.md](criteria.md#size), and goes through its phases and gates.
-2. **One source for each rule.** Conditions and thresholds live in [criteria.md](criteria.md); routing and the phase skills' shared steps live in [process.md](process.md). Skills, agents and docs link to them and never restate them.
-3. **Build bottom-up.** A new workflow calls existing skills and agents instead of copying their steps.
-4. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
-5. **Reach `main` through a PR.** `ci-ok / ok`, the `skunkworks/review` status and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
-6. **Keep workspace data in the workspace.** Target repos receive only their own code, tests and docs ([containment rule](workspace.md#the-containment-rule)).
+2. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
+3. **Reach `main` through a PR.** `ci-ok / ok`, the `skunkworks/review` status and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
 
 ## Adding or changing a skill
 

@@ -13,6 +13,8 @@ The working method: a **Double Diamond outer frame** with a **spec-driven file p
 
 Each phase ends at a **gate**: the user approves the phase doc before the next phase starts. A gate can be waived explicitly ("skip to deliver"). Under a project's [gate policy](criteria.md#gate-policy) `auto`, the challenger can pass planning gates instead, and a [grant](criteria.md#operating-modes) can waive them (see [Close the gate](#close-the-gate)).
 
+Decisions are ADRs, kept in `develop.md`, or for a standalone `/architect` decision in `architecture/decisions/`; each project indexes its significant decisions in `architecture/decisions.md`.
+
 ## Sizing
 
 Every item is sized when it's created, using the rules in [criteria.md](criteria.md#size). The size picks the path:
@@ -111,11 +113,3 @@ A [host change](criteria.md#building-blocks) needs the user's explicit approval 
 ### Hand off
 
 When a [handoff trigger](criteria.md#context) is met, write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names. Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself.
-
-## Why this combination
-
-- Double Diamond keeps problem exploration apart from solution work, which matters most for ambiguous items.
-- A file per phase gives agents a stable handoff: each phase reads the previous file instead of relying on chat history.
-- Sizing keeps the process from slowing down routine work.
-
-Other methods considered: Shape Up (its *appetite* idea may be borrowed later as an effort budget per item), and RFC/ADR-only flows (ADRs are kept inside `develop.md`, or for a standalone `/architect` decision in `architecture/decisions/`, and each project indexes its significant decisions in `architecture/decisions.md`).

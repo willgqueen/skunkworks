@@ -6,19 +6,19 @@ Files that skills copy when they create something. Placeholders look like `{{tit
 
 In [`templates/workspace/`](../templates/workspace/). These end up in the gitignored [workspace](workspace.md).
 
-| Template | Becomes | Created by | Holds |
-|---|---|---|---|
-| [handoff.md](../templates/workspace/handoff.md) | `handoff.md` | hq, deliver | Date, done this session, next actions, standing instructions, authorized actions not yet taken, decisions pending with the user |
-| [project.md](../templates/workspace/project.md) | `projects/<project>/project.md` | repo-context, new-item | What the project is, repos, stack, commands, layout, [mode](criteria.md#operating-modes) (`supervised`, `Autonomy allowed: no`), conventions learned |
-| [grant.md](../templates/workspace/grant.md) | `grants/<date>-<slug>.md` | hq | A [grant](criteria.md#operating-modes): the user's words, start, projects, whether it waives gates, run log, end |
-| [overview.md](../templates/workspace/architecture/overview.md) | `projects/<project>/architecture/overview.md` | repo-context (creates; refreshes What it is), develop (creates if missing; matches approved designs), architect (creates if missing; updates for standalone decisions) | What the system is, C4 context and container diagrams, top quality attributes |
-| [decisions.md](../templates/workspace/architecture/decisions.md) | `projects/<project>/architecture/decisions.md` | repo-context, develop or architect (creates), develop (sets each item's rows), architect (adds standalone decisions' rows) | One row per significant decision: date, decision, choice, item |
-| [decision.md](../templates/workspace/architecture/decision.md) | `projects/<project>/architecture/decisions/<date>-<slug>.md` | architect | A standalone decision in MADR sections: In plain terms, context, drivers, options, outcome, consequences, confirmation, pros and cons, more information |
-| [item.md](../templates/workspace/item.md) | `items/<NNN>-<slug>/item.md` | new-item | Frontmatter (kind, status, phase, size, risk, parent, repos, dates), Intent, Log |
-| [discover.md](../templates/workspace/discover.md) | the item's `discover.md` | new-item, discover | Problem, In plain terms, Context, Options seen, Open questions, Challenge and Auto-decided (gate policy `auto`) |
-| [define.md](../templates/workspace/define.md) | the item's `define.md` | new-item, define | Goal, In plain terms, scope, acceptance criteria, assumptions, approach (M), Challenge and Auto-decided (gate policy `auto`) |
-| [develop.md](../templates/workspace/develop.md) | the item's `develop.md` | develop, architect (its decision entries) | In plain terms, approach, decisions, tasks with the ACs they serve, risks, Challenge and Auto-decided (gate policy `auto`) |
-| [deliver.md](../templates/workspace/deliver.md) | the item's `deliver.md` | new-item (S items), deliver | Plan, tasks, progress, verification per AC, review, CI, outcome |
+| Template | Becomes | Created by |
+|---|---|---|
+| [handoff.md](../templates/workspace/handoff.md) | `handoff.md` | hq, deliver |
+| [project.md](../templates/workspace/project.md) | `projects/<project>/project.md` | repo-context, new-item |
+| [grant.md](../templates/workspace/grant.md) | `grants/<date>-<slug>.md` | hq |
+| [overview.md](../templates/workspace/architecture/overview.md) | `projects/<project>/architecture/overview.md` | repo-context (creates; refreshes What it is), develop (creates if missing; matches approved designs), architect (creates if missing; updates for standalone decisions) |
+| [decisions.md](../templates/workspace/architecture/decisions.md) | `projects/<project>/architecture/decisions.md` | repo-context, develop or architect (creates), develop (sets each item's rows), architect (adds standalone decisions' rows) |
+| [decision.md](../templates/workspace/architecture/decision.md) | `projects/<project>/architecture/decisions/<date>-<slug>.md` | architect |
+| [item.md](../templates/workspace/item.md) | `items/<NNN>-<slug>/item.md` | new-item |
+| [discover.md](../templates/workspace/discover.md) | the item's `discover.md` | new-item, discover |
+| [define.md](../templates/workspace/define.md) | the item's `define.md` | new-item, define |
+| [develop.md](../templates/workspace/develop.md) | the item's `develop.md` | develop, architect (its decision entries) |
+| [deliver.md](../templates/workspace/deliver.md) | the item's `deliver.md` | new-item (S items), deliver |
 
 new-item creates only the starting phase's doc. Later phase skills create theirs when they run.
 

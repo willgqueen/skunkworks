@@ -57,22 +57,3 @@ C4Container
   Rel(api, db, "Stores invoices and payments in", "SQL/TCP")
   Rel(api, psp, "Submits charges to", "HTTPS/JSON")
 ```
-
-### Fallback: flowchart
-
-When C4 rendering isn't available. Type and technology go in the labels (our convention, not official C4):
-
-```mermaid
-flowchart LR
-  customer(["Customer<br/>[Person]<br/>Pays invoices"])
-  subgraph billing["Billing System [Software System]"]
-    web["Web App<br/>[Container: React]<br/>Invoice UI"]
-    api["API<br/>[Container: Python/FastAPI]<br/>Invoice and payment logic"]
-    db[("Database<br/>[Container: PostgreSQL]<br/>Invoices and payments")]
-  end
-  psp["Payment Provider<br/>[Software System, external]<br/>Card payments"]
-  customer -->|"Views invoices, HTTPS"| web
-  web -->|"Requests invoices and payments from, JSON/HTTPS"| api
-  api -->|"Stores invoices and payments in, SQL/TCP"| db
-  api -->|"Submits charges to, HTTPS/JSON"| psp
-```
