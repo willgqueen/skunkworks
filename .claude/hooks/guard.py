@@ -93,7 +93,7 @@ def commands(text):
     lexer.whitespace_split = True
     current = []
     for token in lexer:
-        if token and set(token) <= set(";&|()\n"):
+        if token and set(token) <= set(";&|()"):
             if current:
                 yield current
             current = []
@@ -141,7 +141,7 @@ def check_command(tokens, cwd):
         if sub in GIT_OUTWARD or (sub == "config" and any("alias." in a.lower() for a in args)):
             raise Blocked(f"git {sub} is reserved for the main session.")
     if prog == "gh":
-        rest = [a for a in args]
+        rest = args
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-R", "--repo", "--hostname") else rest[1:]
         group = rest[0] if rest else ""

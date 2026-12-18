@@ -40,7 +40,7 @@ Agents started from the main session run in the background, and their results co
   - `scripts/review_status.py post` (it writes a commit status) is blocked
   - `with-env.sh` (it loads credentials) is blocked
   - network tools (`curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`, …) are blocked
-- **Files:** `.env*` files (except `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
+- **Files:** `.env*` files (except committed `*.example` ones, such as `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
 - Unreadable input, a missing python3, or any hook error blocks.
 
 Main-session calls exit immediately, so deliver can still push and merge after its per-item approval.
