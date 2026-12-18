@@ -36,6 +36,7 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
 | **Agents** | reviewer finders covering the rubric (as many as `scripts/review_plan.py` plans from size, risk and review history), then a fresh reviewer refute pass |
+| **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's low-risk hand PRs when the merge rule allows; PRs an item delivers are left to its deliver |
 
 ## split
 
@@ -139,6 +140,6 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
 | **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`. Destructive or hard-to-reverse operations always stop and ask |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule) with the repo's method, logged `merged <sha> (autonomous)`; a refused merge is logged `waiting on you: merge refused: <reason>`, never retried. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).
