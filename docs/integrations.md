@@ -29,6 +29,14 @@ Client servers that must not be committed use these overlays:
 - **Plugin-provided servers:** named `mcp__plugin_<plugin>_<server>__<tool>`. Enable the plugin at local scope, and pin the version and review what it ships (manifest, `.mcp.json`, skills, hooks, agents, commands) before using it, and again on every plugin update.
 - **Servers added by hand** at local scope (`claude mcp add --scope local`): named `mcp__<server>__<tool>`; internal hostnames stay out of git.
 
+## Letting subagents call an MCP tool
+
+Read-only tools only; outward tools stay main-session only.
+
+1. Add the full tool name to [`.claude/hooks/mcp-allow.txt`](../.claude/hooks/mcp-allow.txt), or, for a client-specific tool, to that agent's [local allowlist](#local-overlays).
+2. Add it to the agent's `tools` list.
+3. Record it in the [registry](#registry); a client tool only through the generic client row.
+
 ## Guarding
 
 - Subagents get MCP tools only through the allowlists; the guard blocks everything else and fails closed ([agents.md](agents.md#safety-subagents-cant-act-outward)).

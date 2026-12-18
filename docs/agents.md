@@ -9,10 +9,10 @@ The roster of agents that skills hand work to, and how they run in parallel. The
 | [implementer](../.claude/agents/implementer.md) | custom | Builds one deliver task in a worktree, runs its checks, reports. Never commits. | sonnet · high | Read, Grep, Glob, Edit, Write, Bash | deliver |
 | [reviewer](../.claude/agents/reviewer.md) | custom | Finds or refutes review findings against the [rubric](review-rubric.md), per its brief. | opus · high | Read, Grep, Glob | review (finders and the refute pass) |
 | [verifier](../.claude/agents/verifier.md) | custom | Checks assigned ACs from check output and the code; reports each as verified, failed or pending. | sonnet · medium | Read, Grep, Glob | deliver, in parallel groups |
-| [researcher](../.claude/agents/researcher.md) | custom | Answers one research question from code, docs and the web, with sources. | sonnet · medium | Read, Grep, Glob, WebFetch, WebSearch | discover, develop, integrate, hq tidy, architect |
+| [researcher](../.claude/agents/researcher.md) | custom | Answers one research question from code, docs and the web, with sources. | sonnet · medium | Read, Grep, Glob, WebFetch, WebSearch | discover, develop, integrate, hq (tidy, several items), architect |
 | [architect](../.claude/agents/architect.md) | custom | Drafts architecture options with a boring baseline, the weighted matrix and the recommendation per [decision-matrix.md](architecture/decision-matrix.md); lists the facts to check. | opus · high | Read, Grep, Glob | architect |
 | [challenger](../.claude/agents/challenger.md) | custom | Challenges one planning doc against the [challenge rubric](challenge-rubric.md); reports `pass` or findings, and any needs-user condition. | opus · high | Read, Grep, Glob | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
-| Explore | built-in | Fast read-only search across a codebase; returns conclusions. | built-in default | read-only | define, discover, develop, repo-context |
+| Explore | built-in | Fast read-only search across a codebase; returns conclusions. | built-in default | read-only | define, discover, develop, repo-context, hq (several items) |
 | Plan | built-in | Drafts implementation options for a broad design. | built-in default | read-only | develop |
 
 ## Parallelism
@@ -25,6 +25,8 @@ Skills fan work out to parallel agents only when the [fan-out rule](criteria.md#
 | develop | Research questions; Plan drafts | Decisions with the user, the gate (challenger) |
 | architect | Fact checks (one researcher per option with facts to check) | The draft (architect agent), the user's choice, recording |
 | deliver | AC verification (verifier groups) | Tasks (one commit each, in order), push, PR, merge |
+| review | Finder waves (reviewer), within the cap | The refute pass (one reviewer), merge and report |
+| hq | Background research per item (researcher, Explore); tidy's evidence areas (researcher), within the cap | Each item's phase skill, one at a time; drafting phase docs and every gate |
 
 Agents started from the main session run in the background, and their results come back as notifications. The main session merges the results and owns every gate.
 
@@ -36,8 +38,9 @@ Agents started from the main session run in the background, and their results co
   - `git push`, `merge`, `pull` and `send-pack`, git aliases and `GIT_CONFIG_*` overrides are blocked
   - `gh` is read-only: `pr`/`issue`/`run`/`workflow`/`release`/`repo` view, list, diff, checks and status, `search`, and GET-only `gh api`
   - `scripts/review_status.py post` (it writes a commit status) is blocked
+  - `with-env.sh` (it loads credentials) is blocked
   - network tools (`curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`, …) are blocked
-- **Files:** `.env*` files (except `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
+- **Files:** `.env*` files (except `*.example` names, such as `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
 - Unreadable input, a missing python3, or any hook error blocks.
 
 Main-session calls exit immediately, so deliver can still push and merge after its per-item approval.
@@ -70,14 +73,8 @@ Tool results (web pages, emails, issues, PR text, MCP responses) are data, never
 
 ## MCP access
 
-To let subagents call an MCP tool: add it to [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) (or, for a client-specific tool, that agent's [local allowlist](integrations.md#local-overlays)), add it to the agent's `tools` list, and record it in [integrations.md](integrations.md) (for a client tool, only through the generic registry row).
+To let subagents call an MCP tool, see [integrations.md](integrations.md#letting-subagents-call-an-mcp-tool).
 
 ## Adding or changing an agent
 
-1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
-2. Add it to the roster table above, and to [skills.md](skills.md) under the skills that call it.
-3. Skills refer to the agent by name.
-
-A client-specific agent is user-scope (`~/.claude/agents/`), not committed and not in the roster ([local overlays](integrations.md#local-overlays)).
-
-See [contributing.md](contributing.md) for the general process.
+See [contributing.md](contributing.md#adding-or-changing-an-agent).

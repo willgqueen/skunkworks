@@ -57,12 +57,55 @@ class CheckDocs(unittest.TestCase):
         with mock.patch.object(check_docs, "check_links", return_value=[]), \
                 mock.patch.object(check_docs, "check_coverage", return_value=[]), \
                 mock.patch.object(check_docs, "check_roster", return_value=["roster mismatch: a"]), \
+                mock.patch.object(check_docs, "check_calls", return_value=[]), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(check_docs.main(), 1)
         self.assertIn("roster mismatch: a\n", out.getvalue())
 
+    def test_main_reports_calls(self):
+        out = io.StringIO()
+        with mock.patch.object(check_docs, "check_links", return_value=[]), \
+                mock.patch.object(check_docs, "check_coverage", return_value=[]), \
+                mock.patch.object(check_docs, "check_roster", return_value=[]), \
+                mock.patch.object(check_docs, "check_calls", return_value=["call missing from a's Calls row: b"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(check_docs.main(), 1)
+        self.assertIn("call missing from a's Calls row: b\n", out.getvalue())
+
     def test_real_roster_matches(self):
         self.assertEqual(check_docs.check_roster(), [])
+
+    def calls(self, body, row=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            skills = {"a": f"---\nname: a\ndescription: with **b**\n---\n{body}\n", "b": "Run the **a** skill.\n", "c": "x\n"}
+            for name, text in skills.items():
+                (root / f".claude/skills/{name}").mkdir(parents=True)
+                (root / f".claude/skills/{name}/SKILL.md").write_text(text)
+            (root / "docs").mkdir()
+            cells = "| | |\n|---|---|\n" + (f"| **Calls** | {row} |\n" if row is not None else "")
+            (root / "docs/skills.md").write_text(f"# Skills\n\n## a\n\n{cells}\n## b\n\n| **Calls** | a |\n")
+            return check_docs.check_calls(root)
+
+    def test_calls_match(self):
+        self.assertEqual(self.calls("Run the **b** skill, then go through **c**.", "b, c"), [])
+        self.assertEqual(self.calls("Create it with **b**.", "b"), [])
+
+    def test_calls_missing_row(self):
+        self.assertEqual(self.calls("Run the **b** skill."), ["no Calls row in docs/skills.md for a, which calls b"])
+
+    def test_calls_omitted(self):
+        self.assertEqual(self.calls("Run the **b** skill with **c**.", "b"), ["call missing from a's Calls row: c"])
+
+    def test_calls_extra_name(self):
+        self.assertEqual(self.calls("Run the **b** skill.", "b, c"), ["a's Calls row names a skill its body doesn't call: c"])
+
+    def test_calls_ignore_slash_names_bold_words_and_self(self):
+        body = "Run `/b`, then set `phase` to **c**; **b** for L items. Re-run the **a** skill. The **c** skill decides."
+        self.assertEqual(self.calls(body), [])
+
+    def test_real_calls_match(self):
+        self.assertEqual(check_docs.check_calls(), [])
 
     def test_fixtures_excluded_from_repo_scan(self):
         self.assertFalse(any("tests/fixtures" in str(f) for f in check_docs.tracked_markdown()))

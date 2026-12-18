@@ -44,6 +44,8 @@ workspace/
 
 A project doesn't need a repo yet. An idea can become a project first and gain a repo later.
 
+A `<slug>` is kebab-case, 1–5 words: lowercase letters and digits joined by single hyphens. `scripts/reserve_id.py` enforces it for items.
+
 ## Inbox tags
 
 `inbox.md` entries may carry `scope:<project>[/<id>]`, `from:<project>/<id>`, `on:YYYY-MM-DD` and `kept:YYYY-MM-DD` ([thresholds](criteria.md#context)). A tag needs a value (`decide on: pricing` is plain text); the board reports an invalid or future date and ignores that tag (a bad `on:` counts as undated, a bad `kept:` as not kept). Anything skunkworks appends or re-tags there adds `on:` (keeping an existing one) and `from:` with the item it came from.
@@ -56,7 +58,7 @@ The `item.md` frontmatter is defined by [templates/workspace/item.md](../templat
 
 ## Phase docs
 
-Each phase writes one file, and the next phase reads it. [templates.md](templates.md) lists what each holds; [process.md](process.md) says what each phase does.
+Each phase writes one file from its [template](../templates/workspace/), and the next phase reads it. [process.md](process.md) says what each phase does.
 
 Under each review round's heading in deliver.md *Review*, review writes `review plan: <case> · <n> finders (<groups>) · <model>`, its [scaling](criteria.md#agents-and-parallelism).
 

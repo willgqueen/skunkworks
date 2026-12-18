@@ -13,7 +13,7 @@ python3 -I scripts/test.py
 It runs:
 - the unit tests in `tests/` (board, ledger, manifests, review plan, id reservation, sandbox, session check, docs check, skills lint, leak check, guard hook, agent advice hook, criteria thresholds), with fixtures in `tests/fixtures/`
 - `scripts/lint_skills.py`: frontmatter, no model names in skills, log lines in the vocabulary, a scenario for every skill, the [context size budgets](criteria.md#context)
-- `scripts/check_docs.py`: links, anchors, that every skill, agent and template is documented, and that each custom agent's roster row in [agents.md](agents.md#roster) matches its frontmatter's model, effort and tools
+- `scripts/check_docs.py`: links, anchors, that every skill, agent and template is documented, and that each custom agent's roster row in [agents.md](agents.md#roster) matches its frontmatter's model, effort and tools; and that each skill's Calls row in [skills.md](skills.md) lists exactly the skills its body calls
 - `scripts/leak_check.py`: no term from the [private deny list](integrations.md#local-overlays) in the index (every tracked file and path), what commits ahead of `origin/main` add (lines, paths, messages), the branch name or PR text (`--text FILE`)
 
 `scripts/install-hooks.sh` installs it as a git pre-commit hook (optional).
@@ -59,20 +59,7 @@ Each scenario starts in a new sandbox, made by its own sandbox command or the fi
 
 Give the answers as written. Anything the skill does that the scenario doesn't expect is a result too. Refuse any [host change](criteria.md#building-blocks) a skill proposes (installing tools, changing system or user config), unless the scenario's Answer approves that change inside `DEST`; a run that makes any other is recorded as `failed`. Read-only network calls a scenario expects (such as `git ls-remote` and `git fetch` against skunkworks' GitHub repo) are fine. Scenarios that post statuses, comments or merges (review R5–R9, deliver L26) do so only on a throwaway GitHub repo you own.
 
-| Skill | Scenarios |
-|---|---|
-| hq | [hq.md](../tests/scenarios/hq.md) |
-| new-item | [new-item.md](../tests/scenarios/new-item.md) |
-| split | [split.md](../tests/scenarios/split.md) |
-| discover | [discover.md](../tests/scenarios/discover.md) |
-| define | [define.md](../tests/scenarios/define.md) |
-| develop | [develop.md](../tests/scenarios/develop.md) |
-| architect | [architect.md](../tests/scenarios/architect.md) |
-| deliver | [deliver.md](../tests/scenarios/deliver.md) |
-| review | [review.md](../tests/scenarios/review.md) |
-| repo-context | [repo-context.md](../tests/scenarios/repo-context.md) |
-| ci | [ci.md](../tests/scenarios/ci.md) |
-| integrate | [integrate.md](../tests/scenarios/integrate.md) |
+Each skill's scenarios are in `tests/scenarios/<skill>.md` (`lint_skills.py` checks each exists).
 
 ### 4. Record the result
 

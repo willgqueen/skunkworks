@@ -8,7 +8,7 @@ argument-hint: <project> [<item>] <question>
 
 Decide one architecture question the way [docs/architecture/](../../../docs/architecture/README.md) says. develop runs it for every [architectural decision](../../../docs/criteria.md#decisions); it also runs standalone.
 
-Every condition below (architectural and significant decisions, boring technology, phase state, complete coverage, agents and the model policy) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply those definitions exactly. It never writes into a target repo.
+It never writes into a target repo.
 
 ## 1. Load
 
@@ -26,7 +26,7 @@ With an item, show the *Drivers* of its develop.md entries for the user to confi
 
 ## 3. Draft
 
-Give the `architect` agent the question, the constraints, the ranked attributes, project.md *Stack* and the docs/architecture/ guides that apply, applying the model policy.
+Give the `architect` agent the question, the constraints, the ranked attributes, project.md *Stack* and the docs/architecture/ guides that apply (for an infrastructure question, the [infrastructure checklist](../../../docs/architecture/infrastructure-checklist.md)), applying the model policy.
 
 Check its output against [decision-matrix.md](../../../docs/architecture/decision-matrix.md): 2–4 options, the [template](../../../docs/architecture/decision-matrix.md#template)'s weights rule and one-line rationale per score, the sensitivity result, [*Required*](../../../docs/architecture/decision-matrix.md#required) and [*Recommendation*](../../../docs/architecture/decision-matrix.md#recommendation); and check its *Coverage* line. On a gap, re-run it with the gap named, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); then report the result as incomplete.
 

@@ -18,6 +18,10 @@ The control center for orchestrating software work (ideation → planning → ar
 - `docs/criteria.md`: every condition skills branch on, with calibration rules
 - `docs/agents.md`: the agent roster, parallelism, the guard on subagents and the agent-launch checks
 - `docs/workspace.md`: the workspace layout and log vocabulary
+- `docs/skills.md`: every skill, its arguments and the skills it calls
+- `docs/how-to.md`: recipes for common tasks
+- `docs/contributing.md`: how to change this repo
+- the full docs index: [README.md](README.md#where-next)
 - `workspace/`: **gitignored** local planning data
 
 ## Rules

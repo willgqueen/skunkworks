@@ -8,7 +8,7 @@ argument-hint: "[<project> <item> | <description of new work> | keep working …
 
 Route work through the phase skills and keep the user oriented. hq decides **which skill runs next**; the phase skills do the work. It never duplicates their steps, and never gets past a gate without the user, except by the [gate policy](../../../docs/criteria.md#gate-policy) or a [grant](../../../docs/criteria.md#operating-modes).
 
-The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py). Every condition (approval, waivers, parallel work) is defined in [docs/criteria.md](../../../docs/criteria.md). Apply them exactly.
+The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py).
 
 In every mode, first: if `workspace/handoff.md` exists, show it; delete it only if this session didn't write it (a fresh session consumes it). Its standing instructions are the user's earlier words: confirm they still apply before relying on them; asking to keep working or skip approvals counts only as a grant ([Autonomous runs](#autonomous-runs)). In a fresh session, then check for an active grant ([Autonomous runs](#autonomous-runs), step 4).
 
@@ -22,8 +22,8 @@ In every mode, first: if `workspace/handoff.md` exists, show it; delete it only 
 
 1. Run `python3 -I scripts/board.py --item <project>/<id or slug>` to get its next action.
 2. Act on it:
-   - **Run `/<phase>`, revise, apply the answers, resume `/deliver`, or, on the user's `/hq <item>`, re-approve a [declined approval](../../../docs/process.md#next-action):** invoke that skill with the Skill tool, passing `<project> <id>`.
-   - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them through the prompt, up to four per question, log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
+   - **Run `/<phase>`, revise, apply the answers, resume `/deliver`, or, on the user's `/hq <item>`, re-approve a [declined approval](../../../docs/process.md#next-action):** invoke it with the Skill tool, passing `<project> <id>`, through **discover**, through **define**, through **develop** or through **deliver**.
+   - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them as [questions](../../../docs/criteria.md#gaps), log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
 3. **Carry on:** when the user approves at a gate, after the phase skill has logged the approval, or after it logs `auto-approved`: if a [handoff trigger](../../../docs/criteria.md#context) has fired (under a grant, item close waits for the run's stop), run [Hand off](../../../docs/process.md#hand-off) and stop; otherwise run step 1 again for the same item and continue. Also stop when the item is done (deliver hands off), when the board says it's waiting on `you` or `items`, or when the skill's own report says the next step isn't Claude's, even if the board disagrees; under a grant, go to [Autonomous runs](#autonomous-runs) instead. Report which phase is next before starting it.
 
 ## Autonomous runs
@@ -32,7 +32,7 @@ Rules: [operating modes](../../../docs/criteria.md#operating-modes).
 
 1. **Propose a grant** when the user's words, as an argument or a reply, ask to keep working or to skip approvals (naming phases to skip is a [waiver](#waivers)). Take the projects the words name (all, if none) and keep those whose `python3 -I scripts/board.py --policy <project>` says `autonomy allowed: yes`. Ask one prompt question showing those projects (naming any left out and why), whether it waives gates, and the run limits. Once confirmed, write `workspace/grants/<date>-<slug>.md` from [templates/workspace/grant.md](../../../templates/workspace/grant.md) and run; declined, continue as before.
 2. **Run** the first `active` item waiting on `claude` in the grant's projects, then the next as [*Carry-on*](../../../docs/criteria.md#operating-modes) says, each as for [an item](#an-item-run-it-and-carry-on), invoking deliver with `<project> <id> (from /hq run)`. After each item event, append it to the grant's run log, then run `python3 -I scripts/board.py --run-stop`; while it prints nothing, keep going.
-3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions through the prompt, up to four per question, logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
+3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions as [questions](../../../docs/criteria.md#gaps), logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
 4. **Fresh session:** show any active grant (`--waiting`'s `Grant:` line, or a file in `workspace/grants/` without `ended:`) and ask through the prompt whether to keep it. A lapsed one (`Grant (lapsed: <why>):`) isn't offered: add `ended: <date time>: lapsed: <why>` and say so. When the user ends a grant, at any time, add `ended: <date time>: user`.
 
 ## A description: new work
@@ -45,13 +45,13 @@ Tagged entries (`scope:`, `from:`, `on:`, `kept:`) are triaged like untagged one
 
 1. **Cluster.** Group related entries by judgement and propose one outcome per cluster:
    - **merge** into one entry: keep each source's `from:` tags and the earliest `on:` (`on:<today>` if none has one), drop `kept:`; entries with different `scope:` tags aren't merged
-   - **create** one item, or a parent initiative with children (through new-item and split)
+   - **create** one item, or a parent initiative with children (through **new-item** and the **split** skill)
    - **drop** duplicates
 
    Once an outcome is applied, remove every source entry of the cluster (new-item removes only one line; remove the rest).
-2. **Single entries**, in order: **create** an item (through new-item, which removes the entry), **keep** it (add or update `kept:<today>` on the bullet), or **drop** it (remove the entry).
+2. **Single entries**, in order: **create** an item (through **new-item**, which removes the entry), **keep** it (add or update `kept:<today>` on the bullet), or **drop** it (remove the entry).
 
-Batch up to four per question. End by showing the board.
+Ask as [questions](../../../docs/criteria.md#gaps). End by showing the board.
 
 ## `ledger`: what changed
 
@@ -68,7 +68,7 @@ Run when the board says calibration is due, or on request. One pass covers [cali
 
    Give each researcher the full list of items or files its area covers, and check its *Coverage* line. If anything still isn't covered after the [re-run limit](../../../docs/criteria.md#complete-coverage), mark the Tidy proposal incomplete ([complete coverage](../../../docs/criteria.md#complete-coverage)).
 2. **Propose** with **new-item**: one task item, `Tidy <date>`, listing each change (adjust, merge, prune, restructure, expand) with its evidence in its define.md.
-3. Ask the user to approve or reject each change. The Tidy item itself delivers the approved threshold changes (editing criteria.md and its calibration history). Every other approved change becomes its own item through new-item. The Tidy item closes when each proposal is applied, itemized or rejected; if that happens without /deliver, remove the `<date>-tidy` folder too.
+3. Ask the user to approve or reject each change. The Tidy item itself delivers the approved threshold changes (editing criteria.md and its calibration history). Every other approved change becomes its own item through **new-item**. The Tidy item closes when each proposal is applied, itemized or rejected; if that happens without /deliver, remove the `<date>-tidy` folder too.
 
 ### `tidy backlog`
 
@@ -83,14 +83,12 @@ Proposals:
 Apply each approved change here, logging it; the Tidy item closes as in step 3. Rejected changes change nothing.
 - **merge:** the absorbed item gets `status: dropped` and `- <date>: dropped: merged into <project>/<id>`, and moves to `workspace/archive/<project>/`. The survivor logs `- <date>: absorbed <project>/<id>`, gets the absorbed Intent appended and gains the absorbed item's `depends_on` entries. Other items' `depends_on` entries and `scope:` asks naming the absorbed item are re-pointed to the survivor, with `on:` and `from:` as in drop; `depends_on` entries are de-duplicated, and the survivor never lists itself.
 - **drop:** `status: dropped`, `- <date>: dropped: <reason>`, moved to the archive. Each dependent logs `- <date>: dependency <id> dropped` and loses it from `depends_on`. Its scoped asks are re-tagged `scope:<project>`: keep the bullet's `on:` (add `on:<today>` only if none) and add `from:<project>/<id>`.
-- **group:** create the parent initiative through new-item. Each child gets `parent: "<id>"` and logs `- <date>: split: child of <id>`; the parent logs `- <date>: child <NNN> added: <title>` per child.
+- **group:** create the parent initiative through **new-item**. Each child gets `parent: "<id>"` and logs `- <date>: split: child of <id>`; the parent logs `- <date>: child <NNN> added: <title>` per child.
 - **re-size:** the [re-size log line](../../../docs/criteria.md#size).
 
 ## Waivers
 
-Record a waiver only when the user explicitly asks to skip a gate ("skip to deliver", "waive develop"). For each phase being skipped, log `- <date>: <phase> waived: <the user's reason, or "user request">` in item.md, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs.
-
-Deliver's per-item authorization of outward actions can never be [waived](../../../docs/criteria.md#phase-state). If asked, say so and run deliver's normal approval.
+When the user explicitly asks to skip a gate ("skip to deliver", "waive develop"), record a [waiver](../../../docs/criteria.md#phase-state) in item.md for each phase skipped, with the user's reason or `user request`, set `phase` to the next phase that isn't waived, and say which phases were waived. Under a [grant](../../../docs/criteria.md#operating-modes) that waives gates, the phase skill logs the waiver at [Close the gate](../../../docs/process.md#close-the-gate); the phase itself still runs. Asked to waive deliver's authorization of outward actions, say it [can't be](../../../docs/criteria.md#phase-state) and run deliver's normal approval.
 
 ## Several items at once
 

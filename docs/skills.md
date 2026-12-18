@@ -2,6 +2,8 @@
 
 A reference for every skill in [`.claude/skills/`](../.claude/skills/). Each one is invoked as `/<name>`, and Claude also picks one up on its own when a request matches its description. For task-based recipes, see [how-to.md](how-to.md). For the rules skills apply, see [process.md](process.md) and [criteria.md](criteria.md).
 
+A **Calls** row lists exactly the skills a skill's body calls, each written there as `the **<name>** skill`, `through **<name>**` or `with **<name>**` (`/<name>` text doesn't count); `scripts/check_docs.py` checks it. Which agents each skill uses is in [agents.md](agents.md).
+
 Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it or a [grant](criteria.md#operating-modes) waives it. Under mode `autonomous` or a grant, it [parks](process.md#park-or-ask) questions for you instead of asking.
 
 ## hq
@@ -12,8 +14,7 @@ The front door: shows the board and routes work to the other skills. The board f
 |---|---|
 | **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to have Claude keep working under a [grant](criteria.md#operating-modes), to triage the inbox, to see what changed (`ledger`), to calibrate and tidy (`tidy`), or to consolidate the backlog (`tidy backlog`) |
 | **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `keep working …` (a [grant](criteria.md#operating-modes)), `inbox`, `tidy [backlog]`, or `ledger [range] [project]` |
-| **Calls** | new-item, discover, define, develop, deliver |
-| **Agents** | researcher and Explore, in parallel, when advancing several items or gathering `tidy` evidence |
+| **Calls** | new-item, split, discover, define, develop, deliver |
 | **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired. Under a grant it moves on to the next item, and stops when the run does. It asks [parked](process.md#park-or-ask) questions when it stops (with no grant, on their item) |
 
 ## new-item
@@ -24,7 +25,7 @@ Turns a description of work into a numbered item.
 |---|---|
 | **Use when** | New work comes up: a feature, bug, idea, question, or an inbox entry to triage |
 | **Arguments** | `<project> <description>` |
-| **Calls** | repo-context, when the project doesn't exist yet |
+| **Calls** | repo-context, split |
 | **Gate** | None. It reports the kind, size and starting phase, then asks before starting |
 
 ## review
@@ -35,7 +36,6 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 |---|---|
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
-| **Agents** | reviewer finders covering the rubric (as many as `scripts/review_plan.py` plans from size, risk and review history), then a fresh reviewer refute pass |
 | **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's low-risk hand PRs when the merge rule allows; PRs an item delivers are left to its deliver |
 
 ## split
@@ -46,6 +46,7 @@ Checks whether work is too big for one item and proposes splitting it at natural
 |---|---|
 | **Use when** | Called by new-item, discover, define and develop; or run it yourself on an item or a description |
 | **Arguments** | `<project> <item>` or `<description>` |
+| **Calls** | new-item |
 | **Gate** | You choose: an initiative with children (default), sibling items, or keep it whole |
 
 ## integrate
@@ -57,7 +58,6 @@ Adds an MCP server or external API the standard way.
 | **Use when** | Connecting a service, MCP server or API |
 | **Arguments** | `<service or MCP server> [purpose]` |
 | **Calls** | new-item |
-| **Agents** | researcher |
 | **Gate** | The item's own gates |
 
 ## ci
@@ -79,7 +79,6 @@ Builds or refreshes a project's `project.md` and `architecture/` folder from a t
 |---|---|
 | **Use when** | Starting on a repo, or when project.md is [stale](criteria.md#context) |
 | **Arguments** | `<repo folder name or path> [project slug]` |
-| **Agents** | Explore, for large repos |
 | **Gate** | None |
 
 ## discover
@@ -90,7 +89,7 @@ The Discover phase: maps the problem without deciding anything.
 |---|---|
 | **Use when** | An L item or any investigation is in Discover |
 | **Arguments** | `<project> <item>` |
-| **Agents** | researcher and Explore, in parallel when the [fan-out rule](criteria.md#agents-and-parallelism) allows; challenger, under `auto` |
+| **Calls** | split, new-item |
 | **Gate** | You answer the open questions (answers are written inline as `→ <answer>`) and approve ([gate policy](criteria.md#gate-policy)) |
 
 ## define
@@ -101,8 +100,8 @@ The Define phase: the spec. Says what gets done and how we'll know.
 |---|---|
 | **Use when** | An item is in Define (M items start here) |
 | **Arguments** | `<project> <item>` |
-| **Asks** | Scope-changing [gaps](criteria.md#gaps), up to four at a time |
-| **Agents** | challenger, under `auto` |
+| **Asks** | Scope-changing [gaps](criteria.md#gaps), as [questions](criteria.md#gaps) |
+| **Calls** | split, new-item |
 | **Gate** | Approve the spec ([gate policy](criteria.md#gate-policy)). Next: develop (L) or deliver (M, investigations, initiatives) |
 
 ## develop
@@ -113,9 +112,8 @@ The Develop phase for L items: the design and the task list.
 |---|---|
 | **Use when** | An L feature or task has an approved spec |
 | **Arguments** | `<project> <item>` |
-| **Asks** | Every [significant decision](criteria.md#decisions), with options and a recommendation |
-| **Calls** | architect, for each [architectural decision](criteria.md#decisions) |
-| **Agents** | researcher and Plan; challenger, under `auto` |
+| **Asks** | Every [significant decision](criteria.md#decisions), as [questions](criteria.md#gaps) |
+| **Calls** | split, architect |
 | **Gate** | Approve the design ([gate policy](criteria.md#gate-policy)). Next: deliver |
 
 ## architect
@@ -127,8 +125,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 | **Use when** | develop meets an [architectural decision](criteria.md#decisions), or you have a stack, datastore, service boundary or infrastructure question |
 | **Arguments** | `<project> [<item>] <question>` (develop's calls end with `(from /develop)`) |
 | **Asks** | The constraints and quality attributes it can't find, and confirmation of recorded drivers it reuses |
-| **Calls** | develop, when an item is named and develop isn't the caller |
-| **Agents** | architect (drafts), then researcher, one per option with facts to check, in parallel |
+| **Calls** | develop |
 | **Gate** | You choose an option (or "explain more"), or the choice is [parked](process.md#park-or-ask) with its report; nothing is recorded before you choose. Within an item it's a develop.md decision entry (its decisions.md row comes at develop's approval); standalone, `architecture/decisions/<date>-<slug>.md` and a decisions.md row |
 
 ## deliver
@@ -137,9 +134,9 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 
 | | |
 |---|---|
-| **Use when** | An item is ready (see [readiness](../.claude/skills/deliver/SKILL.md)), or to resume one that's waiting |
+| **Use when** | An item is ready (see [readiness](criteria.md#phase-state)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
-| **Agents** | implementer (one per task, in sequence), verifier (in parallel groups); review through `/review` |
+| **Calls** | review, new-item |
 | **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule) with the repo's method, logged `merged <sha> (autonomous)`; a refused merge is logged `waiting on you: merge refused: <reason>`, never retried. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).

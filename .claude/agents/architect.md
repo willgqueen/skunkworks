@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Drafts 2–4 architecture options with a boring baseline, the weighted trade-off matrix and the recommendation for one architecture question, and lists the stale-prone facts researchers must check. Read-only. Used by the architect skill.
+description: Drafts 2–4 architecture options with a boring baseline, the weighted trade-off matrix and the recommendation for one architecture question, and lists the stale-prone facts researchers must check. Read-only.
 model: opus
 effort: high
 tools: Read, Grep, Glob

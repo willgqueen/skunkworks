@@ -4,14 +4,11 @@ How to change this repo: its skills, agents, templates, rules, scripts and docs.
 
 ## The ground rules
 
-Above all, be succinct: the shortest complete version, everywhere ([CLAUDE.md](../CLAUDE.md#rules)).
+These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 1. **Track it.** Every change starts as an item (`/new-item skunkworks <description>`), sized by [criteria.md](criteria.md#size), and goes through its phases and gates.
-2. **One source for each rule.** Conditions and thresholds live in [criteria.md](criteria.md); routing and the phase skills' shared steps live in [process.md](process.md). Skills, agents and docs link to them and never restate them.
-3. **Build bottom-up.** A new workflow calls existing skills and agents instead of copying their steps.
-4. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
-5. **Reach `main` through a PR.** `ci-ok / ok`, the `skunkworks/review` status and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
-6. **Keep workspace data in the workspace.** Target repos receive only their own code, tests and docs ([containment rule](workspace.md#the-containment-rule)).
+2. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
+3. **Reach `main` through a PR.** `ci-ok / ok`, the `skunkworks/review` status and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
 
 ## Adding or changing a skill
 
@@ -23,16 +20,20 @@ Above all, be succinct: the shortest complete version, everywhere ([CLAUDE.md](.
 3. Link every condition to criteria.md with relative links (`../../../docs/criteria.md#<section>`). Never write a threshold into a skill.
 4. Use the [log vocabulary](workspace.md#log-vocabulary). If the skill needs a new log line, add it to that table in the same change.
 5. Spawn only roster agents, and apply the [model policy](criteria.md#agents-and-parallelism).
-6. Document it: an entry in [skills.md](skills.md).
+6. Document it: an entry in [skills.md](skills.md), whose **Calls** row follows its [call convention](skills.md) (checked by `scripts/check_docs.py`).
 7. Add or update its scenarios in `tests/scenarios/<name>.md` ([testing.md](testing.md#skill-scenarios)), and run them in a sandbox.
 
 ## Adding or changing an agent
 
-See [agents.md](agents.md#adding-or-changing-an-agent). In short: a file in `.claude/agents/` with `name`, `description`, `model`, `effort` and `tools`; a row in the roster table; read-only roles get no Write or Edit.
+1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
+2. Add or update its row in the [roster](agents.md#roster), with the skills that call it under *Called by*.
+3. Skills refer to the agent by name.
+
+A client-specific agent is user-scope (`~/.claude/agents/`), not committed and not in the roster ([local overlays](integrations.md#local-overlays)).
 
 ## Adding or changing a template
 
-Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeholders as `{{name}}`, update every skill that fills it, and update [templates.md](templates.md).
+Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeholders as `{{name}}` in `templates/workspace/` and `<name>` in `templates/repo/`, update every skill that fills it, and update [templates.md](templates.md).
 
 ## Changing a rule or threshold
 

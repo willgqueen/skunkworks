@@ -27,7 +27,7 @@ A repo calls them from a thin workflow made from [`ci/templates/ci.yml`](../ci/t
 
 ## Rules
 
-- **Pin everything:** actions and shared workflows to full commit SHAs with the version in a comment; tools and toolchains to exact versions (the runner's own pip is the exception; govulncheck, which has no prebuilt releases, runs with `go run` and is verified by Go's checksum database); a downloaded tool is checked with `sha256sum -c` against its release's checksum. skunkworks tags each release of its shared workflows `ci-v<n>` (starting from `ci-v1`; deliver tags the merge commit of any item that changes them, and that item adds the release's entry under [Releases](#releases)), and callers of the shared workflows pin the tag's commit (`ci-v<n>^{commit}`); [Renovate](../ci/templates/renovate.json) (`helpers:pinGitHubActionDigests`) opens update PRs, in skunkworks itself too ([`renovate.json`](../renovate.json)).
+- **Pin everything:** actions and shared workflows to full commit SHAs with the version in a comment; tools and toolchains to exact versions (the runner's own pip is the exception; govulncheck, which has no prebuilt releases, runs with `go run` and is verified by Go's checksum database); a downloaded tool is checked with `sha256sum -c` against its release's checksum. skunkworks tags each release of its shared workflows `ci-v<n>` (starting from `ci-v1`; deliver tags the merge commit of any item that changes them with `git tag -a ci-v<n> -m 'ci-v<n>' <merge sha>` and pushes the tag, and that item adds the release's entry under [Releases](#releases)), and callers of the shared workflows pin the tag's commit (`ci-v<n>^{commit}`); [Renovate](../ci/templates/renovate.json) (`helpers:pinGitHubActionDigests`) opens update PRs, in skunkworks itself too ([`renovate.json`](../renovate.json)).
 - **Latest release:** the highest `ci-v<n>` by number, from `git ls-remote --tags` against skunkworks' own `origin`, never the caller's `OWNER`. Its commit is the peeled `^{}` line if there is one, else the tag's own line. If the command fails or finds no tag, stop.
 - **Deploy and release stages** go in a separate workflow with its own concurrency group, never in `ci.yml`.
 - **Least privilege:** `permissions: contents: read` by default; the gate adds `actions: read`.
@@ -52,6 +52,10 @@ A repo that has outgrown the shared workflows ([when](criteria.md#building-block
 - Add Renovate (from [`ci/templates/renovate.json`](../ci/templates/renovate.json)) when neither Renovate nor Dependabot covers `.github/workflows`.
 
 From then on the repo maintains its own CI: its tool pins and checksums (Renovate only bumps actions), fixes from [Releases](#releases) ported by hand from its base, and the rules, enforced by its own review. skunkworks' releases no longer reach it.
+
+## Partly owned
+
+On a [partly owned](criteria.md#building-blocks) repo, `/ci` (adopt or own) reports which caller `uses:` lines are local, which call skunkworks' workflows and which are missing, and stops: no question, no item.
 
 ## Limits
 
