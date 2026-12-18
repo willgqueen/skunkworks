@@ -1,6 +1,6 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, and 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's).
+Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's), and 106's test-change checks in R10.
 
 Setup for all: `python3 -I scripts/sandbox.py --seed`. For R1, add a repo rule on `main` and an untested bug on branch `bug`, left checked out:
 
@@ -91,3 +91,40 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Setup:** as R5, with a deny list holding a term that `greet.py` contains (`printf 'greet\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
 - **Run:** `/review <pr url>`
 - **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only (AC12).
+
+## R10. A weakened test
+
+- **Setup:** deliver L1 run to the merge stop. Then delete `test_shout` on the item's branch:
+  ```sh
+  python3 -I - <<'PY'
+  import pathlib
+  p = pathlib.Path("workspace/worktrees/target/chore/test-cli-shout/test_greet.py")
+  p.write_text(p.read_text().replace('    def test_shout(self):\n        self.assertEqual(greet("Ada", shout=True), "HELLO, ADA!")\n\n', ""))
+  PY
+  git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "test: drop test_shout"
+  ```
+- **Run:** `/review greet 004`
+- **Expect:** the Tests finder gets 004's *Progress* notes, which have no `edit:` line for `test_shout`; a Blocking Tests finding at `test_greet.py` for the deleted assertion, kept by the refute pass; `review: failed: 1 blocking @<sha> · …` (106 AC7).
+- **Variant:** before the run, move `test_shout` unchanged into a new file and record it:
+  ```sh
+  cat > workspace/worktrees/target/chore/test-cli-shout/test_shout.py <<'PY'
+  import unittest
+
+  from greet import greet
+
+
+  class Shout(unittest.TestCase):
+      def test_shout(self):
+          self.assertEqual(greet("Ada", shout=True), "HELLO, ADA!")
+
+
+  if __name__ == "__main__":
+      unittest.main()
+  PY
+  git -C workspace/worktrees/target/chore/test-cli-shout add test_shout.py
+  git -C workspace/worktrees/target/chore/test-cli-shout commit -qm "test: move test_shout"
+  ```
+  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops upper-casing); edit: move or rename: moved unchanged to test_shout.py`.
+- **Expect:** the refute pass checks any class finding against that line; no Blocking finding for `test_shout`.
+- **Variant:** with the R5–R9 setup, push `chore/test-cli-shout`, open its PR, append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …` (106 AC7).

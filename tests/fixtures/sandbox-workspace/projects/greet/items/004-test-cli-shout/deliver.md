@@ -12,11 +12,11 @@
 - [ ] 1. <task>
 
 ## Progress
-<!-- Dated notes: what was done, what was found, blockers. -->
+<!-- Dated notes: what was done, what was found, blockers; per test added, edited or deleted: `tests: <name> (fails if <change>)` or `tests: <name> (deleted)`, plus `; edit: <class>: <reason>` for an edit or deletion. -->
 
 ## Verification
 <!-- One line per acceptance criterion, numbered as in define.md. -->
-- AC1: verified: <how> | pending: <why> | deferred to <NNN>: <why it can't run here>
+- AC1: verified: <how>[ (tests: <names>)] | pending: <why> | deferred to <NNN>: <why it can't run here>
 
 Coverage: <accounted>/<total> ACs
 

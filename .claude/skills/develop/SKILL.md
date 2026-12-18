@@ -43,7 +43,7 @@ Start from [the template](../../../templates/workspace/develop.md) if the file d
 - **In plain terms:** as [the shared step](../../../docs/process.md#in-plain-terms) says.
 - **Approach:** the design as decided: what changes where, and how the pieces fit together.
 - **Decisions:** one entry per decision, significant and minor (keeping the entries `/architect` wrote), in the template's format.
-- **Tasks:** ordered by dependency. Each one must be a [task](../../../docs/criteria.md#work-units), so split anything larger. Each task lists the ACs it serves. Before finishing, check coverage: every AC must be served by at least one task. If one isn't, add a task or go back to the spec check.
+- **Tasks:** ordered by dependency. Each one must be a [task](../../../docs/criteria.md#work-units), so split anything larger. Each task lists the ACs it serves. An AC whose *Checked by* is a `test:` is marked `(test)` on the task that writes that test, as `Serves: AC3 (test)`; the test lands in the same task as the behaviour, so the task's checks pass at its commit. Before finishing, check coverage: every AC must be served by at least one task. If one isn't, add a task or go back to the spec check.
 - **Risks:** what could go wrong, each with how it's mitigated or how we'll notice.
 
 Run the **split** skill on the task list.

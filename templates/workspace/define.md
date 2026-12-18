@@ -11,8 +11,9 @@
 ## Out of scope
 
 ## Acceptance criteria
-<!-- Checkable statements; Deliver verifies each one. -->
+<!-- Checkable statements; Deliver verifies each one. Features and tasks: a Checked by line per AC, with "; because <reason>" when one that needs a test (docs/criteria.md#testing) uses another check. -->
 - [ ]
+  - Checked by: test: <behaviour> | command: <command> → <expected> | observation: <what>
 
 ## Assumptions
 <!-- Things taken as true without confirmation. Each is a risk if wrong. -->

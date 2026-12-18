@@ -64,7 +64,7 @@ For each unchecked task, in order:
    - leaves the user's checkout as it was (compare against the checkout baseline in the Plan)
 3. **Check:** run the checks yourself in the worktree, and report the results faithfully. If they fail, send the failure output back to the implementer **once**. If they still fail, stop (see below). Run them with every auto-fetch off, as the [host change](../../../docs/criteria.md#building-blocks) rule says. A check that fails for a tool missing outside the repo's own setup isn't sent back: stop the run and block as [Host changes](../../../docs/process.md#host-changes) says. The same applies to a check step 5 runs.
 4. **Commit:** one commit for the task, with the message following [templates/repo/commit.md](../../../templates/repo/commit.md) (repo conventions override it).
-5. **Record:** tick the task in deliver.md as `- [x] <n>. <task> (<sha>)`, add a progress note, and log `- <date>: task <n> committed <sha> · <files> files, +<added>/-<deleted>` (from `git show --shortstat`), which calibration uses.
+5. **Record:** tick the task in deliver.md as `- [x] <n>. <task> (<sha>)`, add a progress note with, per test in the implementer's **Tests**, a line `tests: <name> (fails if <change>)` or `tests: <name> (deleted)`, plus `; edit: <class>: <reason>` for an edit or deletion, and log `- <date>: task <n> committed <sha> · <files> files, +<added>/-<deleted>` (from `git show --shortstat`), which calibration uses.
 
 **Stop the run** if a check is still failing, there's an unexpected blocker, the implementer reports the task can't be done as described, or a [re-size trigger](../../../docs/criteria.md#size) appears:
 - set `status: blocked` and log `- <date>: blocked: <cause>` (for a re-size, recommend it and log it only when the user agrees)
@@ -74,7 +74,7 @@ For each unchecked task, in order:
 ## 5. Verify
 
 If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
-- `verified: <how>`
+- `verified: <how>`, or `verified: <how> (tests: <names>)` when tests check it
 - `pending: <why>`
 - `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log the deferral in both items ([vocabulary](../../../docs/workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
 

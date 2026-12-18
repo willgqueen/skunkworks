@@ -226,6 +226,8 @@ Also:
 ## Testing
 
 - **Scenario budget** ([testing.md](testing.md#skill-scenarios)): about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
+- **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs at least one test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
+- **Changing a test:** an existing test may change only when its AC was [revised](#phase-state) first, in a test-only refactor that keeps every assertion's meaning, or when the test is wrong and its AC right; then the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion (with its reason), or setup-only; its class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
