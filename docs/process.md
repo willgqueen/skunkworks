@@ -114,6 +114,6 @@ Auto-fetch switches that checks [turn off](criteria.md#building-blocks) include 
 
 ### Hand off
 
-When a [handoff trigger](criteria.md#context) is met, write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names. Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself.
+When a [handoff trigger](criteria.md#context) is met, first re-read `define.md` and `deliver.md` if it's behavioural (`corrections`, `stale spec`). Then write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names. Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself.
 
 The `corrections` trigger follows vendor guidance; the `fill` threshold has no published basis.

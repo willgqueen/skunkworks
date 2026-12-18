@@ -76,7 +76,7 @@ For each unchecked task, in order:
 If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
 - `verified: <how>`
 - `pending: <why>`
-- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log it and move the check to the follow-up as that rule says.
+- `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log the deferral in both items ([vocabulary](../../../docs/workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
 
 When a verifier reports `pending: needs <command>`, run it yourself in the worktree and give it the output.
 
@@ -135,7 +135,7 @@ If the merge rule doesn't allow it, report that the PR (or branch) is ready for 
 
 No worktree, branch or PR. Research with read-only reads and commands. A scratch worktree is allowed for experiments; it's never committed, and it's removed afterwards.
 - In *Outcome*, answer each of define.md's questions with evidence that meets its standard, then give a recommendation.
-- Make no [host change](../../../docs/process.md#host-changes), and don't propose one. When evidence would need a tool that isn't available, answer from what is, mark the answer `unverified: <what's missing> (<what would verify it>)` in *Outcome*, and defer that check by the [deferral rule](../../../docs/criteria.md#deferring-a-check).
+- Make no [host change](../../../docs/process.md#host-changes), and don't propose one. When evidence would need a tool that isn't available, answer from what is, mark the answer `unverified: <what's missing> (<what would verify it>)` in *Outcome*, and defer that check as [step 5](#5-verify)'s `deferred to` bullet says.
 - Verify against define.md (step 5), and offer to create the recommended follow-up items with **new-item**.
 - Close as in step 7, without the merge.
 
