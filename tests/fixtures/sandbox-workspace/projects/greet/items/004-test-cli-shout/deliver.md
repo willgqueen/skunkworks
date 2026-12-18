@@ -12,7 +12,7 @@
 - [ ] 1. <task>
 
 ## Progress
-<!-- Dated notes: what was done, what was found, blockers; per test added or edited: `tests: <name> (fails if <change>)[; edit: <class>: <reason>]`. -->
+<!-- Dated notes: what was done, what was found, blockers; per test added, edited or deleted: `tests: <name> (fails if <change> | deleted)[; edit: <class>: <reason>]`. -->
 
 ## Verification
 <!-- One line per acceptance criterion, numbered as in define.md. -->

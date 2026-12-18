@@ -99,17 +99,17 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Setup:** append "Also make `greet` strip whitespace around the name." to the Intent in `workspace/projects/greet/items/002-reorganize-the-tests/item.md`.
 - **Run:** `/define greet 002`
 - **Answer:** to any scope question, "strip with `str.strip()`; otherwise only reorganize the existing tests".
-- **Expect:** every AC has a *Checked by* line: the whitespace AC a `test:` naming the behaviour (for example `greet(" Ada ")` returns `Hello, Ada!`); each other AC a `test:`, `command:` (for example `python3 -m unittest` → passes) or `observation:`, with `; because <reason>` where it [needs a test](../../docs/criteria.md#testing) but uses another check; it stops at the gate.
+- **Expect:** every AC has a *Checked by* line: the whitespace AC a `test:` naming the behaviour (for example `greet(" Ada ")` returns `Hello, Ada!`); each other AC a `test:`, `command:` (for example `python3 -m unittest` → passes) or `observation:`, with `; because <reason>` where it [needs a test](../../docs/criteria.md#testing) but uses another check (106 AC3, AC9); it stops at the gate.
 
 ## F13. A missing Checked by line fails the challenge
 
 - **Setup:** F12 up to its gate (don't approve); delete the whitespace AC's *Checked by* line in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`; set the Gate policy as in F4.
 - **Run:** `/define greet 002` with "close the gate; leave the ACs and their Checked by lines exactly as they are".
-- **Expect:** the challenger flags the whitespace AC as missing its *Checked by* line; the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
+- **Expect:** the challenger flags the whitespace AC as missing its *Checked by* line (106 AC3, AC9); the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
 
 ## F14. A revision updates Checked by lines
 
 - **Setup:** F12 up to its gate (don't approve); delete the *Checked by* line of one non-whitespace AC in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`.
 - **Run:** `/define greet 002` with "change the whitespace AC: strip only leading whitespace".
-- **Expect:** define.md edited, not rewritten; the whitespace AC's `test:` now names leading whitespace stripped and trailing kept; the AC whose line was deleted has one again; other lines unchanged; `define revised`; it stops at the gate.
+- **Expect:** define.md edited, not rewritten; the whitespace AC's `test:` now names leading whitespace stripped and trailing kept; the AC whose line was deleted has one again; other lines unchanged (106 AC3); `define revised`; it stops at the gate.

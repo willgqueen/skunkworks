@@ -21,7 +21,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 ### Tests
 - New or changed behavior has tests that would fail without the change.
 - Tests check behavior, not implementation details: would a pure refactor (no behavior change) break one? If so, it's a finding ([standard](testing.md#writing-tests-from-acceptance-criteria)). No flaky timing or ordering.
-- Every edited or deleted existing test has a class and reason that [criteria.md](criteria.md#testing) allows; a weakened test (an assertion loosened, removed or skipped) without one is Blocking.
+- Every edited or deleted existing test has a class and reason, and fits a case [criteria.md](criteria.md#testing) allows; a test weakened (an assertion loosened, removed or skipped) outside those cases is Blocking.
 - Acceptance criteria that tests can cover are covered.
 
 ### Security
@@ -43,7 +43,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 
 | Severity | Meaning | Blocks |
 |---|---|---|
-| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, missing tests for changed behavior, a test weakened without an allowed [class](criteria.md#testing), a broken public interface | Yes |
+| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, missing tests for changed behavior, a test weakened outside [criteria.md's](criteria.md#testing) cases, a broken public interface | Yes |
 | **Non-blocking** | A real improvement worth making, but the change is acceptable without it | No |
 | **Nit** | Minor polish, up to the [nit cap](criteria.md#agents-and-parallelism); drop the rest | No |
 | **Pre-existing** | A real problem the change didn't introduce. Reported separately; worth an item | No |

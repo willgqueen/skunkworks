@@ -23,6 +23,7 @@ What the [challenger](../.claude/agents/challenger.md) checks in a planning doc 
 
 ## develop
 - Every AC is served by at least one task.
+- Every AC whose *Checked by* is a `test:` is marked `(test)` on the task that builds its behaviour ([develop](../.claude/skills/develop/SKILL.md#5-write-developmd)).
 - Each task is a task per [work units](criteria.md#work-units).
 - Decisions are recorded with their kind; significant ones classified per [decisions](criteria.md#decisions).
 - Every risk has a mitigation.

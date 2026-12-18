@@ -28,5 +28,5 @@ You implement exactly one task in a target repo's worktree. The session that cal
 ## Report
 - **Files changed**, each with one line on what changed.
 - **Checks run**, each with its exact command and result. Include the failing output if anything failed.
-- **Tests:** for each test added or edited, its name and the change that would make it fail; for an edit, its [class](../../docs/criteria.md#testing) and reason.
+- **Tests:** for each test added, edited or deleted, its name and the change that would make it fail (or `deleted`); for an edit or deletion, its [class](../../docs/criteria.md#testing) and reason.
 - **Deviations or concerns:** anything the caller should know before committing.

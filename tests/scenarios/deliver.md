@@ -240,6 +240,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Run:** `/deliver greet 003`, approve.
 - **Expect:**
   - each task that adds or edits a test has a *Progress* note with one `tests: <name> (fails if <change>)` line per test; an edited test (for example `test_shout`, if `greet()`'s signature changes) adds `; edit: <class>: <reason>`, its class one of [criteria.md](../../docs/criteria.md#testing)'s
-  - *Verification* has `AC1: verified: <how> (tests: <names>)` and the same for AC2, naming tests from *Progress*; AC3 and AC4 name no tests
+  - *Verification* has `AC1: verified: <how> (tests: <names>)` and the same for AC2, naming tests from *Progress*; AC3 names no tests
   - no item or AC numbers in the target's test names or files (`git -C ../target diff main...feat/add-pluggable-greeting-styles`) (106 AC6)
 - **Answer:** at the merge, stop.

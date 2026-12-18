@@ -22,7 +22,7 @@ Use each language's standard test framework: `unittest` for this repo's Python. 
 
 ## Writing tests from acceptance criteria
 
-Which ACs need a test, and when an existing test may change, are set in [criteria.md](criteria.md#testing). Every test written for an AC follows this standard, and so do skunkworks's own unit tests:
+Which ACs need a test, and when an existing test may change, are set in [criteria.md](criteria.md#testing). Every test written for an AC follows this standard, and so do skunkworks' own unit tests:
 - **Given/When/Then:** set up a state, take one action, check the result; the AC's wording maps onto the three parts.
 - **Public interface:** test through what callers use (a CLI, function or endpoint), not private helpers, so a refactor doesn't break the test.
 - **Real objects first:** use real objects, then fakes; mock only at process or network boundaries, or where the calls are the behaviour.

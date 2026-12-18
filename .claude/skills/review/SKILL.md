@@ -16,7 +16,7 @@ Create the review folder (a new one for each review; `<folder>` below): `workspa
 |---|---|---|
 | No argument: the working tree | `list --repo <repo>` | `git diff HEAD`, or none when there's no commit yet |
 | `--all [repo]`: the whole codebase | `list --all --repo <repo>` | none; finders read files whole |
-| PR | read `baseRefOid` and `headRefOid` once (`gh pr view -R <owner/repo> <n> --json`), fetch that head, then `list --range <base sha>...<head sha>` | `git diff <base sha>...<head sha>`, plus its title, body and comments; the verdict's sha is that head sha |
+| PR | read `baseRefOid` and `headRefOid` once (`gh pr view -R <owner/repo> <n> --json`), fetch that head, then `list --range <base sha>...<head sha>` | `git diff <base sha>...<head sha>`, plus its title, body and comments, and, if `board.py --pr <url>` maps it to an item, that item's deliver.md *Progress* notes; the verdict's sha is that head sha |
 | Range | `list --range <base>...<head>` (three dots) | `git diff <base>...<head>` |
 | Item | `list --range <base sha>...<branch>` from deliver.md's Plan | as for a range; plus the ACs (define.md, or the Intent), decisions (develop.md, or define.md's approach) and deliver.md's *Progress* notes |
 

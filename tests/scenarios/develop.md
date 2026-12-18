@@ -69,5 +69,5 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
 ## V8. Mark the tasks that write tests
 
 - **Run:** `/develop greet 003`
-- **Answer:** take each recommendation.
+- **Answer:** take each recommendation, then approve.
 - **Expect:** in develop.md's *Tasks*, AC1 and AC2 (their *Checked by* is a `test:`) are each marked `(test)` on exactly one task, as `Serves: AC1 (test)`, and that task also builds the behaviour the test checks (AC1: `--style formal`; AC2: `--shout` as an alias); AC3 and AC4 are served without `(test)` (106 AC4).
