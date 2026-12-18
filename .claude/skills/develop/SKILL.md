@@ -14,10 +14,7 @@ Every condition below (sizes, significant vs. minor decisions, tasks, approval, 
 
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, `discover.md` if it exists, and `define.md`.
-- Check that the item belongs here:
-  - **S or M**: Develop isn't needed. An M item's approach lives in define.md. Say so, offer to re-size if the user disagrees, and don't write develop.md.
-  - **investigation** or **initiative**: Develop is skipped ([sizing](../../../docs/process.md#sizing)).
-  - **L without an [approved](../../../docs/criteria.md#phase-state) define**: say so and ask whether to continue anyway.
+- Check [phase fit](../../../docs/process.md#phase-fit): **S** and **M** don't need develop (an M item's approach lives in define.md), nor does an **investigation** or **initiative** ([sizing](../../../docs/process.md#sizing)); **L** needs an [approved](../../../docs/criteria.md#phase-state) define.
 - If develop is already drafted, it's a [revision](../../../docs/process.md#revision) (log `develop reopened` if it was approved; redo steps 2–4 where the feedback needs it, then go to step 6). If the feedback changes a decision or is an architecture question, update or add the decision's record (an architectural one through `/architect` in step 4, which [re-enters](../architect/SKILL.md#re-runs) where the change needs), the Approach and every task it affects, so the doc stays consistent.
 
 Refer to acceptance criteria as **AC1, AC2, …**, numbered by their order in define.md.
@@ -36,7 +33,7 @@ For a broad design, a Plan subagent may draft the options. When research is big 
 
 ## 4. Decide with the user
 
-- **Significant decisions:** an [architectural](../../../docs/criteria.md#decisions) one goes through `/architect <project> <item> <question> (from /develop)`, which puts it to the user and writes its develop.md entry. Put each other one to the user ([Park or ask](../../../docs/process.md#park-or-ask)) with 2–3 options. The [architecture references](../../../docs/architecture/README.md) help structure them (ranking quality attributes, comparing options in a decision matrix); record the result in the decision's entry, not a separate ADR. Give each option its trade-offs, put the recommended option first, and mark it *(Recommended)*. Ask independent decisions together, at most four at a time. A decision that depends on an earlier one waits for that answer. Don't write a significant decision into develop.md until the user has chosen. Under gate policy `auto`, one that isn't [needs-user](../../../docs/criteria.md#gate-policy) takes the recommendation without asking, and you list it in *Auto-decided* as [Close the gate](../../../docs/process.md#close-the-gate) says.
+- **Significant decisions:** an [architectural](../../../docs/criteria.md#decisions) one goes through `/architect <project> <item> <question> (from /develop)`, which puts it to the user and writes its develop.md entry. Put each other one to the user ([Park or ask](../../../docs/process.md#park-or-ask)) as [questions](../../../docs/criteria.md#gaps). The [architecture references](../../../docs/architecture/README.md) help structure them (ranking quality attributes, comparing options in a decision matrix); record the result in the decision's entry, not a separate ADR. Ask independent decisions together. A decision that depends on an earlier one waits for that answer. Don't write a significant decision into develop.md until the user has chosen. Under gate policy `auto`, one that isn't [needs-user](../../../docs/criteria.md#gate-policy) takes the recommendation without asking, and you list it in *Auto-decided* as [Close the gate](../../../docs/process.md#close-the-gate) says.
 - **Minor decisions:** decide, following existing repo patterns, and record them. The user can still change them at the gate.
 
 For every decision, record whether the user took the recommendation (`n/a` for minor ones, `auto (gate policy)` for auto-decided ones). This feeds [calibration](../../../docs/criteria.md#calibration).

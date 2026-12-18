@@ -57,13 +57,17 @@ Overrides: an item whose `depends_on` items aren't done or dropped waits on **it
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*; `/deliver` uses *Host changes*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
 Resolve the item from `<project> <id or slug>`. If no item is named and exactly one item in the conversation's project has `status: active`, use it; otherwise list the candidates and ask.
 
 In `/discover`, `/define` and `/develop` only: if the item has `status: blocked` and its latest `blocked:` line is `blocked: <phase> approval declined: …`, ask the gate approval at once, never challenged, auto-approved or parked. A yes sets `status: active`, logs `- <date>: unblocked: approved` and runs the skill's approval step; changes set `status: active`, log `- <date>: unblocked: revision` and are a [revision](#revision); a no leaves it blocked.
+
+### Phase fit
+
+Each skill names when the item doesn't belong in its phase. When its size or kind doesn't need the phase, say so, offer to re-size if the user disagrees, and stop. When an earlier phase it needs isn't [approved](criteria.md#phase-state), say so and ask whether to continue anyway.
 
 ### Revision
 
@@ -83,7 +87,7 @@ In `item.md`, set `phase: <phase>`, `status: active` and `updated`, then add a l
 
 ### Park or ask
 
-Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says. The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which returns the item to Claude for the skill to apply on its next run; any later line clears the park. A parked deliver approval's question lists its outward actions. The skill applies each `answered:` line logged since its park where its question arose:
+Read the effective policy with `python3 -I scripts/board.py --policy <project>`. Under mode `autonomous` or a `grant`, [park](criteria.md#operating-modes) each question the skill would put to the user, gate approvals included: write the doc as far as it doesn't depend on the answer, then log `- <date>: waiting on you: <question>` after the skill's other log lines, so it's the latest, and stop the item there. A [host change](criteria.md#building-blocks), or a destructive or [hard-to-reverse](criteria.md#building-blocks) operation, is never parked: ask at once. Otherwise ask as the skill says, in the [question format](criteria.md#gaps). The user's later answer is recorded by the skill's own line (`discover answers:`, `<phase> revised`, an approval, or deliver's next line), or by hq's `answered: <question> → <answer>`, which returns the item to Claude for the skill to apply on its next run; any later line clears the park. A parked deliver approval's question lists its outward actions. The skill applies each `answered:` line logged since its park where its question arose:
 
 - **A gate approval:** yes goes to the skill's approval step, which logs its approval line; an answer with changes is a [revision](#revision). A plain no, declining without asking for changes, sets `status: blocked` and logs `- <date>: blocked: <phase> approval declined: <answer>`, without parking it again; the next run asks it at once ([Resolve the item](#resolve-the-item)).
 - **A deliver approval:** yes logs `- <date>: deliver authorized: <exactly the actions the question listed>`; a qualified answer authorizes only what it accepts. Declined, set `status: blocked` and log `- <date>: blocked: deliver approval declined: <answer>`, without parking it again; the next `/deliver` (or `/hq` on the item) asks it at once ([Blocked](../.claude/skills/deliver/SKILL.md#1-load-and-check-readiness)).
@@ -99,6 +103,10 @@ Read the policy and put questions to the user as [Park or ask](#park-or-ask) say
   - **`pass` with a needs-user condition** (the challenger's, or yours): continue as `manual`, asking only about those.
   - **`pass` with none:** log `- <date>: <phase> auto-approved: challenge passed` instead of the skill's `approved` line, and do the rest of its approval step (phase, follow-ups) without asking. Report briefly: In plain terms, what was auto-decided and the next step (`/hq <project> <id>` carries on), then stop; [hq](../.claude/skills/hq/SKILL.md#an-item-run-it-and-carry-on) does so itself.
 - **Under `auto`, questions** in the phase (including the approval step's offers) that aren't needs-user take the recommendation instead of being asked, and go in the doc's *Auto-decided* section (add it if missing): `<question or decision> → <choice>: <rationale>`. Always the user's: "continue anyway?" when an earlier phase isn't approved, and [re-size](criteria.md#size) agreement. A drafting or revision that adds any also logs `- <date>: <phase> auto-decided: <n>` (n = entries), even when the gate falls back to `manual`.
+
+### Host changes
+
+A [host change](criteria.md#building-blocks) needs the user's explicit approval of what, where and how. Once approved, log `- <date>: host change approved: <what> at <where> via <how>`, make it once, and continue. A missing tool blocks with `blocked: needs <tool> (install it, or approve installing it at <where> via <how>)`, resolved only when the tool is on the host or the user approves that change. Re-running the skill is not approval, and an approval is spent once made: if the tool is still missing, block again with `blocked: needs <tool>; the approved change at <where> didn't provide it (install it, or approve another)`.
 
 ### Hand off
 

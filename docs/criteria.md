@@ -94,7 +94,7 @@ Kind is the type of work, regardless of size.
 
 ## Decisions
 
-- **Significant decision** (ask the user, with options and a recommendation, unless the [operating mode](#operating-modes) says otherwise) if *any* of these hold:
+- **Significant decision** (ask per [Gaps](#gaps), unless the [operating mode](#operating-modes) says otherwise) if *any* of these hold:
   - it's hard to reverse
   - it touches a public interface or risk area
   - there are ≥2 workable options and the choice changes other tasks or what the user sees
@@ -107,6 +107,7 @@ Kind is the type of work, regardless of size.
 
 - **Scope-changing gap** (ask the user, or park per the [operating mode](#operating-modes)): the answer would add or remove an acceptance criterion, move something in or out of scope, or touch a risk area.
 - **Minor gap** (take the default and record it as an assumption): a repo convention or standard practice settles it, and guessing wrong costs ≤1 task of rework.
+- **Questions:** through the prompt, at most four at a time, each with 2–3 options and trade-offs, the recommended first, marked *(Recommended)*.
 
 ## Work units
 
@@ -119,6 +120,7 @@ Kind is the type of work, regardless of size.
 - **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived, except by the [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line. A phase doc that only holds template text (as new-item creates it) is not drafted.
 - **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first.
+- **Ready for deliver:** S always; L feature or task: develop approved; otherwise define approved.
 
 ## Gate policy
 
@@ -128,6 +130,7 @@ Kind is the type of work, regardless of size.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section, reviewed at the PR (local only: the merge report).
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
+  - **Lapse:** re-checked before each push. No longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for a normal approval.
 
 ## Operating modes
 

@@ -23,7 +23,7 @@ In every mode, first: if `workspace/handoff.md` exists, show it; delete it only 
 1. Run `python3 -I scripts/board.py --item <project>/<id or slug>` to get its next action.
 2. Act on it:
    - **Run `/<phase>`, revise, apply the answers, resume `/deliver`, or, on the user's `/hq <item>`, re-approve a [declined approval](../../../docs/process.md#next-action):** invoke that skill with the Skill tool, passing `<project> <id>`.
-   - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them through the prompt, up to four per question, log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
+   - **Waiting on the user:** with no grant, if its `waiting on you:` lines are [parked](../../../docs/process.md#park-or-ask) questions, ask them as [questions](../../../docs/criteria.md#gaps), log each answer on the item as `- <date>: answered: <question> → <answer>`, and run step 1 again. Otherwise say exactly what's needed (the open gate, the block's cause, the merge) and stop.
 3. **Carry on:** when the user approves at a gate, after the phase skill has logged the approval, or after it logs `auto-approved`: if a [handoff trigger](../../../docs/criteria.md#context) has fired (under a grant, item close waits for the run's stop), run [Hand off](../../../docs/process.md#hand-off) and stop; otherwise run step 1 again for the same item and continue. Also stop when the item is done (deliver hands off), when the board says it's waiting on `you` or `items`, or when the skill's own report says the next step isn't Claude's, even if the board disagrees; under a grant, go to [Autonomous runs](#autonomous-runs) instead. Report which phase is next before starting it.
 
 ## Autonomous runs
@@ -32,7 +32,7 @@ Rules: [operating modes](../../../docs/criteria.md#operating-modes).
 
 1. **Propose a grant** when the user's words, as an argument or a reply, ask to keep working or to skip approvals (naming phases to skip is a [waiver](#waivers)). Take the projects the words name (all, if none) and keep those whose `python3 -I scripts/board.py --policy <project>` says `autonomy allowed: yes`. Ask one prompt question showing those projects (naming any left out and why), whether it waives gates, and the run limits. Once confirmed, write `workspace/grants/<date>-<slug>.md` from [templates/workspace/grant.md](../../../templates/workspace/grant.md) and run; declined, continue as before.
 2. **Run** the first `active` item waiting on `claude` in the grant's projects, then the next as [*Carry-on*](../../../docs/criteria.md#operating-modes) says, each as for [an item](#an-item-run-it-and-carry-on), invoking deliver with `<project> <id> (from /hq run)`. After each item event, append it to the grant's run log, then run `python3 -I scripts/board.py --run-stop`; while it prints nothing, keep going.
-3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions through the prompt, up to four per question, logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
+3. **Stop** when it prints a condition, as [*Ending*](../../../docs/criteria.md#operating-modes) says: ask the parked questions as [questions](../../../docs/criteria.md#gaps), logging each answer as in [an item](#an-item-run-it-and-carry-on)'s step 2, and list the `proposed` items for the user to pick. Then [hand off](../../../docs/process.md#hand-off) (trigger: run stop), with the closed items' *Conventions learned* offers and re-tagged asks in *Pending with the user*.
 4. **Fresh session:** show any active grant (`--waiting`'s `Grant:` line, or a file in `workspace/grants/` without `ended:`) and ask through the prompt whether to keep it. A lapsed one (`Grant (lapsed: <why>):`) isn't offered: add `ended: <date time>: lapsed: <why>` and say so. When the user ends a grant, at any time, add `ended: <date time>: user`.
 
 ## A description: new work
@@ -51,7 +51,7 @@ Tagged entries (`scope:`, `from:`, `on:`, `kept:`) are triaged like untagged one
    Once an outcome is applied, remove every source entry of the cluster (new-item removes only one line; remove the rest).
 2. **Single entries**, in order: **create** an item (through new-item, which removes the entry), **keep** it (add or update `kept:<today>` on the bullet), or **drop** it (remove the entry).
 
-Batch up to four per question. End by showing the board.
+Ask as [questions](../../../docs/criteria.md#gaps). End by showing the board.
 
 ## `ledger`: what changed
 

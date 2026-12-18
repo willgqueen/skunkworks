@@ -14,9 +14,7 @@ Every condition below (sizes, gaps, approval) is defined in [docs/criteria.md](.
 
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, and `discover.md` if it exists.
-- Check that the item belongs here:
-  - **S**: define isn't needed. Say so, and offer to re-size if the user disagrees.
-  - **L with no [approved](../../../docs/criteria.md#phase-state) discover.md**: point out that Discover was skipped and ask whether to continue anyway.
+- Check [phase fit](../../../docs/process.md#phase-fit): **S** doesn't need define; **L** needs an [approved](../../../docs/criteria.md#phase-state) discover.md.
 - If define is already drafted, it's a [revision](../../../docs/process.md#revision) (log `define reopened` if it was approved; redo steps 2–3 where the feedback needs it, then go to step 5).
 
 ## 2. Ground it in the code
@@ -26,7 +24,7 @@ For items with repos, read the code the work will touch (read-only): the current
 ## 3. Close the gaps
 
 List what's ambiguous, then sort it:
-- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user ([Park or ask](../../../docs/process.md#park-or-ask)). Ask all of these at once (at most four questions), each with concrete options and a recommended one. Under gate policy `auto`, ask only the [needs-user](../../../docs/criteria.md#gate-policy) ones; the rest are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
+- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user ([Park or ask](../../../docs/process.md#park-or-ask)). Ask all of these at once, as [questions](../../../docs/criteria.md#gaps). Under gate policy `auto`, ask only the [needs-user](../../../docs/criteria.md#gate-policy) ones; the rest are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
 - **[Minor gap](../../../docs/criteria.md#gaps):** take the default and record it under *Assumptions*.
 
 Never invent requirements the user didn't ask for. If something would be nice to have, put it under *Out of scope*, or mention it in your report.
