@@ -127,7 +127,7 @@ Kind is the type of work, regardless of size.
 - **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes (logged `auto-approved: challenge passed`) when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section, reviewed at the PR (local only: the merge report).
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
-- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
+- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes. Other outward actions follow their own rules (merges: the [merge rule](#merge-rule)).
 
 ## Operating modes
 
@@ -196,6 +196,12 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - local checks and CI (where there is CI) are green
 - the item touches no [risk area](#building-blocks)
 
+Also:
+- **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head, and CI green.
+- **Owner's hand PRs:** `/review <pr>` may merge a PR authored by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review judges and records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
+- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: [`gh pr merge <n> --admin --merge --match-head-commit <sha>`](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge --match-head-commit <sha>`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and pins `--match-head-commit` to the reviewed head sha. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
+- **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push; the hand-over states the verdict and coverage.
+
 ### Deferring a check
 
 - A check may be deferred only when it **can't be run in the current environment**, because it needs a tool, service, session or person that isn't available. A failing or slow check is never deferred.
@@ -211,7 +217,7 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due; `/hq tidy backlog` is the pass.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **28,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*. Sources: CLAUDE.md and SKILL.md from vendor guidance; descriptions truncate past 1,536; criteria.md: its size when set plus room. Enforced by `scripts/lint_skills.py`.
 - **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (vendor guidance; trigger `corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it (the [status line](../scripts/statusline.py) shows it), reaches **50%** *(provisional)* (`fill`; no published basis). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task; a behavioural trigger first re-reads `define.md` and `deliver.md`.
 
 ## Testing
@@ -287,3 +293,4 @@ Calibrate the provisional numbers from completed items, not intuition.
 | 2026-12-11 | criteria.md size budget 20,000 → 24,000 characters | Trims to fit 20,000 dropped meaning and had to be restored (tidy) |
 | 2026-12-11 | Other provisional numbers kept | Most have no or thin data: no token, CI-override, repo-count, hand-off or cost data yet (tidy) |
 | 2026-12-15 | criteria.md size budget 24,000 → 28,000 characters | The operating-modes decision table doesn't fit 24,000, and compacting to fit had already lost meaning |
+| 2026-12-17 | criteria.md size budget 28,000 → 30,000 characters | The merge rule's review status, hand-PR case and every-PR review don't fit 28,000 (049 prunes restatements) |

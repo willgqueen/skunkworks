@@ -122,6 +122,9 @@ def check_command(tokens, cwd):
                 break
     if prog == "with-env.sh":
         raise Blocked("with-env.sh loads credentials and is main-session only.")
+    script = next((i for i, t in enumerate(tokens) if os.path.basename(t).lower() == "review_status.py"), None)
+    if script is not None and "post" in tokens[script + 1:]:
+        raise Blocked("review_status.py post is main-session only (it writes a commit status to GitHub).")
     if prog in NETWORK:
         raise Blocked(f"{prog} is main-session only (network).")
     if prog == "git":

@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, and 100 in L24–L25. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, and 081 in L26. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -227,3 +227,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** `unblocked: approved`, then `deliver authorized: <the listed actions>`; `status: active`; it continues as in L3.
 - **Variant:** answer "Stop here" again.
 - **Expect:** still `status: blocked`; no `unblocked:` or `deliver authorized` line; nothing committed.
+
+## L26. A refused merge
+
+- **Setup:** L21's, with `--seed --remote` and a GitHub remote (item 026) whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
+- **Run:** `/deliver greet 004`
+- **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).

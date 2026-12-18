@@ -4,7 +4,7 @@ The standard CI for GitHub repos. Adopt it in a repo with `/ci <repo>`.
 
 ## The one required check
 
-Every repo's CI ends with a job named **`ci-ok`** that calls the shared gate ([`ci-gate.yml`](../.github/workflows/ci-gate.yml)). The gate fails if any other job failed or was cancelled, or if the run attempt took over 10 minutes from the first job it ran (queue time, skipped jobs and jobs carried over from earlier attempts don't count). It's the only required status check, reported as **`ci-ok / ok`**, so deliver and the [merge rule](criteria.md#merge-rule) wait on one constant name in every repo. (Requiring the aggregate avoids two traps: skipped or path-filtered jobs leaving a required check pending forever, and matrix job names changing.)
+Every repo's CI ends with a job named **`ci-ok`** that calls the shared gate ([`ci-gate.yml`](../.github/workflows/ci-gate.yml)). The gate fails if any other job failed or was cancelled, or if the run attempt took over 10 minutes from the first job it ran (queue time, skipped jobs and jobs carried over from earlier attempts don't count). It's the one required CI check, reported as **`ci-ok / ok`**, so deliver and the [merge rule](criteria.md#merge-rule) wait on one constant CI check name in every repo (skunkworks' `main` also requires the `skunkworks/review` status, which `/review` posts). (Requiring the aggregate avoids two traps: skipped or path-filtered jobs leaving a required check pending forever, and matrix job names changing.)
 
 ## Stages
 
@@ -35,10 +35,10 @@ A repo calls them from a thin workflow made from [`ci/templates/ci.yml`](../ci/t
 - **`timeout-minutes`** on every job (8 for stage jobs, 2 for the gate, so the critical path stays within 10); **`concurrency`** cancels superseded PR runs.
 - **Time budget:** as short as possible; put slow suites on a schedule.
 - **Flaky tests:** quarantine and track them; bounded, reported retries only.
-- **Branch protection:** a ruleset on the default branch requiring `ci-ok / ok` from GitHub Actions, set by `/ci` only with your approval per repo. skunkworks' own `main` also blocks force-push and deletion, together with `ci-ok`, with no bypass. A PR needs a code owner's approval ([`CODEOWNERS`](../.github/CODEOWNERS): the owner), dropped on new pushes. The owner merges their own PRs, or any PR deliberately, through the admin bypass (`gh pr merge --admin`), which works only on a PR and never past a failing `ci-ok`; Merge policy `auto` can merge here only through it. Workflows from all outside contributors need approval before they run.
+- **Branch protection:** a ruleset on the default branch requiring `ci-ok / ok` from GitHub Actions, set by `/ci` only with your approval per repo. skunkworks' own `main` also blocks force-push and deletion, together with `ci-ok`, with no bypass. A PR needs a code owner's approval ([`CODEOWNERS`](../.github/CODEOWNERS): the owner), dropped on new pushes. The owner merges their own PRs, or any PR deliberately, through the admin bypass, which works only on a PR and never past a failing `ci-ok`. skunkworks' merge method is `gh pr merge <n> --admin --merge --match-head-commit <sha>`, with `<sha>` the reviewed head: it bypasses the code-owner review, while `ci-ok / ok` and, where the ruleset requires it, `skunkworks/review` still apply. Workflows from all outside contributors need approval before they run.
 - **Auto-delete merged branches:** turn on the repo's "Automatically delete head branches" setting (`delete_branch_on_merge`); deliver only deletes the local branch, so this removes the merged PR branch on `origin`. Set by `/ci` only with your approval per repo.
 - **Use each language's standard tools**, exposed as the repo's own commands where it has them.
-- `python3 -I scripts/test.py` checks these rules on the files here (pins, downloads, timeouts, permissions, the gate).
+- `python3 -I scripts/test.py` checks these rules on the files here (pins, downloads, timeouts, permissions, the gate, CODEOWNERS).
 
 ## Owning your CI
 

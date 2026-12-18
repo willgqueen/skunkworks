@@ -71,7 +71,7 @@ Skills recommend a [re-size](criteria.md#size) when a trigger fires, or you can 
 `/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit. See [operating modes](#choose-how-independently-claude-works) for low-risk items.
 
 ### Merge it yourself, then close the item
-Merge the PR (or branch), then run `/deliver <project> <NNN>` (or `/hq <project> <NNN>`). It confirms the merge, removes the worktree and archives the item.
+Merge the PR (or branch), then run `/deliver <project> <NNN>` (or `/hq <project> <NNN>`). It confirms the merge, removes the worktree and archives the item. Where the repo's ruleset requires the `skunkworks/review` status ([merge rule](criteria.md#merge-rule)), GitHub refuses the merge until a passing `/review` posts it at the PR's head.
 
 ### Unblock an item
 The board shows the cause. Fix it, then run `/deliver <project> <NNN>`. Deliver checks that the cause is resolved, logs `unblocked`, and resumes. When a check needs a tool that isn't installed, the cause names it: install it yourself, or approve installing it ([what, where, how](criteria.md#building-blocks)) when you run `/deliver` again. A declined approval is asked again at once when you run the skill the board names, or `/hq` on the item.
@@ -101,7 +101,7 @@ The board shows the cause. Fix it, then run `/deliver <project> <NNN>`. Deliver 
 The board prints `Log check: <project>/<id>: <issue>` when an open item's log breaks the [vocabulary](workspace.md#log-vocabulary): a `revised` after an approval with no `reopened`, a malformed `task` line, fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up. Correct the item's log or deliver.md to match; the line goes away.
 
 ### Review a change
-`/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR>`, `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md or CLAUDE.md.
+`/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR url>` (or `<PR number> <owner/repo>`), `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md or CLAUDE.md. On a PR it posts its findings as one PR comment per round and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status. `/review <PR>` on your own low-risk hand PR merges it when the merge rule's hand-PR case holds.
 
 ### Run the checks
 `python3 -I scripts/test.py`: unit tests, the skills lint, the docs check and the leak check. Required before every commit. To test a skill by hand, see [testing.md](testing.md#skill-scenarios).

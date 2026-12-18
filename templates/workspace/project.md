@@ -21,6 +21,6 @@ Autonomy allowed: no
 <!-- supervised | autonomous: docs/criteria.md#operating-modes. Autonomy allowed: yes | no, set only by the user; autonomous, or a grant covering the project, needs yes. -->
 
 ## Conventions learned
-<!-- Things discovered while working here that future work should follow. Never dropped on refresh. -->
+<!-- Things discovered while working here that future work should follow. Never dropped on refresh. A merge method other than the default (docs/criteria.md#merge-rule) goes here as `- Merge method: <command>`. -->
 
 _Last refreshed: {{date}}_
