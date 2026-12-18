@@ -1,4 +1,5 @@
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,14 @@ class Reserve(unittest.TestCase):
                                   stdout=subprocess.PIPE, text=True) for i in range(20)]
         ids = sorted(int(p.communicate()[0].split()[0]) for p in procs)
         self.assertEqual(ids, list(range(1, 21)))
+
+
+class SlugRule(unittest.TestCase):
+    def test_doc_word_limit_matches_validation(self):
+        doc = (ROOT / "docs/workspace.md").read_text()
+        n = int(re.search(r"`<slug>` is kebab-case, 1–(\d+) words", doc).group(1))
+        self.assertTrue(reserve_id.SLUG.match("-".join(["a"] * n)))
+        self.assertFalse(reserve_id.SLUG.match("-".join(["a"] * (n + 1))))
 
 
 class Lock(unittest.TestCase):

@@ -36,7 +36,7 @@ Then run the **split** skill on the description. If you choose to split, create 
 ## 3. Create
 
 1. **Title:** short and imperative ("Add retry to webhook sender").
-2. **Slug:** kebab-case, at most five words, taken from the title.
+2. **Slug:** taken from the title, per the [slug rule](../../../docs/workspace.md#layout).
 3. **Reserve the ID:** run `python3 -I scripts/reserve_id.py <project> <slug>`. It picks the next `NNN`, creates `items/<NNN>-<slug>/` and prints `<NNN> <path>`. On a non-zero exit, fix the slug or project and rerun.
 4. In the folder it printed, create:
    - `item.md` from [the template](../../../templates/workspace/item.md). Fill all fields. Use `status: proposed`, today's date, `risk: none` for S items ([item risk](../../../docs/criteria.md#building-blocks); blank otherwise, for define), and in `repos` the repo folders this will touch (usually all of the project's repos, if it has only one). Write a one- or two-sentence *Intent* that captures what the user asked for and why. Don't invent requirements.
