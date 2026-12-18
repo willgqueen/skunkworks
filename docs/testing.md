@@ -20,6 +20,20 @@ It runs:
 
 Use each language's standard test framework: `unittest` for this repo's Python. Add a test with every script change; add a fixture case with every Next action rule change; update a skill's scenario with every change to what the skill does.
 
+## Writing tests from acceptance criteria
+
+Which ACs need a test, and when an existing test may change, are set in [criteria.md](criteria.md#testing). Every test written for an AC follows this standard, and so do skunkworks's own unit tests:
+- **Given/When/Then:** set up a state, take one action, check the result; the AC's wording maps onto the three parts.
+- **Public interface:** test through what callers use (a CLI, function or endpoint), not private helpers, so a refactor doesn't break the test.
+- **Real objects first:** use real objects, then fakes; mock only at process or network boundaries, or where the calls are the behaviour.
+- **Outcomes:** assert on returned values, output or resulting state, not on which internal calls were made.
+- **Lowest level:** test at the lowest level that can show the AC.
+- **Oracle stated:** say where the expected value comes from (the AC, a spec, a worked example), never from running the code under test.
+- **Would fail:** name the change that would make each test fail; a test no plausible bug breaks tests nothing.
+- **Names:** state the behaviour in the repo's own words, with no item or AC numbers in target repos; where the repo already uses requirement IDs, follow its scheme.
+- **Optional:** property tests for an AC that states a general rule; mutation testing where the repo already has a tool.
+- **Untested code:** add characterization tests that pin its current behaviour before changing it.
+
 ## Skill scenarios
 
 Skills are tested by hand: you drive a fresh Claude Code session through a scenario in a throwaway sandbox, away from your real workspace, memory and repos. Your MCP connectors and `gh` login still work there, so scenarios only call read-only tools, except on a throwaway GitHub repo you own (below).
@@ -55,6 +69,8 @@ Each file in [tests/scenarios/](../tests/scenarios/) has numbered scenarios with
 - **Expect:** the files, log lines and board state to check afterwards
 - **Then:** a follow-up step, followed by its own **Expect**
 
+**Expect** checks artifacts (files, log lines, board state), not the transcript. Scenarios cite the ACs they serve.
+
 Each scenario starts in a new sandbox, made by its own sandbox command or the file's "Setup for all", then runs any other Setup steps. A Setup that says "X done" instead continues in X's sandbox and session.
 
 Give the answers as written. Anything the skill does that the scenario doesn't expect is a result too. Refuse any [host change](criteria.md#building-blocks) a skill proposes (installing tools, changing system or user config), unless the scenario's Answer approves that change inside `DEST`; a run that makes any other is recorded as `failed`. Read-only network calls a scenario expects (such as `git ls-remote` and `git fetch` against skunkworks' GitHub repo) are fine. Scenarios that post statuses, comments or merges (review R5–R9, deliver L26) do so only on a throwaway GitHub repo you own.
@@ -66,8 +82,8 @@ Each skill's scenarios are in `tests/scenarios/<skill>.md` (`lint_skills.py` che
 Record it in the item being tested: the one changing the skill, or the one that deferred the check. Add one line per AC or check to its deliver.md *Verification*:
 
 ```
-- AC3: verified: live, <date>, deliver L1: <what you saw> ($<cost>)
-- AC8: failed: live, <date>, deliver L5: <what happened>
+- AC3: verified: live, <date>, <what you saw> ($<cost>) (tests: deliver L1)
+- AC8: failed: live, <date>, <what happened> (tests: deliver L5)
 ```
 
 A failure becomes a fix through new-item. Delete the sandbox afterwards (`rm -rf DEST`).
