@@ -20,8 +20,8 @@
 - **Sources:**
 
 ## Tasks
-<!-- Ordered by dependency. Each is a task as defined in docs/criteria.md#work-units. ACn = the nth acceptance criterion in define.md. -->
-1. <task>. Serves: AC1
+<!-- Ordered by dependency. Each is a task as defined in docs/criteria.md#work-units. ACn = the nth acceptance criterion in define.md; (test) marks the task that writes its test, with the behaviour. -->
+1. <task>. Serves: AC1 (test), AC2
 
 ## Risks
 <!-- Each with how it's mitigated or how we'll notice. -->

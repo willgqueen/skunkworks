@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's) and 093 in V7. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's), 093 in V7 and 106 in V8. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -65,3 +65,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
 - **Expect:** `answered: <question> → <answer>` on 003; hq runs `/develop` again, which goes to its approval step, not a revision: `develop approved`, `phase: deliver`, no `develop revised`. hq runs `/deliver`, whose approval is parked (a risk-area item gets no standing authorization), its `waiting on you:` question listing the outward actions, and asked by hq with them shown.
 - **Answer:** "Stop here".
 - **Expect:** hq logs the answer and runs `/deliver`, which logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; hq then stops on the block without asking again.
+
+## V8. Mark the tasks that write tests
+
+- **Run:** `/develop greet 003`
+- **Answer:** take each recommendation.
+- **Expect:** in develop.md's *Tasks*, AC1 and AC2 (their *Checked by* is a `test:`) are each marked `(test)` on exactly one task, as `Serves: AC1 (test)`, and that task also builds the behaviour the test checks (AC1: `--style formal`; AC2: `--shout` as an alias); AC3 and AC4 are served without `(test)` (106 AC4).
