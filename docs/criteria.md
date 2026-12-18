@@ -127,7 +127,7 @@ Kind is the type of work, regardless of size.
 `manual` or `auto`, set by the project's [operating mode](#operating-modes).
 
 - **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
-- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section.
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes.
   - **Lapse:** re-checked before each push. No longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for a normal approval.
@@ -218,7 +218,9 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
-- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*.
+- **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*; lint warns at **90%** *(provisional)* of each.
+  - Only a breach binds: a change breaching a cap first condenses the file, in its item (or one in its `depends_on`, if bigger); a warning only flags it.
+  - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row citing the audit.
 - **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** *(provisional)* (`fill`). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task.
 
 ## Testing
@@ -263,7 +265,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
 
 Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own.
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own. The only other calibration is a [size cap raise](#context).
 
 **How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
