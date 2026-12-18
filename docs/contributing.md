@@ -37,7 +37,7 @@ Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeh
 
 ## Changing a rule or threshold
 
-Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)).
+Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)); `lint_skills.py` warns as a file nears its cap.
 
 ## Condensing at a size cap
 

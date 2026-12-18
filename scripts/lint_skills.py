@@ -2,7 +2,8 @@
 skills, every log line a skill (or process.md's shared phase skill steps) writes is in the log vocabulary
 (docs/workspace.md#log-vocabulary), and every skill has a manual test scenario
 (tests/scenarios/<skill>.md, docs/testing.md), and the context size budgets read from
-docs/criteria.md#context.
+docs/criteria.md#context. Files at or above the warning level read there, and not over
+their cap, are printed as warnings that don't fail the lint.
 
 Usage: python3 -I scripts/lint_skills.py
 """
@@ -53,6 +54,8 @@ BUDGETS = {
     "description_chars": r"skill description at most \*\*([\d,]+) characters",
     "criteria_chars": r"`docs/criteria\.md` at most \*\*([\d,]+) characters",
 }
+WARN = r"lint warns at \*\*(\d+)%"
+UNITS = {"lines": "lines", "chars": "characters"}
 
 
 def budgets(root=ROOT):
@@ -63,16 +66,45 @@ def budgets(root=ROOT):
     return {k: int(m.group(1).replace(",", "")) for k, m in found.items() if m}, [k for k, m in found.items() if not m]
 
 
+def warn_level(root=ROOT):
+    """docs/criteria.md#context: the warning level as a percentage of each budget, or None."""
+    path = root / "docs/criteria.md"
+    m = re.search(WARN, path.read_text() if path.exists() else "")
+    return int(m.group(1)) if m else None
+
+
+def sizes(root=ROOT):
+    """(budget, file, size) for each file a size budget measures."""
+    claude, criteria = root / "CLAUDE.md", root / "docs/criteria.md"
+    if claude.is_file():
+        yield "claude_lines", "CLAUDE.md", len(claude.read_text().splitlines())
+    if criteria.is_file():
+        yield "criteria_chars", "docs/criteria.md", len(criteria.read_text())
+    for path in sorted((root / ".claude/skills").glob("*/SKILL.md")):
+        file = str(path.relative_to(root))
+        yield "skill_lines", file, len(path.read_text().splitlines())
+        yield "description_chars", f"{file} description", len(frontmatter(path).get("description", ""))
+
+
+def unit(budget):
+    return UNITS[budget.rsplit("_", 1)[1]]
+
+
+def warnings(root=ROOT):
+    limits, level = budgets(root)[0], warn_level(root)
+    if level is None:
+        return []
+    return [f"warning: {file}: {size}/{limits[k]} {unit(k)}" for k, file, size in sizes(root)
+            if k in limits and size * 100 >= level * limits[k] and size <= limits[k]]
+
+
 def lint(root=ROOT):
     problems, vocab = [], vocabulary(root)
     limits, unreadable = budgets(root)
     problems += [f"docs/criteria.md#context: can't read the {k} budget" for k in unreadable]
-    claude = root / "CLAUDE.md"
-    if "claude_lines" in limits and claude.is_file() and len(claude.read_text().splitlines()) > limits["claude_lines"]:
-        problems.append(f"CLAUDE.md: over {limits['claude_lines']} lines")
-    criteria = root / "docs/criteria.md"
-    if "criteria_chars" in limits and len(criteria.read_text()) > limits["criteria_chars"]:
-        problems.append(f"docs/criteria.md: over {limits['criteria_chars']} characters")
+    if warn_level(root) is None:
+        problems.append("docs/criteria.md#context: can't read the warning level")
+    problems += [f"{file}: over {limits[k]} {unit(k)}" for k, file, size in sizes(root) if k in limits and size > limits[k]]
     for path in sorted((root / ".claude/skills").glob("*/SKILL.md")):
         name = path.parent.name
         if not {"name", "description", "argument-hint"} <= set(frontmatter(path)):
@@ -80,10 +112,6 @@ def lint(root=ROOT):
         if not (root / "tests/scenarios" / f"{name}.md").is_file():
             problems.append(f"{name}: no scenario in tests/scenarios/{name}.md")
         text = path.read_text()
-        if "skill_lines" in limits and len(text.splitlines()) > limits["skill_lines"]:
-            problems.append(f"{name}: SKILL.md over {limits['skill_lines']} lines")
-        if "description_chars" in limits and len(frontmatter(path).get("description", "")) > limits["description_chars"]:
-            problems.append(f"{name}: description over {limits['description_chars']} characters")
         model = MODELS.search(text)
         if model:
             problems.append(f"{name}: names a model ({model.group(0)}); apply the model policy instead")
@@ -104,10 +132,10 @@ def lint(root=ROOT):
     return problems
 
 
-def main():
-    problems = lint()
-    for p in problems:
-        print(p)
+def main(root=ROOT):
+    problems = lint(root)
+    for line in warnings(root) + problems:
+        print(line)
     print(f"lint: {len(problems)} problems")
     return 1 if problems else 0
 
