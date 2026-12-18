@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, and 081 in L26. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, and 106 in L27. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -233,3 +233,13 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Setup:** L21's, with `--seed --remote` and a GitHub remote (item 026) whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
 - **Run:** `/deliver greet 004`
 - **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
+
+## L27. Tests recorded
+
+- **Setup:** develop scenario V8 done.
+- **Run:** `/deliver greet 003`, approve.
+- **Expect:**
+  - each task that adds or edits a test has a *Progress* note with one `tests: <name> (fails if <change>)` line per test; an edited test (for example `test_shout`, if `greet()`'s signature changes) adds `; edit: <class>: <reason>`, its class one of [criteria.md](../../docs/criteria.md#testing)'s
+  - *Verification* has `AC1: verified: <how> (tests: <names>)` and the same for AC2, naming tests from *Progress*; AC3 and AC4 name no tests
+  - no item or AC numbers in the target's test names or files (`git -C ../target diff main...feat/add-pluggable-greeting-styles`) (106 AC6)
+- **Answer:** at the merge, stop.

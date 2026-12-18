@@ -21,10 +21,12 @@ You implement exactly one task in a target repo's worktree. The session that cal
 - Never commit, push, create branches, or change git config.
 - Make no [host change](../../docs/criteria.md#building-blocks), and run checks with every auto-fetch off as it says. If a check needs a tool missing outside the repo's own setup, report it instead.
 - Never write anything from the skunkworks workspace (specs, plans, item numbers, notes) into the repo, comments included.
+- Write tests to [the standard](../../docs/testing.md#writing-tests-from-acceptance-criteria), with no item or AC numbers in the repo; change an existing test only as [criteria.md](../../docs/criteria.md#testing) allows.
 - Don't write sensitive content (see docs/criteria.md in skunkworks) into code, comments or config.
 - If the task can't be done as described (it conflicts with the code, it's bigger than one task, or it needs a decision), stop and report that instead of improvising.
 
 ## Report
 - **Files changed**, each with one line on what changed.
 - **Checks run**, each with its exact command and result. Include the failing output if anything failed.
+- **Tests:** for each test added or edited, its name and the change that would make it fail; for an edit, its [class](../../docs/criteria.md#testing) and reason.
 - **Deviations or concerns:** anything the caller should know before committing.
