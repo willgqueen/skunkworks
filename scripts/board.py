@@ -810,11 +810,15 @@ def tables(items):
     return out
 
 
+def waiting(items):
+    return [i for i in items if i["waiting_on"] == "you"]
+
+
 def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
     """Only the rows waiting on you, then the newest active grant and the problems (kept after compaction by a
     SessionStart hook)."""
-    waiting = [{**i, "depth": 0} for i in items if i["waiting_on"] == "you"]
-    out = ["\n".join(tables(waiting)).rstrip() if waiting else "Nothing is waiting on you."]
+    waiting_rows = [{**i, "depth": 0} for i in waiting(items)]
+    out = ["\n".join(tables(waiting_rows)).rstrip() if waiting_rows else "Nothing is waiting on you."]
     if grant:
         why = lapse(grant, now, criteria_path)
         label = f"Grant (lapsed: {why})" if why else "Grant"
