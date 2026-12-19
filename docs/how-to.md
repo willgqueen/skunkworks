@@ -13,6 +13,9 @@ Short recipes for everyday tasks. Each one names the command and what to expect.
 ### See one item in detail
 Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` has its state and log; each phase has its own doc. Or run `python3 -I scripts/board.py --item <project>/<NNN>`.
 
+### See the board in a browser
+`python3 -I scripts/viewer.py` serves a read-only page on `http://127.0.0.1:8765/`, opens it and refreshes it every 5 seconds; Ctrl-C stops it. It shows skunkworks' open items as a board (by phase or by who it's waiting on), what's waiting on you, and a graph of parent and dependency links. Each card's copy button copies `/hq skunkworks <id>` to paste into Claude. Flags: `--port N`, `--workspace PATH`, `--no-browser`.
+
 ## Starting work
 
 ### Map a repo before working on it
