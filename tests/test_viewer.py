@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -226,6 +227,29 @@ class ReadOnly(unittest.TestCase):
                         fetch(port, method, path)
                 self.assertEqual(fetch(port, path="/data")[0], 200)
             self.assertEqual(snapshot(pathlib.Path(tmp)), before)
+
+
+class Page(unittest.TestCase):
+    html = (viewer.PAGES / "index.html").read_text()
+    js = (viewer.PAGES / "app.js").read_text()
+
+    def test_no_html_injection_sinks(self):
+        for name, source in (("index.html", self.html), ("app.js", self.js)):
+            for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+                self.assertNotIn(sink, source, f"{name}: {sink}")
+
+    def test_loads_only_own_assets(self):
+        self.assertEqual(re.findall(r'\b(?:src|href)="([^"]*)"', self.html), ["/app.css", "/app.js"])
+        self.assertEqual(re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", self.html), [""])
+        self.assertEqual(re.findall(r"<link\b[^>]*>", self.html), ['<link rel="stylesheet" href="/app.css">'])
+        self.assertNotRegex(self.html, r"<style\b|\sstyle\s*=|\son\w+\s*=")
+
+    def test_polls_data_and_states(self):
+        self.assertRegex(self.js, r'fetch\("/data"')
+        self.assertRegex(self.js, r"POLL_MS = 5000;")
+        self.assertIn("setInterval(poll, POLL_MS)", self.js)
+        self.assertIn("not updating", self.js)
+        self.assertIn("No open skunkworks items.", self.js)
 
 
 class Main(unittest.TestCase):
