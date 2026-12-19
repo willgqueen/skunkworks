@@ -4,6 +4,15 @@ const POLL_MS = 5000;
 let lastGood = null;
 let polling = false;
 let failedSince = null;
+const PHASES = ["discover", "define", "develop", "deliver"];
+const WAITING = [["blocked", "Blocked"], ["you", "You"], ["claude", "Claude"], ["items", "Other items"]];
+const VIEWS = {
+  phase: { label: "By phase", columns: PHASES.map(p => [p, p]), key: i => i.phase },
+  waiting: { label: "By waiting on", columns: WAITING, key: i => (i.group === "blocked" ? "blocked" : i.waiting_on) },
+};
+const VIEW_KEY = "skunkworks-board-view";
+const COMMAND = "/hq skunkworks ";
+let boardView = loadView();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -30,8 +39,77 @@ function renderNotices() {
   document.getElementById("notices").replaceChildren(...notices);
 }
 
+function loadView() {
+  try {
+    const view = localStorage.getItem(VIEW_KEY);
+    return Object.hasOwn(VIEWS, view) ? view : "phase";
+  } catch {
+    return "phase";
+  }
+}
+
+function saveView(view) {
+  boardView = view;
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {}
+}
+
+function copyControl(id) {
+  const text = COMMAND + id;
+  const box = el("span", undefined, "copy");
+  const button = el("button", "Copy");
+  button.type = "button";
+  button.title = text;
+  button.setAttribute("aria-label", `Copy ${text}`);
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+      setTimeout(() => { button.textContent = "Copy"; }, 1500);
+    } catch {
+      const field = el("input", undefined, "copy-field");
+      field.setAttribute("readonly", "");
+      field.value = text;
+      box.replaceChildren(button, field);
+      field.select();
+    }
+  });
+  box.append(button);
+  return box;
+}
+
 function renderWaiting(container, waiting) {
-  container.replaceChildren();
+  if (!waiting.length) {
+    container.replaceChildren(el("p", "Nothing is waiting on you.", "empty"));
+    return;
+  }
+  const list = el("ul", undefined, "waiting-list");
+  list.replaceChildren(...waiting.map(item => {
+    const entry = el("li");
+    entry.append(el("span", item.id, "id"), el("span", item.title, "title"), el("span", item.next, "next"),
+      copyControl(item.id));
+    return entry;
+  }));
+  container.replaceChildren(list);
+}
+
+function card(item) {
+  const node = el("article", undefined, item.stale ? "card is-stale" : "card");
+  const head = el("p", undefined, "card-head");
+  head.append(el("span", item.id, "id"), el("span", item.title, "title"));
+  if (item.stale) head.append(el("span", "Stale", "stale-mark"));
+  node.append(head, el("p", `${item.kind} · ${item.size} · ${item.phase}`, "meta"), el("p", item.next, "next"),
+    el("p", `Waiting on: ${item.waiting_on}`, "meta"), copyControl(item.id));
+  return node;
+}
+
+function columns(items) {
+  const view = VIEWS[boardView];
+  const known = new Map(view.columns.map(([key, label]) => [key, { label, items: [] }]));
+  const other = { label: "Other", items: [] };
+  for (const item of items) (known.get(view.key(item)) || other).items.push(item);
+  return [...known.values(), ...(other.items.length ? [other] : [])];
 }
 
 function renderBoard(container, items) {
@@ -39,7 +117,26 @@ function renderBoard(container, items) {
     container.replaceChildren(el("p", "No open skunkworks items.", "empty"));
     return;
   }
-  container.replaceChildren();
+  const toggle = el("div", undefined, "view-toggle");
+  toggle.setAttribute("role", "group");
+  toggle.setAttribute("aria-label", "Board columns");
+  for (const [view, { label }] of Object.entries(VIEWS)) {
+    const button = el("button", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(view === boardView));
+    button.addEventListener("click", () => {
+      saveView(view);
+      renderBoard(container, items);
+    });
+    toggle.append(button);
+  }
+  const board = el("div", undefined, "columns");
+  board.replaceChildren(...columns(items).map(column => {
+    const node = el("section", undefined, "column");
+    node.append(el("h3", `${column.label} (${column.items.length})`), ...column.items.map(card));
+    return node;
+  }));
+  container.replaceChildren(toggle, board);
 }
 
 function renderGraph(container, graph) {

@@ -251,6 +251,13 @@ class Page(unittest.TestCase):
         self.assertIn("not updating", self.js)
         self.assertIn("No open skunkworks items.", self.js)
 
+    def test_board_columns_and_copy(self):
+        self.assertIn('["discover", "define", "develop", "deliver"]', self.js)
+        self.assertIn('[["blocked", "Blocked"], ["you", "You"], ["claude", "Claude"], ["items", "Other items"]]', self.js)
+        for needle in ("localStorage.getItem", "localStorage.setItem", "navigator.clipboard.writeText",
+                       '"/hq skunkworks "', '"readonly"', ".select()"):
+            self.assertIn(needle, self.js)
+
 
 class Main(unittest.TestCase):
     def run_main(self, argv, during=None):
