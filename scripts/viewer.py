@@ -1,8 +1,5 @@
 """Read-only local viewer of the skunkworks board, served on 127.0.0.1.
 
-data() is board.collect and board.log_checks narrowed to the skunkworks project, plus a layered graph
-of the open items' parent and depends_on links. The server answers GET on /, /app.js, /app.css and /data only.
-
 Usage:
     python3 -I scripts/viewer.py [--port N] [--workspace PATH] [--no-browser]
 """
@@ -19,12 +16,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
 
 PROJECT = "skunkworks"
-NODE_W, NODE_H, GAP_X, GAP_Y = 220, 64, 60, 24
+NODE_W, NODE_H, GAP_X, GAP_Y = 220, 64, 60, 60
 PAGES = pathlib.Path(__file__).resolve().parent / "viewer"
 ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8")}
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-           "Content-Security-Policy": "default-src 'self'"}
+           "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"}
 
 
 def layout(items):
@@ -60,7 +57,7 @@ def layout(items):
         n = layer[i["id"]]
         row = rows[n] = rows.get(n, -1) + 1
         nodes.append({"id": i["id"], "title": i["title"], "layer": n,
-                      "x": n * (NODE_W + GAP_X), "y": row * (NODE_H + GAP_Y)})
+                      "x": row * (NODE_W + GAP_X), "y": n * (NODE_H + GAP_Y)})
     return {"nodes": nodes, "edges": edges, "node_width": NODE_W, "node_height": NODE_H,
             "width": max((n["x"] + NODE_W for n in nodes), default=0),
             "height": max((n["y"] + NODE_H for n in nodes), default=0)}
@@ -135,9 +132,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(200, *self.server.pages[self.path])
 
 
+def port(value):
+    n = int(value)
+    if not 0 <= n <= 65535:
+        raise argparse.ArgumentTypeError(f"{value} is not in 0-65535")
+    return n
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=port, default=8765)
     parser.add_argument("--workspace", type=pathlib.Path, default=board.find_workspace())
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)

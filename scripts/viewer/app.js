@@ -2,6 +2,7 @@
 
 const POLL_MS = 5000;
 let lastGood = null;
+let lastText = null;
 let polling = false;
 let failedSince = null;
 const PHASES = ["discover", "define", "develop", "deliver"];
@@ -18,7 +19,7 @@ const ARROW_ID = "skunkworks-graph-arrow";
 const EDGE_KINDS = [["parent", "Parent → child"], ["depends_on", "Dependency → dependent"]];
 const GRAPH_MARGIN = 24;
 const BACK_REACH = 30;
-const TITLE_CHARS = 28;
+const SCROLLERS = [".graph-scroll", ".columns"];
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -162,12 +163,15 @@ function edgeClass(kind) {
 }
 
 function edgePath(from, to, w, h) {
-  const [x1, y1, x2, y2] = [from.x + w, from.y + h / 2, to.x, to.y + h / 2];
-  if (x2 > x1) {
-    const mid = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+  if (to.y > from.y) {
+    const [x1, y1, x2, y2] = [from.x + w / 2, from.y + h, to.x + w / 2, to.y];
+    const mid = (y1 + y2) / 2;
+    return `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`;
   }
-  return `M${x1},${y1} C${x1 + BACK_REACH},${y1 + h} ${x2 - BACK_REACH},${y2 + h} ${x2},${y2}`;
+  const r = BACK_REACH;
+  const [x1, y1, x2, y2] = [from.x + w - r, from.y + h, to.x + w - r, to.y];
+  const [side, mid] = [Math.max(from.x, to.x) + w + r, (y1 + y2) / 2];
+  return `M${x1},${y1} C${x1},${y1 + r} ${side},${y1 + r} ${side},${mid} S${x2},${y2 - r} ${x2},${y2}`;
 }
 
 function legend() {
@@ -208,7 +212,7 @@ function renderGraph(container, graph) {
     const id = svg("text", { x: 10, y: 24 }, "graph-id");
     id.textContent = n.id;
     const title = svg("text", { x: 10, y: 46 }, "graph-title");
-    title.textContent = truncate(n.title, TITLE_CHARS);
+    title.textContent = truncate(n.title, Math.floor((w - 20) / 7));
     group.append(tip, svg("rect", { width: w, height: h, rx: 8 }), id, title);
     return group;
   });
@@ -219,25 +223,35 @@ function renderGraph(container, graph) {
 }
 
 function render(data) {
+  const left = SCROLLERS.map(s => document.querySelector(s)?.scrollLeft);
   renderWaiting(document.getElementById("waiting"), data.waiting);
   renderBoard(document.getElementById("board"), data.items);
   renderGraph(document.getElementById("graph"), data.graph);
+  SCROLLERS.forEach((s, i) => {
+    const node = document.querySelector(s);
+    if (node && left[i]) node.scrollLeft = left[i];
+  });
 }
 
 async function poll() {
   if (polling) return;
   polling = true;
+  const [text0, failed0] = [lastText, failedSince];
   try {
-    const response = await fetch("/data", { cache: "no-store" });
+    const response = await fetch("/data", { cache: "no-store", signal: AbortSignal.timeout(POLL_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
+    const text = await response.text();
+    const data = JSON.parse(text);
     lastGood = { data, at: new Date() };
     failedSince = null;
-    render(data);
+    if (text !== lastText) {
+      render(data);
+      lastText = text;
+    }
   } catch {
     failedSince = failedSince || new Date();
   } finally {
-    renderNotices();
+    if (lastText !== text0 || failedSince !== failed0) renderNotices();
     polling = false;
   }
 }

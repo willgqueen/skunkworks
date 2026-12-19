@@ -1,4 +1,4 @@
 # skunkworks
 
 ## Mode
-supervised
+bogus

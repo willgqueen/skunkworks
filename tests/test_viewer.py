@@ -70,6 +70,7 @@ class Data(unittest.TestCase):
         raw_checks = board.log_checks(FIXTURE)
         self.assertIn("other", {i["project"] for i in raw_items})
         self.assertTrue(any(p.startswith("projects/other/") for p in raw_problems))
+        self.assertIn("projects/skunkworks/project.md: invalid mode 'bogus' (supervised or autonomous)", raw_problems)
         self.assertTrue(any(r.startswith("other/") for r, _ in raw_checks))
         self.assertEqual({i["project"] for i in self.data["items"]}, {"skunkworks"})
         self.assertEqual(self.data["problems"], ["projects/skunkworks/items/099-broken/item.md: no frontmatter"])
@@ -117,7 +118,7 @@ class Layout(unittest.TestCase):
         cls.nodes = {n["id"]: n for n in cls.graph["nodes"]}
 
     def at(self, layer, row):
-        return {"layer": layer, "x": layer * (viewer.NODE_W + viewer.GAP_X), "y": row * (viewer.NODE_H + viewer.GAP_Y)}
+        return {"layer": layer, "x": row * (viewer.NODE_W + viewer.GAP_X), "y": layer * (viewer.NODE_H + viewer.GAP_Y)}
 
     def test_parent_tree_and_chain(self):
         expected = {"009": (0, 0), "001": (0, 1), "002": (1, 0), "003": (1, 1), "006": (0, 2), "004": (2, 0),
@@ -137,11 +138,17 @@ class Layout(unittest.TestCase):
                                                    {"from": "007", "to": "008", "kind": "depends_on"}])
         self.assertEqual({k: self.nodes["007"][k] for k in ("layer", "x", "y")}, self.at(0, 4))
         self.assertEqual({k: self.nodes["008"][k] for k in ("layer", "x", "y")}, self.at(1, 3))
-        self.assertEqual(self.graph["width"], 2 * (viewer.NODE_W + viewer.GAP_X) + viewer.NODE_W)
+        self.assertEqual(self.graph["height"], 2 * (viewer.NODE_H + viewer.GAP_Y) + viewer.NODE_H)
         cycle = viewer.layout([{"id": i, "title": i, "parent": None, "depends_on": [d]}
                                for i, d in (("001", "003"), ("002", "001"), ("003", "002"))])
         self.assertEqual([(n["id"], n["layer"]) for n in cycle["nodes"]], [("001", 0), ("002", 1), ("003", 2)])
         self.assertEqual(len(cycle["edges"]), 3)
+
+    def test_longest_path_layers(self):
+        diamond = viewer.layout([{"id": "A", "title": "A", "parent": None, "depends_on": []},
+                                 {"id": "B", "title": "B", "parent": None, "depends_on": ["A"]},
+                                 {"id": "C", "title": "C", "parent": None, "depends_on": ["A", "B"]}])
+        self.assertEqual([(n["id"], n["layer"]) for n in diamond["nodes"]], [("A", 0), ("B", 1), ("C", 2)])
 
     def test_canvas_covers_nodes(self):
         self.assertEqual(self.graph["width"], max(n["x"] for n in self.graph["nodes"]) + viewer.NODE_W)
@@ -173,6 +180,7 @@ class Serve(unittest.TestCase):
         for path, ctype in ROUTES.items():
             status, headers, body = self.get(path=path)
             self.assertEqual((status, headers["Content-Type"]), (200, ctype), path)
+            self.assertEqual(headers["Content-Security-Policy"], "default-src 'self'; frame-ancestors 'none'")
             if path == "/data":
                 self.assertEqual(json.loads(body), viewer.data(FIXTURE))
             else:
@@ -331,6 +339,13 @@ class Main(unittest.TestCase):
             self.run_main(["--port", "0", "--no-browser", "--workspace", str(FIXTURE)], during)
         data.assert_called_once_with(FIXTURE.resolve())
         self.assertEqual((got["r"][0], json.loads(got["r"][2])), (200, {"ok": True}))
+
+    def test_port_out_of_range(self):
+        for value in ("-1", "65536"):
+            with self.assertRaises(SystemExit) as exit_, contextlib.redirect_stderr(io.StringIO()) as err:
+                viewer.main(["--port", value, "--no-browser"])
+            self.assertEqual(exit_.exception.code, 2, value)
+            self.assertIn(f"{value} is not in 0-65535", err.getvalue())
 
     def test_port_in_use(self):
         with socket.socket() as taken:
