@@ -8,7 +8,7 @@ argument-hint: <project> <item id or slug>
 
 Carry the item to its [definition of done](../../../docs/criteria.md#definitions-of-done), following [docs/process.md](../../../docs/process.md). `deliver.md` holds the state: every stage records its result there and in item.md's log, so running `/deliver` again picks up where the last run stopped.
 
-The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches ([containment rule](../../../docs/workspace.md#the-containment-rule)), except the item's ticket ids on the PR's ticket line and in commit subjects the repo requires, when the project *opts in*: a `- PR ticket line: yes` line in project.md's *Ticket hierarchy*.
+The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches, except ticket ids when the project [opts in](../../../docs/workspace.md#tickets) ([containment rule](../../../docs/workspace.md#the-containment-rule)).
 
 ## 1. Load and check readiness
 
