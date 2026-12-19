@@ -32,7 +32,7 @@ Numbers marked *(provisional)* are starting guesses that must be [calibrated](#c
   - internal URLs
   - in skunkworks: client-specific names on the [private deny list](integrations.md#local-overlays)
 
-  Item slugs and plain descriptions of the work are fine.
+  Item slugs and plain descriptions of the work are fine, and ticket ids where the [containment rule](workspace.md#the-containment-rule) allows.
 
 ## Size
 

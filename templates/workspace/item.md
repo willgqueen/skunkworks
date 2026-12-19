@@ -8,6 +8,7 @@ size: M                # S | M | L: decides which phases run
 risk:
 parent:
 depends_on: []       # ids that must be done first
+tickets: []          # external ticket ids, e.g. ABC-123
 repos: []             # repo folders this item touches
 created: {{date}}
 updated: {{date}}
