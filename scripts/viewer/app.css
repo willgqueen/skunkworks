@@ -26,3 +26,13 @@ section { margin: 1.5rem 0; }
 .copy-field { width: 13rem; padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 4px; font: .8rem ui-monospace, monospace; color: var(--fg); background: var(--bg); }
 .waiting-list { margin: 0; padding: 0; list-style: none; }
 .waiting-list li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.graph-legend { display: flex; gap: 1.25rem; margin: 0 0 .5rem; padding: 0; list-style: none; font-size: .85rem; color: var(--muted); }
+.graph-legend li { display: flex; gap: .4rem; align-items: center; }
+.graph-scroll { overflow-x: auto; padding-bottom: .5rem; }
+.graph-canvas { display: block; font: 13px system-ui, sans-serif; }
+.graph-node rect { fill: var(--bg); stroke: var(--muted); }
+.graph-id { fill: var(--fg); font-weight: 600; }
+.graph-title { fill: var(--fg); }
+.graph-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.edge-depends_on { stroke-dasharray: 6 4; }
+.graph-arrow { fill: var(--muted); }

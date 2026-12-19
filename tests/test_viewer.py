@@ -232,6 +232,7 @@ class ReadOnly(unittest.TestCase):
 class Page(unittest.TestCase):
     html = (viewer.PAGES / "index.html").read_text()
     js = (viewer.PAGES / "app.js").read_text()
+    css = (viewer.PAGES / "app.css").read_text()
 
     def test_no_html_injection_sinks(self):
         for name, source in (("index.html", self.html), ("app.js", self.js)):
@@ -257,6 +258,24 @@ class Page(unittest.TestCase):
         for needle in ("localStorage.getItem", "localStorage.setItem", "navigator.clipboard.writeText",
                        '"/hq skunkworks "', '"readonly"', ".select()"):
             self.assertIn(needle, self.js)
+
+    def test_graph_svg_with_full_labels(self):
+        self.assertIn('SVG_NS = "http://www.w3.org/2000/svg"', self.js)
+        self.assertIn("document.createElementNS(SVG_NS, tag)", self.js)
+        self.assertIn('svg("title")', self.js)
+        self.assertIn("tip.textContent = `${n.id} ${n.title}`", self.js)
+
+    def test_graph_edge_kinds_distinct_with_legend(self):
+        self.assertIn("graph-edge edge-${kind}", self.js)
+        self.assertRegex(self.css, r"\.edge-depends_on \{[^}]*stroke-dasharray")
+        self.assertNotIn("edge-parent", self.css)
+        self.assertIn('svg("marker"', self.js)
+        self.assertIn('[["parent", "Parent \u2192 child"], ["depends_on", "Dependency \u2192 dependent"]]', self.js)
+        self.assertIn('"graph-legend"', self.js)
+
+    def test_graph_scrolls_horizontally(self):
+        self.assertIn('"graph-scroll"', self.js)
+        self.assertRegex(self.css, r"\.graph-scroll \{[^}]*overflow-x: auto")
 
 
 class Main(unittest.TestCase):

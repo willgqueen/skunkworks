@@ -13,6 +13,12 @@ const VIEWS = {
 const VIEW_KEY = "skunkworks-board-view";
 const COMMAND = "/hq skunkworks ";
 let boardView = loadView();
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ARROW_ID = "skunkworks-graph-arrow";
+const EDGE_KINDS = [["parent", "Parent → child"], ["depends_on", "Dependency → dependent"]];
+const GRAPH_MARGIN = 24;
+const BACK_REACH = 30;
+const TITLE_CHARS = 28;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -139,8 +145,77 @@ function renderBoard(container, items) {
   container.replaceChildren(toggle, board);
 }
 
+function svg(tag, attrs, className) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
+  if (className) node.setAttribute("class", className);
+  return node;
+}
+
+function truncate(text, max) {
+  const chars = [...text];
+  return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : text;
+}
+
+function edgeClass(kind) {
+  return `graph-edge edge-${kind}`;
+}
+
+function edgePath(from, to, w, h) {
+  const [x1, y1, x2, y2] = [from.x + w, from.y + h / 2, to.x, to.y + h / 2];
+  if (x2 > x1) {
+    const mid = (x1 + x2) / 2;
+    return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+  }
+  return `M${x1},${y1} C${x1 + BACK_REACH},${y1 + h} ${x2 - BACK_REACH},${y2 + h} ${x2},${y2}`;
+}
+
+function legend() {
+  const list = el("ul", undefined, "graph-legend");
+  list.replaceChildren(...EDGE_KINDS.map(([kind, label]) => {
+    const sample = svg("svg", { width: 40, height: 10, viewBox: "0 0 40 10", "aria-hidden": "true" });
+    sample.append(svg("line", { x1: 0, y1: 5, x2: 36, y2: 5, "marker-end": `url(#${ARROW_ID})` }, edgeClass(kind)));
+    const entry = el("li");
+    entry.append(sample, el("span", label));
+    return entry;
+  }));
+  return list;
+}
+
 function renderGraph(container, graph) {
-  container.replaceChildren();
+  if (!graph.nodes.length) {
+    container.replaceChildren(el("p", "No items to graph.", "empty"));
+    return;
+  }
+  const { node_width: w, node_height: h } = graph;
+  const [width, height] = [graph.width + 2 * GRAPH_MARGIN, graph.height + 2 * GRAPH_MARGIN];
+  const canvas = svg("svg", { width, height, viewBox: `${-GRAPH_MARGIN} ${-GRAPH_MARGIN} ${width} ${height}` },
+    "graph-canvas");
+  canvas.setAttribute("aria-label", "Item graph");
+  const marker = svg("marker", { id: ARROW_ID, viewBox: "0 0 10 10", refX: 10, refY: 5, markerWidth: 6,
+    markerHeight: 6, orient: "auto" });
+  marker.append(svg("path", { d: "M0,0 L10,5 L0,10 z" }, "graph-arrow"));
+  const defs = svg("defs");
+  defs.append(marker);
+  const byId = new Map(graph.nodes.map(n => [n.id, n]));
+  const edges = graph.edges.filter(e => byId.has(e.from) && byId.has(e.to)).map(e =>
+    svg("path", { d: edgePath(byId.get(e.from), byId.get(e.to), w, h), "marker-end": `url(#${ARROW_ID})` },
+      edgeClass(e.kind)));
+  const nodes = graph.nodes.map(n => {
+    const group = svg("g", { transform: `translate(${n.x},${n.y})` }, "graph-node");
+    const tip = svg("title");
+    tip.textContent = `${n.id} ${n.title}`;
+    const id = svg("text", { x: 10, y: 24 }, "graph-id");
+    id.textContent = n.id;
+    const title = svg("text", { x: 10, y: 46 }, "graph-title");
+    title.textContent = truncate(n.title, TITLE_CHARS);
+    group.append(tip, svg("rect", { width: w, height: h, rx: 8 }), id, title);
+    return group;
+  });
+  canvas.append(defs, ...edges, ...nodes);
+  const scroll = el("div", undefined, "graph-scroll");
+  scroll.append(canvas);
+  container.replaceChildren(legend(), scroll);
 }
 
 function render(data) {
