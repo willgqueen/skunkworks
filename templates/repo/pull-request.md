@@ -1,6 +1,6 @@
 <!--
 PR description template. A repo's own PR template (.github/pull_request_template.md) overrides it.
-Title: same format as the commit summary.
+Title: same format as the commit summary, without a ticket id.
 Check against "Sensitive content" in docs/criteria.md before opening.
 -->
 ## Summary

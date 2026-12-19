@@ -8,7 +8,7 @@ argument-hint: <project> <item id or slug>
 
 Carry the item to its [definition of done](../../../docs/criteria.md#definitions-of-done), following [docs/process.md](../../../docs/process.md). `deliver.md` holds the state: every stage records its result there and in item.md's log, so running `/deliver` again picks up where the last run stopped.
 
-The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches, except ticket ids when the project [opts in](../../../docs/workspace.md#tickets) ([containment rule](../../../docs/workspace.md#the-containment-rule)).
+The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches, except, when the project [opts in](../../../docs/workspace.md#tickets), ticket ids on the PR's `Ticket:` line and in commit subjects the repo requires ([containment rule](../../../docs/workspace.md#the-containment-rule)).
 
 ## 1. Load and check readiness
 
@@ -95,7 +95,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
   - before opening the PR, write its title and body to one file and run `python3 -I scripts/leak_check.py --text <file>`; on a hit, stop and fix the text first
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
-  - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it). If the project opts in and `board.py --item`'s `tickets` isn't empty, the body has the line `Ticket: <ids, comma-separated>`, appended to a repo template's body; never a closing keyword (`Closes`, `Fixes`, …), which would close the ticket on merge
+  - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it); the title never carries a ticket id. If the project opts in and `board.py --item`'s `tickets` isn't empty, the body has the line `Ticket: <ids, comma-separated>`, appended to a repo template's body; never a closing keyword (`Closes`, `Fixes`, …), which would close the ticket on merge
   - if the item's log has `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section (the *auto-decided summary*): each auto-approved gate with its challenger findings and fixes, each gate a grant waived, each auto-decision with its rationale, the standing authorization, and any tasks drafted after a waived phase. Summarize in plain words from the phase docs' *Challenge* and *Auto-decided* sections; no workspace paths, file:line locations into workspace docs, internal links or copied planning text ([containment rule](../../../docs/workspace.md#the-containment-rule))
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
