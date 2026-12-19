@@ -1,10 +1,18 @@
+import contextlib
 import datetime
+import hashlib
+import http.client
+import io
 import json
 import pathlib
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -13,6 +21,41 @@ import viewer  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/viewer-workspace"
 TODAY = datetime.date(2026, 12, 18)
+METHODS = ["POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "FOO"]
+ROUTES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+          "/app.css": "text/css; charset=utf-8", "/data": "application/json"}
+
+
+@contextlib.contextmanager
+def serving(workspace):
+    server = viewer.Server(workspace, 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(10)
+
+
+def fetch(port, method="GET", path="/", hosts=("127.0.0.1:{port}",)):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        for host in hosts:
+            conn.putheader("Host", host.format(port=port))
+        conn.endheaders()
+        response = conn.getresponse()
+        return response.status, response.headers, response.read()
+    finally:
+        conn.close()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 class Data(unittest.TestCase):
@@ -98,6 +141,150 @@ class Layout(unittest.TestCase):
         self.assertEqual(self.graph["width"], max(n["x"] for n in self.graph["nodes"]) + viewer.NODE_W)
         self.assertEqual(self.graph["height"], max(n["y"] for n in self.graph["nodes"]) + viewer.NODE_H)
         self.assertEqual(viewer.layout([])["width"], 0)
+
+
+class Serve(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.serving = serving(FIXTURE)
+        cls.server = cls.serving.__enter__()
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.serving.__exit__(None, None, None)
+
+    def get(self, *args, **kwargs):
+        status, headers, body = fetch(self.port, *args, **kwargs)
+        for key, value in viewer.HEADERS.items():
+            self.assertEqual(headers[key], value)
+        return status, headers, body
+
+    def test_binds_loopback_only(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_routes(self):
+        for path, ctype in ROUTES.items():
+            status, headers, body = self.get(path=path)
+            self.assertEqual((status, headers["Content-Type"]), (200, ctype), path)
+            if path == "/data":
+                self.assertEqual(json.loads(body), viewer.data(FIXTURE))
+            else:
+                self.assertEqual(body, (viewer.PAGES / viewer.ROUTES[path][0]).read_bytes())
+        page = (viewer.PAGES / "index.html").read_text()
+        self.assertNotRegex(page, r"<script(?![^>]*\bsrc=)")
+        self.assertIn('src="/app.js"', page)
+        self.assertIn('href="/app.css"', page)
+
+    def test_unknown_path_404(self):
+        self.assertEqual(self.get(path="/nope")[0], 404)
+
+    def test_traversal_404(self):
+        for path in ("/../scripts/board.py", "/scripts/viewer.py", "/app.js/../x", "/viewer/app.js",
+                     "/%2e%2e/scripts/board.py", "/index.html", "/data/../app.js"):
+            status, _, body = self.get(path=path)
+            self.assertEqual(status, 404, path)
+            self.assertNotIn(b"import", body)
+
+    def test_other_methods(self):
+        for method in METHODS:
+            status, headers, _ = self.get(method)
+            self.assertEqual((status, headers["Allow"]), (405, "GET"), method)
+            self.assertEqual(self.get(method, hosts=("evil.com:{port}",))[0], 403, method)
+
+    def test_host_check(self):
+        other = str(self.port + 1)
+        for hosts in (("evil.com:{port}",), ("127.0.0.1",), ("localhost",), ("localhost:" + other,),
+                      ("127.0.0.1:{port}.evil.com",), (), ("127.0.0.1:{port}", "127.0.0.1:{port}")):
+            self.assertEqual(self.get(hosts=hosts)[0], 403, hosts)
+            self.assertEqual(self.get(path="/nope", hosts=hosts)[0], 403, hosts)
+        for host in ("127.0.0.1:{port}", "localhost:{port}"):
+            self.assertEqual(self.get(hosts=(host,))[0], 200, host)
+
+    def test_data_error_500_then_serves(self):
+        with mock.patch.object(viewer, "data", side_effect=RuntimeError("boom")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(self.get(path="/data")[0], 500)
+        self.assertIn("RuntimeError: boom", err.getvalue())
+        self.assertEqual(self.get(path="/data")[0], 200)
+
+
+class ReadOnly(unittest.TestCase):
+    def test_no_route_writes(self):
+        def snapshot(root):
+            return {p: (p.stat().st_mtime_ns, p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest())
+                    for p in sorted(root.rglob("*"))}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = pathlib.Path(tmp) / "workspace"
+            shutil.copytree(FIXTURE, workspace)
+            before = snapshot(pathlib.Path(tmp))
+            with serving(workspace) as server:
+                port = server.server_address[1]
+                for path in [*ROUTES, "/nope"]:
+                    for method in ["GET", *METHODS]:
+                        fetch(port, method, path)
+                self.assertEqual(fetch(port, path="/data")[0], 200)
+            self.assertEqual(snapshot(pathlib.Path(tmp)), before)
+
+
+class Main(unittest.TestCase):
+    def run_main(self, argv, during=None):
+        def serve(server):
+            self.server = server
+            if during:
+                during(server)
+            raise KeyboardInterrupt
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(viewer.Server, "serve_forever", autospec=True, side_effect=serve), \
+                mock.patch("webbrowser.open") as browser, \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = viewer.main(argv)
+        return code, out.getvalue(), err.getvalue(), browser
+
+    def test_prints_url_and_opens_browser(self):
+        port = free_port()
+        code, out, err, browser = self.run_main(["--port", str(port)])
+        url = f"http://127.0.0.1:{port}/"
+        self.assertEqual((code, out, err), (0, url + "\n", ""))
+        browser.assert_called_once_with(url)
+        self.assertEqual(self.server.server_address, ("127.0.0.1", port))
+
+    def test_no_browser(self):
+        code, out, _, browser = self.run_main(["--port", "0", "--no-browser"])
+        self.assertEqual((code, out), (0, f"http://127.0.0.1:{self.server.server_address[1]}/\n"))
+        browser.assert_not_called()
+
+    def test_ctrl_c_exits_clean(self):
+        code, _, err, _ = self.run_main(["--port", "0", "--no-browser"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.server.socket.fileno(), -1)
+
+    def test_workspace_reaches_data(self):
+        got = {}
+
+        def during(server):
+            client = threading.Thread(target=lambda: got.update(r=fetch(server.server_address[1], path="/data")),
+                                      daemon=True)
+            client.start()
+            server.timeout = 10
+            server.handle_request()
+            client.join(10)
+
+        with mock.patch.object(viewer, "data", return_value={"ok": True}) as data:
+            self.run_main(["--port", "0", "--no-browser", "--workspace", str(FIXTURE)], during)
+        data.assert_called_once_with(FIXTURE.resolve())
+        self.assertEqual((got["r"][0], json.loads(got["r"][2])), (200, {"ok": True}))
+
+    def test_port_in_use(self):
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            port = taken.getsockname()[1]
+            code, out, err, browser = self.run_main(["--port", str(port)])
+        self.assertEqual((code, out, err), (1, "", f"port {port} is in use\n"))
+        browser.assert_not_called()
 
 
 if __name__ == "__main__":
