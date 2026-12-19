@@ -4,6 +4,7 @@
 - **Definition of done:** <kind> · <repo setup> (docs/criteria.md#definitions-of-done)
 - **Worktree:** workspace/worktrees/<repo>/<branch>
 - **Branch:** <branch>, from <default branch> @ <sha>
+- **Commit tickets:** <the repo's required format with the item's first ticket, or none>
 - **Checkout baseline:** <`git status --porcelain` of the user's checkout at the first run, or "clean">
 - **Authorized actions:** <commits, push, PR, review; merge only if the merge rule can allow it>
 
