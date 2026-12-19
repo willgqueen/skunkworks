@@ -191,6 +191,25 @@ def ids(value):
     return [i.zfill(3) for i in re.findall(r"\d+", value or "")]
 
 
+def tickets(value):
+    """(ticket ids, problem or None) from item.md's `tickets:` inline list."""
+    if not value or re.fullmatch(r"\[\s*\]", value):
+        return [], None
+    listed = re.fullmatch(r"\[(.*)\]", value)
+    if not listed:
+        return [], f"tickets {value!r} isn't an inline list like [ABC-1]"
+    found, bad = [], []
+    for entry in listed.group(1).split(","):
+        entry = entry.strip()
+        if len(entry) > 1 and entry[0] == entry[-1] and entry[0] in "\"'":
+            entry = entry[1:-1]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", entry):
+            bad.append(entry)
+        elif entry not in found:
+            found.append(entry)
+    return found, f"bad tickets {', '.join(map(repr, bad))} (allowed: letters, digits, . _ -)" if bad else None
+
+
 def all_statuses(workspace):
     """(project, id) -> (status, parent) for every readable item, open or archived."""
     found = {}
@@ -523,13 +542,16 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
         except ValueError:
             stale = False
             problems.append(f"{path.relative_to(workspace)}: bad date {last!r}")
+        linked, bad = tickets(meta.get("tickets"))
+        if bad:
+            problems.append(f"{path.relative_to(workspace)}: {bad}")
         group = "blocked" if meta["status"] == "blocked" else "you" if waiting == "you" else \
             "active" if meta["status"] == "active" else "proposed"
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "phase": meta["phase"], "status": meta["status"],
                       "next": action, "waiting_on": waiting, "group": group,
                       "parent": (ids(meta.get("parent")) or [None])[0], "depends_on": ids(meta.get("depends_on")),
-                      "stale": stale,
+                      "tickets": linked, "stale": stale,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)

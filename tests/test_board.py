@@ -199,6 +199,10 @@ class NextActionTable(unittest.TestCase):
         self.assertIn("| ↳ ↳ 036 |", board.render(items, problems, 0, []))
         self.assertEqual((self.items["032"]["parent"], self.items["032"]["depends_on"]), ("030", ["031"]))
 
+    def test_items_without_tickets_field(self):
+        self.assertEqual({i for i, item in self.items.items() if item["tickets"] != []}, set())
+        self.assertFalse([p for p in self.problems if "tickets" in p])
+
     def test_stale_items(self):
         at_30 = {i["id"] for i in board.collect(FIXTURE, self.TODAY + board.datetime.timedelta(days=30), self.CRITERIA)[0] if i["stale"]}
         self.assertNotIn("002", at_30)
@@ -823,6 +827,71 @@ class ItemRisk(unittest.TestCase):
 
     def test_value_starting_with_hash(self):
         self.assertEqual(self.parse_template("#42 crash on start")["title"], "#42 crash on start")
+
+    def test_no_tickets_in_template(self):
+        self.assertEqual(board.tickets(self.parse_template("T")["tickets"]), ([], None))
+
+
+class Tickets(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name) / "workspace"
+
+    def item(self, n, line=""):
+        folder = self.workspace / f"projects/p/items/{n}-x"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: active\nphase: define\n'
+                                        f'size: M\n{line}created: 2026-12-01\n---\n\n## Log\n- 2026-12-01: created\n')
+
+    def collect(self):
+        items, problems = board.collect(self.workspace, board.datetime.date(2026, 12, 1),
+                                        ROOT / "tests/fixtures/criteria-stale.md")
+        return {i["id"]: i["tickets"] for i in items}, [p for p in problems if "tickets" in p]
+
+    def run_main(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), *args]), \
+                contextlib.redirect_stdout(out):
+            board.main()
+        return json.loads(out.getvalue())
+
+    def test_unquoted_in_order_without_repeats(self):
+        self.assertEqual(board.tickets("[ABC-1, \"ABC-2\", ABC-1, 'x.y_z']"), (["ABC-1", "ABC-2", "x.y_z"], None))
+        self.item("001", 'tickets: [ABC-1, "ABC-2", ABC-1]\n')
+        self.assertEqual(self.collect(), ({"001": ["ABC-1", "ABC-2"]}, []))
+
+    def test_missing_blank_or_empty_is_none(self):
+        for value in (None, "", "[]"):
+            self.assertEqual(board.tickets(value), ([], None), value)
+        for n, line in (("001", ""), ("002", "tickets:\n"), ("003", "tickets: []\n")):
+            self.item(n, line)
+        self.assertEqual(self.collect(), ({"001": [], "002": [], "003": []}, []))
+
+    def test_bad_entry_reported_others_kept(self):
+        self.item("001", "tickets: [ABC-1, a/b]\n")
+        found, problems = self.collect()
+        self.assertEqual(found, {"001": ["ABC-1"]})
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].startswith("projects/p/items/001-x/item.md: "))
+        self.assertIn("'a/b'", problems[0])
+        self.assertNotIn("ABC-1", problems[0])
+
+    def test_not_a_list_reported_with_no_ids(self):
+        self.item("001", "tickets: ABC-1\n")
+        self.item("002", "tickets: [ABC-1, #12]\n")
+        found, problems = self.collect()
+        self.assertEqual(found, {"001": [], "002": []})
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(problems[0].startswith("projects/p/items/001-x/item.md: ") and "'ABC-1'" in problems[0])
+        self.assertTrue(problems[1].startswith("projects/p/items/002-x/item.md: ") and "'[ABC-1,'" in problems[1])
+
+    def test_item_and_json_include_tickets(self):
+        self.item("001", "tickets: [ABC-1]\n")
+        self.item("002")
+        self.assertEqual(self.run_main("--item", "p/001")["tickets"], ["ABC-1"])
+        self.assertEqual(self.run_main("--item", "p/002")["tickets"], [])
+        self.assertEqual({i["id"]: i["tickets"] for i in self.run_main("--json")["items"]}, {"001": ["ABC-1"], "002": []})
 
 
 class DeliverPlan(unittest.TestCase):
