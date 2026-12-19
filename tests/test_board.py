@@ -260,6 +260,17 @@ class NextActionTable(unittest.TestCase):
         self.assertNotIn("↳", board.render_waiting([nested]))
         self.assertEqual(board.render_waiting([], ["x: bad"]), "Nothing is waiting on you.\nProblem: x: bad")
 
+    def test_waiting_output_unchanged(self):
+        items, problems = board.collect(FIXTURE, self.TODAY, self.CRITERIA)
+        self.assertEqual(board.render_waiting(items, problems) + "\n",
+                         (ROOT / "tests/fixtures/waiting.txt").read_text(encoding="utf-8"))
+
+    def test_waiting_selects_items_waiting_on_you(self):
+        items = board.collect(FIXTURE, self.TODAY, self.CRITERIA)[0]
+        self.assertEqual([i["id"] for i in board.waiting(items)],
+                         ["001", "059", "066", "067", "004", "007", "012", "020", "038", "048", "049", "050", "051",
+                          "052", "053", "060", "061", "062", "063"])
+
     def test_order_within_project(self):
         groups = [i["group"] for i in board.collect(FIXTURE, self.TODAY, self.CRITERIA)[0] if i["depth"] == 0]
         self.assertEqual(groups, sorted(groups, key=board.ORDER.get))
