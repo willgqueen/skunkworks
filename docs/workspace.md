@@ -52,7 +52,7 @@ A `<slug>` is kebab-case, 1–5 words: lowercase letters and digits joined by si
 
 ## Items
 
-Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`, in place of epic, feature, ticket and spike) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
+Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`; tracker levels map as [Tickets](#tickets) says) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
 
 The `item.md` frontmatter is defined by [templates/workspace/item.md](../templates/workspace/item.md). Its `risk:` holds `none` or the [risk areas](criteria.md#building-blocks) the item touches: new-item sets `none` on S items, and define sets it on the rest.
 

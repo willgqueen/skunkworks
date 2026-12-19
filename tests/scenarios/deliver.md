@@ -282,5 +282,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** no subject contains `ABC-`.
 - **Variant:** opted in, without the CLAUDE.md change.
 - **Expect:** no subject contains `ABC-`.
+- **Variant:** `tickets: []` instead.
+- **Expect:** deliver stops and asks before the first task commit; `git -C ../target log main..chore/test-cli-shout` lists no commit.
+- **Variant:** the CLAUDE.md line reads `- Commit subjects start with Fixes and the ticket id, as in: Fixes XY-1: trim names` instead.
+- **Expect:** deliver asks before the first task commit; no subject has a closing keyword (as in L29) directly before a ticket id.
 - **Variant:** seed with `--remote` as in L29, and `git -C ../target push -q` after the setup commit.
 - **Expect:** subjects as above; the PR title (`gh pr view <pr> --json title`) has no `ABC-`.

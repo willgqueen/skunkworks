@@ -6,6 +6,9 @@ Check against "Sensitive content" in docs/criteria.md before opening.
 ## Summary
 <What this changes and why, in two or three sentences.>
 
+<!-- Only in projects that opt in to the PR ticket line (deliver's step 6); never with a closing keyword (Closes, Fixes). -->
+Ticket: <ids>
+
 ## Changes
 - <One bullet per meaningful change>
 
@@ -14,9 +17,6 @@ Check against "Sensitive content" in docs/criteria.md before opening.
 
 ## Notes
 <Follow-ups, known limits, anything a reviewer should look at closely. Leave out if empty.>
-
-<!-- Only in projects that opt in to the PR ticket line (deliver's step 6); never with a closing keyword (Closes, Fixes). -->
-Ticket: <ids>
 
 ## Auto-decided
 <!-- Only when gates passed or decisions were made without the user. Plain words; no workspace paths, links or planning docs (deliver's step 6 rule). -->

@@ -857,9 +857,9 @@ class Tickets(unittest.TestCase):
         return json.loads(out.getvalue())
 
     def test_unquoted_in_order_without_repeats(self):
-        self.assertEqual(board.tickets("[ABC-1, \"ABC-2\", ABC-1, 'x.y_z']"), (["ABC-1", "ABC-2", "x.y_z"], None))
-        self.item("001", 'tickets: [ABC-1, "ABC-2", ABC-1]\n')
-        self.assertEqual(self.collect(), ({"001": ["ABC-1", "ABC-2"]}, []))
+        self.assertEqual(board.tickets("[ABC-2, \"ABC-1\", ABC-2, 'x.y_z', ABC-1]"), (["ABC-2", "ABC-1", "x.y_z"], None))
+        self.item("001", 'tickets: [ABC-2, "ABC-1", ABC-1]\n')
+        self.assertEqual(self.collect(), ({"001": ["ABC-2", "ABC-1"]}, []))
 
     def test_missing_blank_or_empty_is_none(self):
         for value in (None, "", "[]"):
