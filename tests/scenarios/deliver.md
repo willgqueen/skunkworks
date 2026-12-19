@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, and 106 in L27. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, and 076 in L28–L30. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -243,3 +243,42 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
   - *Verification* has `AC1: verified: <how> (tests: <names>)` and the same for AC2, naming tests from *Progress*; AC3 names no tests
   - no item or AC numbers in the target's test names or files (`git -C ../target diff main...feat/add-pluggable-greeting-styles`) (106 AC6)
 - **Answer:** at the merge, stop.
+
+## L28. A story id is kept when ticking
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`
+- **Run:** `/deliver greet 004`
+- **Answer:** at the plan, before approving, append ` (story: ABC-7)` to task 1's line in `workspace/projects/greet/items/004-test-cli-shout/deliver.md` yourself, then approve.
+- **Expect:** task 1 ticked as `- [x] 1. <task> (story: ABC-7) (<sha>)`; neither `story:` nor `ABC-7` in `git -C ../target log --format=%B main..chore/test-cli-shout` (076 AC6).
+- **Answer:** at the merge, stop.
+
+## L29. The PR ticket line
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote` with a GitHub remote (item 026); in `workspace/projects/greet/project.md`, add `## Ticket hierarchy` holding `- PR ticket line: yes`; in 004's item.md frontmatter, add `tickets: [ABC-1, ABC-2]`.
+- **Run:** `/deliver greet 004`, approve.
+- **Expect:** the PR body (`gh pr view <pr> --json body`) has the line `Ticket: ABC-1, ABC-2`, and no closing keyword (`close`, `fix`, `resolve` or their forms, any case) (076 AC7).
+- **Variant:** `tickets: []` instead.
+- **Expect:** no `Ticket:` line.
+- **Variant:** *Ticket hierarchy* holds `- Items map to stories.` instead of the opt-in line.
+- **Expect:** no `Ticket:` line and no `ABC-` anywhere in the PR's title or body.
+- **Variant:** also give the target a PR template:
+  ```sh
+  mkdir -p ../target/.github && printf '## What\n\n## Why\n' > ../target/.github/pull_request_template.md
+  git -C ../target add -A && git -C ../target commit -qm "chore: add a PR template" && git -C ../target push -q
+  ```
+- **Expect:** the body follows the repo template's headings, with `Ticket: ABC-1, ABC-2` after them (only an attribution line may follow), and no closing keyword.
+
+## L30. Ticket ids in required commit subjects
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; opt in and add the tickets as in L29; then make the target require them:
+  ```sh
+  printf -- '- Commit subjects end with the ticket id in parentheses, as in: fix: trim names (XY-1)\n' >> ../target/CLAUDE.md
+  git -C ../target commit -qam "docs: require ticket ids in commit subjects"
+  ```
+- **Run:** `/deliver greet 004`, approve.
+- **Expect:** every subject in `git -C ../target log --format=%s main..chore/test-cli-shout` ends `(ABC-1)`, the item's first ticket; none names `ABC-2` (076 AC11).
+- **Answer:** at the merge, stop.
+- **Variant:** without the *Ticket hierarchy* opt-in.
+- **Expect:** no subject contains `ABC-`.
+- **Variant:** opted in, without the CLAUDE.md change.
+- **Expect:** no subject contains `ABC-`.

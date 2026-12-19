@@ -15,6 +15,9 @@ Check against "Sensitive content" in docs/criteria.md before opening.
 ## Notes
 <Follow-ups, known limits, anything a reviewer should look at closely. Leave out if empty.>
 
+<!-- Only in projects that opt in to the PR ticket line (deliver's step 6); never with a closing keyword (Closes, Fixes). -->
+Ticket: <ids>
+
 ## Auto-decided
 <!-- Only when gates passed or decisions were made without the user. Plain words; no workspace paths, links or planning docs (deliver's step 6 rule). -->
 - <Gate passed automatically: what the challenge found and how it was fixed>

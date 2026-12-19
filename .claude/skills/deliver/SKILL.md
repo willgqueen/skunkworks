@@ -8,7 +8,7 @@ argument-hint: <project> <item id or slug>
 
 Carry the item to its [definition of done](../../../docs/criteria.md#definitions-of-done), following [docs/process.md](../../../docs/process.md). `deliver.md` holds the state: every stage records its result there and in item.md's log, so running `/deliver` again picks up where the last run stopped.
 
-The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches ([containment rule](../../../docs/workspace.md#the-containment-rule)).
+The target repo receives only its own code, tests and docs; nothing else from the workspace goes into its commits, PRs or branches ([containment rule](../../../docs/workspace.md#the-containment-rule)), except the item's ticket ids on the PR's ticket line and in commit subjects the repo requires, when the project *opts in*: a `- PR ticket line: yes` line in project.md's *Ticket hierarchy*.
 
 ## 1. Load and check readiness
 
@@ -60,11 +60,11 @@ For each unchecked task, in order:
    - the relevant approach and decisions
 2. **Review the result:** read its report and `git -C <worktree> diff`. Confirm the change:
    - stays within the task and matches the approach
-   - contains no workspace or [sensitive](../../../docs/criteria.md#building-blocks) content
+   - contains no workspace or [sensitive](../../../docs/criteria.md#building-blocks) content, ticket ids included (an opt-in allows them only in commit subjects and the PR line)
    - leaves the user's checkout as it was (compare against the checkout baseline in the Plan)
 3. **Check:** run the checks yourself in the worktree, and report the results faithfully. If they fail, send the failure output back to the implementer **once**. If they still fail, stop (see below). Run them with every auto-fetch off, as the [host change](../../../docs/criteria.md#building-blocks) rule says. A check that fails for a tool missing outside the repo's own setup isn't sent back: stop the run and block as [Host changes](../../../docs/process.md#host-changes) says. The same applies to a check step 5 runs.
-4. **Commit:** one commit for the task, with the message following [templates/repo/commit.md](../../../templates/repo/commit.md) (repo conventions override it).
-5. **Record:** tick the task in deliver.md as `- [x] <n>. <task> (<sha>)`, add a progress note with, per test in the implementer's **Tests**, a line `tests: <name> (fails if <change>)` or `tests: <name> (deleted)`, plus `; edit: <class>: <reason>` for an edit or deletion, and log `- <date>: task <n> committed <sha> · <files> files, +<added>/-<deleted>` (from `git show --shortstat`), which calibration uses.
+4. **Commit:** one commit for the task, with the message following [templates/repo/commit.md](../../../templates/repo/commit.md) (repo conventions override it), without the task's `(story: <id>)`. If the project opts in and the repo's CLAUDE.md or CONTRIBUTING requires a ticket id in commit subjects, each subject carries the item's first ticket (`board.py --item <project>/<id>`'s `tickets`) in the repo's format; otherwise commits carry no ticket ids.
+5. **Record:** tick the task in deliver.md as `- [x] <n>. <task> (<sha>)`, `<task>` keeping any `(story: <id>)` suffix, add a progress note with, per test in the implementer's **Tests**, a line `tests: <name> (fails if <change>)` or `tests: <name> (deleted)`, plus `; edit: <class>: <reason>` for an edit or deletion, and log `- <date>: task <n> committed <sha> · <files> files, +<added>/-<deleted>` (from `git show --shortstat`), which calibration uses.
 
 **Stop the run** if a check is still failing, there's an unexpected blocker, the implementer reports the task can't be done as described, or a [re-size trigger](../../../docs/criteria.md#size) appears:
 - set `status: blocked` and log `- <date>: blocked: <cause>` (for a re-size, recommend it and log it only when the user agrees)
@@ -95,7 +95,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
   - before opening the PR, write its title and body to one file and run `python3 -I scripts/leak_check.py --text <file>`; on a hit, stop and fix the text first
 - **Remote:**
   - push: `git -C <worktree> push -u origin <branch>`
-  - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it)
+  - open the PR with `gh pr create`, writing the body to a file first, following [templates/repo/pull-request.md](../../../templates/repo/pull-request.md) (a repo PR template overrides it). If the project opts in and `board.py --item`'s `tickets` isn't empty, the body has the line `Ticket: <ids, comma-separated>`, appended to a repo template's body; never a closing keyword (`Closes`, `Fixes`, …), which would close the ticket on merge
   - if the item's log has `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing`, the body file (before any leak check) adds an *Auto-decided* section (the *auto-decided summary*): each auto-approved gate with its challenger findings and fixes, each gate a grant waived, each auto-decision with its rationale, the standing authorization, and any tasks drafted after a waived phase. Summarize in plain words from the phase docs' *Challenge* and *Auto-decided* sections; no workspace paths, file:line locations into workspace docs, internal links or copied planning text ([containment rule](../../../docs/workspace.md#the-containment-rule))
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
