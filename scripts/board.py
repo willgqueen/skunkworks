@@ -826,7 +826,8 @@ def tables(items):
         out += [f"## {project}", "", "| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |",
                 "|---|---|---|---|---|---|---|---|"]
         for i in (i for i in items if i["project"] == project):
-            out.append(f"| {'↳ ' * i['depth']}{i['id']} | {i['title']} | {i['kind']} | {i['size']} | {i['phase']} | {i['status']} "
+            title = f"{i['title']} ({', '.join(i['tickets'])})" if i["tickets"] else i["title"]
+            out.append(f"| {'↳ ' * i['depth']}{i['id']} | {title} | {i['kind']} | {i['size']} | {i['phase']} | {i['status']} "
                        f"| {i['next']} | {i['waiting_on']} |")
         out.append("")
     return out

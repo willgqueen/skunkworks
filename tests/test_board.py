@@ -893,6 +893,22 @@ class Tickets(unittest.TestCase):
         self.assertEqual(self.run_main("--item", "p/002")["tickets"], [])
         self.assertEqual({i["id"]: i["tickets"] for i in self.run_main("--json")["items"]}, {"001": ["ABC-1"], "002": []})
 
+    def test_title_cell_lists_tickets(self):
+        self.item("001", "tickets: [ABC-1, ABC-2]\n")
+        self.item("002", 'parent: "001"\ntickets: [XY-9]\n')
+        self.item("003")
+        items, problems = board.collect(self.workspace, board.datetime.date(2026, 12, 1),
+                                        ROOT / "tests/fixtures/criteria-stale.md")
+        rows = [l for l in board.render(items, problems, 0, []).splitlines() if l.startswith("| 0") or l.startswith("| ↳")]
+        self.assertEqual(rows, [
+            "| 001 | t (ABC-1, ABC-2) | feature | M | define | active | Run /define · children: 0/1 | claude |",
+            "| ↳ 002 | t (XY-9) | feature | M | define | active | Run /define | claude |",
+            "| 003 | t | feature | M | define | active | Run /define | claude |"])
+        waiting = board.render_waiting([{**i, "waiting_on": "you"} for i in items]).splitlines()
+        self.assertIn("| 001 | t (ABC-1, ABC-2) | feature | M | define | active | Run /define · children: 0/1 | you |", waiting)
+        self.assertIn("| 002 | t (XY-9) | feature | M | define | active | Run /define | you |", waiting)
+        self.assertIn("| 003 | t | feature | M | define | active | Run /define | you |", waiting)
+
 
 class DeliverPlan(unittest.TestCase):
     def plan(self, text=None):
