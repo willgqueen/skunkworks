@@ -69,7 +69,7 @@ Each file in [tests/scenarios/](../tests/scenarios/) has numbered scenarios with
 - **Expect:** the files, log lines and board state to check afterwards
 - **Then:** a follow-up step, followed by its own **Expect**
 
-**Expect** checks artifacts (files, log lines, board state), not the transcript. Scenarios cite the ACs they serve.
+**Expect** checks artifacts (files, log lines, board state), not the transcript. Scenarios cite docs or the sandbox fixture's items, never workspace items, which readers can't open.
 
 Each scenario starts in a new sandbox, made by its own sandbox command or the file's "Setup for all", then runs any other Setup steps. A Setup that says "X done" instead continues in X's sandbox and session.
 
