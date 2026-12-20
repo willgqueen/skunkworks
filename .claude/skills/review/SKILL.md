@@ -1,6 +1,6 @@
 ---
 name: review
-description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops anything it can't confirm, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
+description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops any finding it can't confirm, so only confirmed findings are reported, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
 argument-hint: "[--all [repo] | <PR url> | <PR number> <owner/repo> | <base>...<head> [repo path] | <project> <item>]"
 ---
 
@@ -46,15 +46,15 @@ Re-run finders on what's missing, up to the re-run limit in [criteria.md](../../
 
 ## 4. Refute
 
-Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, keep it.
+Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops, and any candidate it didn't account for.
 
 ## 5. Merge and report
 
 - Merge duplicates, keeping the highest severity. Apply the [nit cap](../../../docs/criteria.md#agents-and-parallelism). List Pre-existing findings separately.
-- Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
+- Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, with no nit rows, then the nits on one summary line (within the cap), then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
 - When called for an item, append the plan line and the table to deliver.md *Review* under a dated heading (earlier rounds and recorded acceptances stay), and log the verdict line in item.md.
 - **On a PR** (or an item whose log has `PR opened <url>`), at the reviewed head sha, with the PR repo (step 1) and the project's effective policy from `python3 -I scripts/board.py --policy <project>`:
   - **Status:** if `python3 -I scripts/review_status.py required <owner/repo> <n>` prints `yes`, or the policy has merge `auto`, run `python3 -I scripts/review_status.py post <owner/repo> <head sha> "<verdict line>"`. If either fails, report its reason; nothing merges.
-  - **Comment:** write the plan line, the table (repo file:line only), coverage per dimension and the verdict line to `<folder>/pr-comment.md`, with no workspace path or planning text. Run `python3 -I scripts/leak_check.py --text <folder>/pr-comment.md`; on a hit, post nothing and report it. Otherwise `gh pr comment -R <owner/repo> <n> --body-file <folder>/pr-comment.md`. One comment per round.
+  - **Comment:** write the plan line, the table (repo file:line only) and nit line, coverage per dimension and the verdict line to `<folder>/pr-comment.md`, with no workspace path or planning text. Run `python3 -I scripts/leak_check.py --text <folder>/pr-comment.md`; on a hit, post nothing and report it. Otherwise `gh pr comment -R <owner/repo> <n> --body-file <folder>/pr-comment.md`. One comment per round.
 - **Merging `/review <pr>`:** if `python3 -I scripts/board.py --pr <url>` prints an item, leave merging to that item's deliver. Otherwise, if the [owner's hand-PR case](../../../docs/criteria.md#merge-rule) holds, record the low-risk judgement in the report and merge with the repo's [method](../../../docs/criteria.md#merge-rule) and `-R <owner/repo>`, pinned to the reviewed head sha. Else report the PR ready for the user (when passed). A refused merge is reported with GitHub's reason, never retried.
 - The hand-over always states the verdict line and coverage.
