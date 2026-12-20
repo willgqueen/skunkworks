@@ -1,6 +1,6 @@
 ---
 name: review
-description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops any finding it can't confirm, so only confirmed findings are reported, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
+description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops any finding it can't confirm, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
 argument-hint: "[--all [repo] | <PR url> | <PR number> <owner/repo> | <base>...<head> [repo path] | <project> <item>]"
 ---
 
@@ -22,7 +22,7 @@ Create the review folder (a new one for each review; `<folder>` below): `workspa
 
 **PR repo:** `<owner/repo>` comes from the PR url (for an item, its `PR opened <url>` line), or the repo named with a PR number, whose url (for `board.py --pr <url>`) is from `gh pr view -R <owner/repo> <n> --json url`; if it isn't known, ask. Every `gh` command on the PR passes `-R <owner/repo>`; never rely on the current directory.
 
-Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md and CLAUDE.md, if present, for additional checks.
+Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md, if present, for additional checks, and its CLAUDE.md for conventions within the rubric's dimensions.
 
 **Re-review:** after a `review: passed` or `review: failed` line, review only the commits after the sha it names, and confirm each earlier Blocking finding is resolved. After `review: incomplete`, redo the review over its original scope.
 
@@ -46,7 +46,7 @@ Re-run finders on what's missing, up to the re-run limit in [criteria.md](../../
 
 ## 4. Refute
 
-Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, drop it.
+Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. If the run fails outright (an error, no output), never drop candidates: re-run it, up to the re-run limit in [criteria.md](../../../docs/criteria.md#complete-coverage), and then the review is incomplete. Re-refute any candidate a returned run didn't account for, once; if still unaccounted, drop it.
 
 ## 5. Merge and report
 

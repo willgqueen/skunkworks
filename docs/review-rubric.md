@@ -17,7 +17,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - Docs that describe the changed behavior don't misstate it.
 
 ### Tests
-- Each acceptance criterion and each changed behavior has a test of its own that would fail without the change.
+- Each acceptance criterion that [needs a test](criteria.md#testing), and each changed behavior, has a test of its own that would fail without the change.
 - Tests check behavior, not implementation details: would a pure refactor (no behavior change) break one? If so, it's a finding ([standard](testing.md#writing-tests-from-acceptance-criteria)). No flaky timing or ordering.
 - Every edited or deleted existing test has a class and reason, and fits a case [criteria.md](criteria.md#testing) allows; a test weakened (an assertion loosened, removed or skipped) outside those cases is Blocking.
 
@@ -39,9 +39,9 @@ Style and formatting; wording; restated-rule quibbles; anything CI or a linter e
 
 | Severity | Meaning | Blocks |
 |---|---|---|
-| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, a test gap (an acceptance criterion or changed behavior has no test of its own, or its test can't fail), a test weakened outside [criteria.md's](criteria.md#testing) cases, a broken public interface. Always: a security bypass, data loss, wrong behavior on the main path | Yes |
-| **Non-blocking** | A real improvement worth making, including a missed edge case of a behavior that has its own test, but the change is acceptable without it | No |
-| **Nit** | A minor improvement that's neither a defect nor under *Do not report*. One summary line after the findings table, never table rows, up to the [nit cap](criteria.md#agents-and-parallelism); drop the rest | No |
+| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, a test gap (a changed behavior, or an acceptance criterion that needs a test, has no test of its own, or its test can't fail), a test weakened outside [criteria.md's](criteria.md#testing) cases, a broken public interface. Always: a security bypass, data loss, wrong behavior on the main path | Yes |
+| **Non-blocking** | A real improvement worth making, including a missing test for an edge case of a behavior that has its own test (the code itself is correct), but the change is acceptable without it | No |
+| **Nit** | A minor improvement that's neither a defect nor under *Do not report*, such as a misleading name. Capped at the [nit cap](criteria.md#agents-and-parallelism); drop the rest | No |
 | **Pre-existing** | A real problem the change didn't introduce. Reported separately; worth an item | No |
 
 Every finding needs a file:line. Blocking and Non-blocking findings also need a concrete failure scenario. A finding without what it needs is dropped.
