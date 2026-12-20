@@ -951,6 +951,28 @@ class Verdict(unittest.TestCase):
             self.assertIsNone(board.VERDICT.match(line), line)
 
 
+class ReviewRounds(unittest.TestCase):
+    LOG = ("review: failed: 2 blocking @abc1234 · coverage 3/3", "review: incomplete @def5678 · coverage 1/3",
+           "review: failed: 1 blocking @def5678 · coverage 3/3", "review: passed @0123abc · coverage 3/3")
+
+    def test_incomplete_not_counted(self):
+        self.assertEqual(board.review_rounds([("2026-12-01", e) for e in self.LOG]), 3)
+
+    def test_item_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = pathlib.Path(tmp) / "workspace"
+            folder = workspace / "projects/p/items/001-x"
+            folder.mkdir(parents=True)
+            (folder / "item.md").write_text(
+                '---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n'
+                'created: 2026-12-01\n---\n\n## Log\n' + "".join(f"- 2026-12-01: {e}\n" for e in self.LOG))
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(workspace), "--item", "p/001"]), \
+                    contextlib.redirect_stdout(out):
+                board.main()
+        self.assertEqual(json.loads(out.getvalue())["review_rounds"], 3)
+
+
 class GeneratedFiles(unittest.TestCase):
     def test_real_criteria(self):
         self.assertIn("CHANGELOG.md", board.generated_files(ROOT / "docs/criteria.md"))
