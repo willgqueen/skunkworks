@@ -36,7 +36,7 @@ workspace/
   archive/
     <project>/<NNN>-<slug>/   # done or dropped items, moved here intact
   reviews/
-    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, saved diff and PR text, pr-comment.md; removed when the item closes
+    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md; removed when the item closes
     <date>-<slug>[-n]/        # other reviews and Tidy evidence (<date>-tidy); naming in /review
   worktrees/
     <repo>/<branch>/          # git worktrees deliver creates per item; removed at close

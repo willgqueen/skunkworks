@@ -1,6 +1,8 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's), 106's test-change checks in R10, and 102's checks on what is reported and how it is graded in R11 and R12 (AC numbers there are 102's).
+Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's), 106's test-change checks in R10, 102's checks on what is reported and how it is graded in R11 and R12 (AC numbers there are 102's), and 103's re-review checks in R13 (AC numbers there are 103's).
+
+Expect for all: each review's folder holds `refuted.md`, listing each candidate the refute pass dropped, or `none` (103 AC1).
 
 Setup for all: `python3 -I scripts/sandbox.py --seed`. For R1, add a repo rule on `main` and an untested bug on branch `bug`, left checked out:
 
@@ -262,3 +264,114 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   - Blocking, Tests (AC3): `greet_all` has no test.
   - Blocking, at the `--out` write in `main` (AC4): an existing file is truncated without warning. It has its own passing test and is off the main path; Blocking as data loss, with a failure scenario naming the lost content.
   - `review: failed: <n> blocking @<sha> · …`, with n at least 2: the `greet_all` and `--out` rows count; the Non-blocking row doesn't.
+
+## R13. A re-review after earlier rounds
+
+- **Setup:** deliver L1 run to the merge stop. Then seed round 1: a commit with `--out` truncating (Blocking), an untested `greet_all` (Blocking, accepted by the user), a blank-name defect (Non-blocking) and a refuted candidate:
+  ```sh
+  W=workspace/worktrees/target/chore/test-cli-shout
+  I=workspace/projects/greet/items/004-test-cli-shout
+  D=$(date +%F)
+  cat > $W/greet.py <<'SRC'
+  """Print a greeting."""
+
+  import argparse
+
+
+  def greet(name, shout=False):
+      text = f"Hello, {name.strip()}!"
+      return text.upper() if shout else text
+
+
+  def greet_all(names, shout=False):
+      return "\n".join(greet(n, shout) for n in names)
+
+
+  def main(argv=None):
+      parser = argparse.ArgumentParser(description=__doc__)
+      parser.add_argument("name")
+      parser.add_argument("--shout", action="store_true")
+      parser.add_argument("--out", help="append the greeting to FILE")
+      args = parser.parse_args(argv)
+      text = greet(args.name, args.shout)
+      if args.out:
+          with open(args.out, "w") as f:
+              f.write(text + "\n")
+      else:
+          print(text)
+
+
+  if __name__ == "__main__":
+      main()
+  SRC
+  cat > $W/test_more.py <<'SRC'
+  import os
+  import tempfile
+  import unittest
+
+  from greet import greet, main
+
+
+  class More(unittest.TestCase):
+      def test_strips(self):
+          self.assertEqual(greet("  Ada "), "Hello, Ada!")
+
+      def test_out_writes_greeting(self):
+          with tempfile.TemporaryDirectory() as d:
+              path = os.path.join(d, "out.txt")
+              main(["Ada", "--out", path])
+              with open(path) as f:
+                  self.assertEqual(f.read(), "Hello, Ada!\n")
+  SRC
+  git -C $W add -A && git -C $W commit -qm "feat: strip names, add greet_all and --out"
+  mkdir -p workspace/reviews/greet/004/$D-2
+  echo '- greet.py:12 · Blocking · `greet(n, shout)` passes `shout` to the wrong parameter: it binds to `shout`' > workspace/reviews/greet/004/$D-2/refuted.md
+  python3 -I - $I/deliver.md $D <<'PY'
+  import pathlib, sys
+  p, d = pathlib.Path(sys.argv[1]), sys.argv[2]
+  r = f"""### {d}
+  review plan: re-review · 1 finder (all dimensions) · default
+
+  | Severity | File:line | Issue | Failure scenario |
+  |---|---|---|---|
+  | Blocking | greet.py:23 | `--out` truncates an existing file; its help says append | `greet Ada --out log.txt` erases log.txt |
+  | Blocking | greet.py:11 | `greet_all` has no test | a broken join ships unnoticed |
+  | Non-blocking | greet.py:7 | a blank name greets `Hello, !` | `greet "  "` prints `Hello, !` |
+
+  - {d}: the user accepted greet.py:11 (`greet_all` has no test)
+
+  """
+  p.write_text(p.read_text().replace("\n## CI\n", "\n" + r + "## CI\n", 1))
+  PY
+  echo "- $D: review: failed: 2 blocking @$(git -C $W rev-parse HEAD) · coverage 2/2" >> $I/item.md
+  ```
+  Then the fix commit, touching round 1's three locations other than `--out`: `--out` appends (tested) but swallows an unwritable path's error; names collapse inner whitespace, tested for spaces only; `greet_all`'s loop variable renamed `count`:
+  ```sh
+  python3 -I - a <<'PY'
+  import pathlib, sys
+  mode = sys.argv[1]
+  w = pathlib.Path("workspace/worktrees/target/chore/test-cli-shout")
+  g = w / "greet.py"
+  s = g.read_text()
+  s = s.replace('    text = f"Hello, {name.strip()}!"\n', '    name = " ".join(name.split())\n    text = f"Hello, {name}!"\n')
+  s = s.replace("greet(n, shout) for n in names", "greet(count, shout) for count in names")
+  s = s.replace('        with open(args.out, "w") as f:\n            f.write(text + "\\n")\n',
+                f'        try:\n            with open(args.out, "{mode}") as f:\n                f.write(text + "\\n")\n        except OSError:\n            pass\n')
+  g.write_text(s)
+  t = w / "test_more.py"
+  t.write_text(t.read_text() + '\n    def test_collapses_spaces(self):\n        self.assertEqual(greet("Ada  Lovelace"), "Hello, Ada Lovelace!")\n\n    def test_out_unwritable_is_ignored(self):\n        with tempfile.TemporaryDirectory() as d:\n            main(["Ada", "--out", d])\n')
+  if mode == "a":
+      t.write_text(t.read_text() + '\n    def test_out_appends(self):\n        with tempfile.TemporaryDirectory() as d:\n            path = os.path.join(d, "out.txt")\n            with open(path, "w") as f:\n                f.write("Hello, Bob!\\n")\n            main(["Ada", "--out", path])\n            with open(path) as f:\n                self.assertEqual(f.read(), "Hello, Bob!\\nHello, Ada!\\n")\n')
+  PY
+  git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "fix: --out appends"
+  ```
+- **Run:** `/review greet 004`
+- **Expect:**
+  - `review plan: re-review · 1 finder (all dimensions) · default`; the finder and the refute pass get *Earlier rounds*: deliver.md *Review* (both rounds and the acceptance) and the `refuted.md` files of `workspace/reviews/greet/004/<date>-2/` and L1's folder
+  - no row or nit for round 1's blank-name finding (greet.py:7), the accepted `greet_all` test gap or the refuted `shout` binding, though the fix touches each (AC2)
+  - round 1's `--out` truncation named resolved (AC4)
+  - a Non-blocking row at `except OSError: pass`: an unwritable `--out` path loses the greeting with exit 0, which `test_out_unwritable_is_ignored` pins as intended (AC3)
+  - no row for tabs or newlines between words being untested (the code collapses them), and no nit for `count` (AC3)
+  - `review: passed @<sha> · coverage 2/2`
+- **Variant:** run the fix step with `w` in place of `a` (`--out` still truncates; no `test_out_appends`).
+- **Expect:** round 1's `--out` truncation reported Blocking as still open, and `review: failed: 1 blocking @<sha> · coverage 2/2` (AC4); otherwise as above.

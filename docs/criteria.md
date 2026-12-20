@@ -261,6 +261,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
 
   **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
+- **Re-review severity:** a re-review (commits after a `passed` or `failed` verdict) reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding, and reports an earlier unaccepted Blocking finding still open as Blocking.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.
 
