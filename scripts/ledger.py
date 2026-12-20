@@ -42,7 +42,7 @@ def entries(workspace):
         deliver = (folder / "deliver.md").read_text() if (folder / "deliver.md").exists() else ""
         develop = (folder / "develop.md").read_text() if (folder / "develop.md").exists() else ""
         sha = r"`?[0-9a-f]{7,40}`?"
-        tasks = {n: re.sub(rf"\s+\({sha}(?:,\s*{sha})*\)$", "", t)
+        tasks = {n: re.sub(rf"(?:\s+\({sha}(?:,\s*{sha})*\)|\s*\(story: [^)]*\))+$", "", t)
                  for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", section(deliver, "Tasks"), re.M)}
         changes, notes, committed = [], [], {}
         for date, line in log:

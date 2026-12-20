@@ -32,7 +32,7 @@ Numbers marked *(provisional)* are starting guesses that must be [calibrated](#c
   - internal URLs
   - in skunkworks: client-specific names on the [private deny list](integrations.md#local-overlays)
 
-  Item slugs and plain descriptions of the work are fine.
+  Item slugs and plain descriptions of the work are fine, and ticket ids where the [containment rule](workspace.md#the-containment-rule) allows.
 
 ## Size
 
@@ -161,7 +161,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, while needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question was parked), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
   - **Carry-on:** whenever an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude, in board order, within the grant's projects. It never starts `proposed` items; it lists them at the run's stop.
-- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **5** distinct items have entries (N), **4** hours have passed since its start (T) *(provisional)*, or it has otherwise [lapsed](#operating-modes) (*Grant*).
+- **Run limits:** a grant run stops when no `active` item in its projects waits on Claude, the last **3** run-log entries that aren't `parked` are all `blocked` or `failed` (K), **15** distinct items have entries (N), **12** hours have passed since its start (T) *(provisional)*, or it has otherwise [lapsed](#operating-modes) (*Grant*).
 
 ## Definitions of done
 
@@ -289,3 +289,4 @@ Calibrate the provisional numbers from completed items, not intuition.
 | 2026-12-11 | Other provisional numbers kept | Most have no or thin data: no token, CI-override, repo-count, hand-off or cost data yet (tidy) |
 | 2026-12-15 | criteria.md size budget 24,000 → 28,000 characters | The operating-modes decision table doesn't fit 24,000, and compacting to fit had already lost meaning |
 | 2026-12-17 | criteria.md size budget 28,000 → 30,000 characters | The merge rule's review status, hand-PR case and every-PR review don't fit 28,000 (049 prunes restatements) |
+| 2026-12-20 | Grant run limits: N 5 → 15 items, T 4 → 12 hours; other provisional numbers kept | N ended 4 of 5 grants, mostly on re-visits of items already waiting on the user; T ended one overnight while the user was away; the rest had no or thin data (tidy) |

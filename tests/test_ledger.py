@@ -42,6 +42,17 @@ class Ledger(unittest.TestCase):
         self.assertIn("- 2026-10-02 Add backoff helper (aaa1111)\n", ledger.render([self.items["040"]]))
         self.assertNotIn("(aaa1111) (aaa1111)", ledger.render([self.items["040"]]))
 
+    def test_story_suffix_dropped_in_either_order(self):
+        for line in ["- [x] 1. T (story: X) (abc1234)", "- [x] 1. T (abc1234) (story: X)"]:
+            with self.subTest(line), tempfile.TemporaryDirectory() as tmp:
+                folder = pathlib.Path(tmp) / "projects/p/items/001-x"
+                folder.mkdir(parents=True)
+                (folder / "item.md").write_text(item_md("001", "active", ["task 1 committed abc1234"]))
+                (folder / "deliver.md").write_text(f"# Deliver: T001\n\n## Tasks\n{line}\n")
+                out = ledger.render(ledger.entries(pathlib.Path(tmp)))
+                self.assertIn("- 2026-10-02 T (abc1234)\n", out)
+                self.assertNotIn("story:", out)
+
     def test_recommitted_task_is_one_entry(self):
         # 52bc91d is logged twice and shown once.
         self.assertEqual(self.items["045"]["changes"], [

@@ -4,12 +4,13 @@
 - **Definition of done:** <kind> · <repo setup> (docs/criteria.md#definitions-of-done)
 - **Worktree:** workspace/worktrees/<repo>/<branch>
 - **Branch:** <branch>, from <default branch> @ <sha>
+- **Commit tickets:** <the repo's required format with the item's first ticket, no closing keyword; or none>
 - **Checkout baseline:** <`git status --porcelain` of the user's checkout at the first run, or "clean">
 - **Authorized actions:** <commits, push, PR, review; merge only if the merge rule can allow it>
 
 ## Tasks
-<!-- Copied from develop.md (L), define.md's approach (M) or the Intent (S). Check off with the commit sha. -->
-- [ ] 1. <task>
+<!-- Copied from develop.md (L), define.md's approach (M) or the Intent (S). Check off with the commit sha. An optional story id goes at the end, after any `Serves:`. -->
+- [ ] 1. <task> (story: <id>)
 
 ## Progress
 <!-- Dated notes: what was done, what was found, blockers; per test added, edited or deleted: `tests: <name> (fails if <change>)` or `tests: <name> (deleted)`, plus `; edit: <class>: <reason>` for an edit or deletion. -->

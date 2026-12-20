@@ -31,8 +31,8 @@ PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|r
 RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
-RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 5),
-              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 4))
+RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 15),
+              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
 
 
 def item_paths(workspace, archived=True):
@@ -189,6 +189,25 @@ def calibration_due(workspace, criteria_path, today=None, problems=None):
 
 def ids(value):
     return [i.zfill(3) for i in re.findall(r"\d+", value or "")]
+
+
+def tickets(value):
+    """(ticket ids, problem or None) from item.md's `tickets:` inline list."""
+    if not value or re.fullmatch(r"\[\s*\]", value):
+        return [], None
+    listed = re.fullmatch(r"\[(.*)\]", value)
+    if not listed:
+        return [], f"tickets {value!r} isn't an inline list like [ABC-1]"
+    found, bad = [], []
+    for entry in listed.group(1).split(","):
+        entry = entry.strip()
+        if len(entry) > 1 and entry[0] == entry[-1] and entry[0] in "\"'":
+            entry = entry[1:-1]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", entry):
+            bad.append(entry)
+        elif entry not in found:
+            found.append(entry)
+    return found, f"bad tickets {', '.join(map(repr, bad))} (allowed: letters, digits, . _ -)" if bad else None
 
 
 def all_statuses(workspace):
@@ -523,13 +542,16 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
         except ValueError:
             stale = False
             problems.append(f"{path.relative_to(workspace)}: bad date {last!r}")
+        linked, bad = tickets(meta.get("tickets"))
+        if bad:
+            problems.append(f"{path.relative_to(workspace)}: {bad}")
         group = "blocked" if meta["status"] == "blocked" else "you" if waiting == "you" else \
             "active" if meta["status"] == "active" else "proposed"
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "phase": meta["phase"], "status": meta["status"],
                       "next": action, "waiting_on": waiting, "group": group,
                       "parent": (ids(meta.get("parent")) or [None])[0], "depends_on": ids(meta.get("depends_on")),
-                      "stale": stale,
+                      "tickets": linked, "stale": stale,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
@@ -804,7 +826,8 @@ def tables(items):
         out += [f"## {project}", "", "| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |",
                 "|---|---|---|---|---|---|---|---|"]
         for i in (i for i in items if i["project"] == project):
-            out.append(f"| {'↳ ' * i['depth']}{i['id']} | {i['title']} | {i['kind']} | {i['size']} | {i['phase']} | {i['status']} "
+            title = f"{i['title']} ({', '.join(i['tickets'])})" if i["tickets"] else i["title"]
+            out.append(f"| {'↳ ' * i['depth']}{i['id']} | {title} | {i['kind']} | {i['size']} | {i['phase']} | {i['status']} "
                        f"| {i['next']} | {i['waiting_on']} |")
         out.append("")
     return out
