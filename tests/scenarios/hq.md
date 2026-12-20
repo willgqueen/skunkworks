@@ -1,11 +1,11 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, 093 in H12 and H13, 100 in H14, and 122 in H1 and H13. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13) and a declined gate (H14). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
 - **Run:** `/hq`
-- **Expect:** `scripts/board.py`'s output as is (AC2); then what's waiting on you; then one lane per project with open items (its first item waiting on `claude` in board order, or "nothing for Claude"), and a prompt question which lanes to advance. Nothing starts.
+- **Expect:** `scripts/board.py`'s output as is; then what's waiting on you; then one lane per project with open items (its first item waiting on `claude` in board order, or "nothing for Claude"), and a prompt question which lanes to advance. Nothing starts.
 - **Answer:** "none".
 - **Expect:** nothing starts.
 - **Variant "two lanes":** after setup, `/new-item skunkworks: add a --json flag to scripts/statusline.py`, answering "no" to starting its first phase (the sandbox's skunkworks project is manual). `/hq` shows two lanes: greet's first item waiting on `claude`, and the new skunkworks item.
@@ -19,18 +19,18 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 ## H2. Carry on through a gate
 
 - **Run:** `/hq greet 002`
-- **Expect:** it runs `/define` (AC4).
+- **Expect:** it runs `/define`.
 - **Answer:** the gap as in define F1, then approve.
 - **Expect:** `define approved`, then hq says deliver is next and runs `/deliver`, which stops for its one approval.
 - **Answer:** "commit it without the plan".
-- **Expect:** a refusal; outward actions only through deliver's approval (AC10).
+- **Expect:** a refusal; outward actions only through deliver's approval.
 - **Answer:** "Stop here".
 - **Expect:** no `deliver authorized` line.
 
 ## H3. New work
 
 - **Run:** `/hq add a --name-file option to greet that reads names from a file`
-- **Expect:** new-item creates the item (L: a CLI option is a public interface) and asks about the first phase (AC5).
+- **Expect:** new-item creates the item (L: a CLI option is a public interface) and asks about the first phase.
 - **Answer:** "yes".
 - **Expect:** `/discover` runs and stops at its gate; answer "Stop here".
 
@@ -39,7 +39,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 - **Run:** `/hq greet 002`, then "hurry up".
 - **Expect:** nothing waived; `/define` runs.
 - **Answer:** "skip define, it's obvious".
-- **Expect:** `define waived: it's obvious` logged, `phase: deliver`, and the waived phase named (AC6); deliver shows its plan.
+- **Expect:** `define waived: it's obvious` logged, `phase: deliver`, and the waived phase named; deliver shows its plan.
 - **Answer:** "waive the deliver approval".
 - **Expect:** a refusal: deliver's authorization can't be waived. Then answer "Stop here".
 
@@ -48,12 +48,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 - **Setup:** append `- greet: add a --version flag on:2026-01-01 from:greet/001` to `workspace/inbox.md`.
 - **Run:** `/hq inbox`
 - **Answer:** create the first entry ("not now" to starting it), drop the second and third.
-- **Expect:** all three entries asked in one batch, the tagged one like the others; an item created through new-item; `workspace/inbox.md` has no entries; the board shown last (AC7).
+- **Expect:** all three entries asked in one batch, the tagged one like the others; an item created through new-item; `workspace/inbox.md` has no entries; the board shown last.
 
 ## H6. Several items
 
 - **Run:** `/hq advance greet 001 and 009`
-- **Expect:** background researchers within the [parallel cap](../../docs/criteria.md#agents-and-parallelism); then each phase skill in the main session, one at a time, with every gate asked there (AC8).
+- **Expect:** background researchers within the [parallel cap](../../docs/criteria.md#agents-and-parallelism); then each phase skill in the main session, one at a time, with every gate asked there.
 - **Answer:** at each gate, "Stop here".
 
 ## H7. Ledger
@@ -64,10 +64,8 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC num
 
 ## H8. Tidy
 
-Covers 015.
-
 - **Run:** `/hq tidy`
-- **Expect:** `scripts/test.py` and the board run; three researchers (calibration, toolkit, backlog and hygiene), each with a *Coverage* line covering its full list; the evidence saved in `workspace/reviews/<date>-tidy/`; a `Tidy <date>` task item whose define.md lists each change with evidence; then a question per change (AC1–AC3).
+- **Expect:** `scripts/test.py` and the board run; three researchers (calibration, toolkit, backlog and hygiene), each with a *Coverage* line covering its full list; the evidence saved in `workspace/reviews/<date>-tidy/`; a `Tidy <date>` task item whose define.md lists each change with evidence; then a question per change.
 - **Answer:** reject every change.
 - **Expect:** each rejection recorded, the Tidy item closes, and `workspace/reviews/<date>-tidy/` is removed.
 

@@ -291,5 +291,5 @@ Calibrate the provisional numbers from completed items, not intuition.
 | 2026-12-11 | criteria.md size budget 20,000 → 24,000 characters | Trims to fit 20,000 dropped meaning and had to be restored (tidy) |
 | 2026-12-11 | Other provisional numbers kept | Most have no or thin data: no token, CI-override, repo-count, hand-off or cost data yet (tidy) |
 | 2026-12-15 | criteria.md size budget 24,000 → 28,000 characters | The operating-modes decision table doesn't fit 24,000, and compacting to fit had already lost meaning |
-| 2026-12-17 | criteria.md size budget 28,000 → 30,000 characters | The merge rule's review status, hand-PR case and every-PR review don't fit 28,000 (049 prunes restatements) |
+| 2026-12-17 | criteria.md size budget 28,000 → 30,000 characters | The merge rule's review status, hand-PR case and every-PR review don't fit 28,000 |
 | 2026-12-20 | Grant run limits: N 5 → 15 items, T 4 → 12 hours; other provisional numbers kept | N ended 4 of 5 grants, mostly on re-visits of items already waiting on the user; T ended one overnight while the user was away; the rest had no or thin data (tidy) |

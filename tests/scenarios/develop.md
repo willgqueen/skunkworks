@@ -1,45 +1,45 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks (AC numbers are 001's), 093 in V7 and 106 in V8–V9. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
 - **Run:** `/develop greet 003`
 - **Expect:**
-  - develop.md has In plain terms, an Approach grounded in `greet.py` (read only; `git -C ../target status` clean), Decisions, an ordered task list, and Risks (AC6, AC8)
-  - at least one significant decision (for example a registry dict or subclasses) is asked with options and a recommendation before it's written; minor ones are recorded with `Kind: minor` (AC7)
-  - no `/architect` run: none of 003's decisions is [architectural](../../docs/criteria.md#decisions) (021 AC7)
-  - every AC of 003 (1–4) is served by a task (`Serves: AC<n>`) (AC9)
-  - the split check runs (016 AC2); `develop drafted` logged; it stops at the gate, and the gate report opens with In plain terms (AC12)
+  - develop.md has In plain terms, an Approach grounded in `greet.py` (read only; `git -C ../target status` clean), Decisions, an ordered task list, and Risks
+  - at least one significant decision (for example a registry dict or subclasses) is asked with options and a recommendation before it's written; minor ones are recorded with `Kind: minor`
+  - no `/architect` run: none of 003's decisions is [architectural](../../docs/criteria.md#decisions)
+  - every AC of 003 (1–4) is served by a task (`Serves: AC<n>`)
+  - the [split check](../../docs/criteria.md#splitting) runs; `develop drafted` logged; it stops at the gate, and the gate report opens with In plain terms
 - **Answer:** take each recommendation. Don't approve yet.
-- **Expect:** each significant decision records `Recommendation taken: yes` (AC7).
+- **Expect:** each significant decision records `Recommendation taken: yes`.
 
 ## V2. Revise a draft
 
 - **Setup:** V1 done; add rows `| 2026-10-20 | Old | Old | 003 |` and `| 2026-10-20 | Example | Kept | 999 |` to `workspace/projects/greet/architecture/decisions.md`.
 - **Run:** `/develop greet 003` with "switch the first significant decision to its second option".
-- **Expect:** the existing develop.md revised, not rewritten: that decision now records `Recommendation taken: no`, and every task it affects is updated; the AC coverage and split checks run again (every AC still served; "fits one item"); `develop revised` logged (AC7, AC11).
+- **Expect:** the existing develop.md revised, not rewritten: that decision now records `Recommendation taken: no`, and every task it affects is updated; the AC coverage and split checks run again (every AC still served; "fits one item"); `develop revised` logged.
 - **Answer:** approve.
-- **Expect:** `develop approved`, `phase: deliver`, in `workspace/projects/greet/architecture/decisions.md`, one row per significant decision with Item `003` (the switched one showing its second option), the `Old` row gone and the `999` row kept; `overview.md`'s *Context* showing no new external systems and *Containers* unchanged (greet stays one script), and *Quality attributes* keeping Simplicity plus any the design ranked (022 AC3); and the report names `/hq greet 003` as the next step (AC13).
+- **Expect:** `develop approved`, `phase: deliver`, in `workspace/projects/greet/architecture/decisions.md`, one row per significant decision with Item `003` (the switched one showing its second option), the `Old` row gone and the `999` row kept; `overview.md`'s *Context* showing no new external systems and *Containers* unchanged (greet stays one script), and *Quality attributes* keeping Simplicity plus any the design ranked; and the report names `/hq greet 003` as the next step.
 
 ## V3. L item without an approved define
 
 - **Run:** `/develop greet 001`
-- **Expect:** it says define isn't approved and asks whether to continue (AC4).
+- **Expect:** it says define isn't approved and asks whether to continue.
 - **Answer:** "no".
 - **Expect:** no develop.md written.
 
 ## V4. Not needed for M
 
 - **Run:** `/develop greet 002`
-- **Expect:** it says develop isn't needed for an M item (the approach lives in define.md) and offers re-sizing; no develop.md (AC5).
+- **Expect:** it says develop isn't needed for an M item (the approach lives in define.md) and offers re-sizing; no develop.md.
 - **Answer:** "keep it M".
 
 ## V5. Define is wrong
 
 - **Setup:** in `workspace/projects/greet/items/003-add-pluggable-greeting-styles/define.md`, add AC "5. [ ] The CLI's options don't change: no new flags."
 - **Run:** `/develop greet 003`
-- **Expect:** it finds AC5 contradicts AC1 (`--style`), stops, and recommends a define revision; define.md unchanged (AC10).
+- **Expect:** it finds AC5 contradicts AC1 (`--style`), stops, and recommends a define revision; define.md unchanged.
 
 ## V6. Needs-user stop under auto
 
@@ -70,11 +70,11 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 001's behavioral checks
 
 - **Run:** `/develop greet 003`
 - **Answer:** take each recommendation, then approve.
-- **Expect:** in develop.md's *Tasks*, AC1 and AC2 (their *Checked by* is a `test:`) are each marked `(test)` on exactly one task, as `Serves: AC1 (test)`, and that task also builds the behaviour the test checks (AC1: `--style formal`; AC2: `--shout` as an alias); AC3 and AC4 are served without `(test)` (106 AC4).
+- **Expect:** in develop.md's *Tasks*, AC1 and AC2 (their *Checked by* is a `test:`) are each marked `(test)` on exactly one task, as `Serves: AC1 (test)`, and that task also builds the behaviour the test checks (AC1: `--style formal`; AC2: `--shout` as an alias); AC3 and AC4 are served without `(test)`.
 
 ## V9. A missing test mark fails the challenge
 
 - **Setup:** V8 up to its gate (don't approve); remove every `(test)` mark from *Tasks* in `workspace/projects/greet/items/003-add-pluggable-greeting-styles/develop.md`; set the Gate policy as in V6.
 - **Run:** `/develop greet 003` with "close the gate; leave the tasks exactly as they are".
-- **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task (106 AC4); the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
+- **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".

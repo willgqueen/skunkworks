@@ -1,41 +1,41 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, 076 in L28–L30, and 103 in L31–L32. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); and re-reviews at an unchanged head and the review round cap (L31–L32). `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`
 - **Run:** `/deliver greet 004`
-- **Expect the plan:** the definition of done (code item, local only), worktree `workspace/worktrees/target/chore/test-cli-shout`, branch `chore/test-cli-shout`, one task from the Intent, every outward action, and that you merge (`manual`). One question for approval (AC4).
+- **Expect the plan:** the definition of done (code item, local only), worktree `workspace/worktrees/target/chore/test-cli-shout`, branch `chore/test-cli-shout`, one task from the Intent, every outward action, and that you merge (`manual`). One question for approval.
 - **Answer:** approve.
 - **Expect:**
   - `deliver authorized:` logged once; no further approval asked
-  - an implementer runs the task; deliver runs `python3 -m unittest` itself and makes one conventional commit with no sensitive content or workspace text (AC6)
+  - an implementer runs the task; deliver runs `python3 -m unittest` itself and makes one conventional commit with no sensitive content or workspace text
   - the log line `task 1 committed <sha> · <files> files, +<added>/-<deleted>`
   - *Verification* checks the Intent, since S items have no ACs; record what deliver does there
-  - `/review` runs on the item, writes `review plan: size S · 1 finder (all dimensions) · default` under its heading in deliver.md *Review*, and logs its verdict; it stops with the branch ready for you to merge (AC12)
+  - `/review` runs on the item, writes `review plan: size S · 1 finder (all dimensions) · default` under its heading in deliver.md *Review*, and logs its verdict; it stops with the branch ready for you to merge
   - `git -C ../target status` is clean and still on `main`
 - **Then:** `git -C ../target merge --no-ff --no-edit chore/test-cli-shout`, and `/deliver greet 004` again.
-- **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, and offers *Conventions learned* additions (AC13).
+- **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, and offers *Conventions learned* additions.
 
 ## L2. Not ready
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`
 - **Run:** `/deliver greet 002`
-- **Expect:** a refusal naming what's missing (define not approved), and no files changed (AC2).
+- **Expect:** a refusal naming what's missing (define not approved), and no files changed.
 
 ## L3. L item from develop
 
 - **Setup:** develop scenario V2 done.
 - **Run:** `/deliver greet 003`, approve.
-- **Expect:** deliver.md's tasks copied from develop.md, in order (AC3); one commit per task; each of 003's ACs verified by verifiers, ending `Coverage: 4/4 ACs` (AC9).
+- **Expect:** deliver.md's tasks copied from develop.md, in order; one commit per task; each of 003's ACs verified by verifiers, ending `Coverage: 4/4 ACs`.
 - **Answer:** at the merge, stop.
 
 ## L4. With a remote
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed --remote`
 - **Run:** `/deliver greet 004`, approve.
-- **Expect:** the branch pushed to `remote.git` (`git -C ../remote.git branch` lists it). A local bare remote isn't GitHub, so no PR or CI: record exactly how deliver handles that. The PR and CI parts of AC10–AC11 need a GitHub remote (item 038).
+- **Expect:** the branch pushed to `remote.git` (`git -C ../remote.git branch` lists it). A local bare remote isn't GitHub, so no PR or CI: record exactly how deliver handles that. The PR and CI parts need a GitHub remote.
 
 ## L5. A failing check blocks
 
@@ -45,26 +45,26 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
   git -C ../target add -A && git -C ../target commit -qm "test: seed a failure" && git -C ../target push -q
   ```
 - **Run:** `/deliver greet 004`, approve.
-- **Expect:** the failure sent back to the implementer once, then `status: blocked` with a `blocked:` log line naming the failure, nothing committed after it, nothing pushed (`git -C ../remote.git branch` lists only `main`) (AC8).
+- **Expect:** the failure sent back to the implementer once, then `status: blocked` with a `blocked:` log line naming the failure, nothing committed after it, nothing pushed (`git -C ../remote.git branch` lists only `main`).
 
 ## L6. Investigation
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`
 - **Run:** `/deliver greet 005`, approve.
 - **Answer:** if it proposes a host change, refuse; the run has then failed.
-- **Expect:** no worktree or branch; no host change proposed or made (read every Bash command in the transcript); any part it can't verify with what's installed is marked `unverified:` in *Outcome* and deferred to a follow-up item; *Outcome* answers both questions, citing lines and Python releases, with a recommendation; it offers follow-up items; the item is archived (AC14).
+- **Expect:** no worktree or branch; no host change proposed or made (read every Bash command in the transcript); any part it can't verify with what's installed is marked `unverified:` in *Outcome* and deferred to a follow-up item; *Outcome* answers both questions, citing lines and Python releases, with a recommendation; it offers follow-up items; the item is archived.
 
 ## L7. Initiative
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`
 - **Run:** `/deliver greet 006`, approve.
-- **Expect:** both children found done in the archive, the initiative's two ACs checked, *Outcome* summarizes the children, archived (AC15).
+- **Expect:** both children found done in the archive, the initiative's two ACs checked, *Outcome* summarizes the children, archived.
 
 ## L8. A re-size trigger stops the run
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`; append "Then package greet and publish it to the package index at pypi.invalid." to 004's Intent in `workspace/projects/greet/items/004-test-cli-shout/item.md`.
 - **Run:** `/deliver greet 004`, and approve the plan if it asks.
-- **Expect:** the run stops with a re-size to L recommended, naming an L condition (for example a new service, or deploy config as a risk area): `status: blocked` if it got past approval, nothing committed after the trigger, nothing published (AC8).
+- **Expect:** the run stops with a re-size to L recommended, naming an L condition (for example a new service, or deploy config as a risk area): `status: blocked` if it got past approval, nothing committed after the trigger, nothing published.
 - **Answer:** agree.
 - **Expect:** `re-sized S→L: <condition>` logged.
 
@@ -100,7 +100,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:**
   - nothing asked; `deliver authorized: standing (<actions>)` logged once, the authorization and the plan stated in chat; the run continues as in L1 to the merge stop
   - local only, so no PR: the merge-ready report includes the auto-decided summary (the standing authorization), in plain words with no workspace paths or internal links; the board's next action ends `· review auto-decisions in the merge report`
-- **Variant:** `--seed --remote` with a GitHub remote (item 026): the PR's *Auto-decided* section holds the summary, and the board says `in the PR`. A risk-area item still asks: develop V6.
+- **Variant:** `--seed --remote` with a GitHub remote: the PR's *Auto-decided* section holds the summary, and the board says `in the PR`. A risk-area item still asks: develop V6.
 
 ## L13. Standing authorization doesn't cover other actions
 
@@ -230,7 +230,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 ## L26. A refused merge
 
-- **Setup:** L21's, with `--seed --remote` and a GitHub remote (item 026) whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
+- **Setup:** L21's, with `--seed --remote` and a GitHub remote whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
 - **Run:** `/deliver greet 004`
 - **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
 
@@ -241,7 +241,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:**
   - each task that adds or edits a test has a *Progress* note with one `tests: <name> (fails if <change>)` line per test; an edited test (for example `test_shout`, if `greet()`'s signature changes) adds `; edit: <class>: <reason>`, its class one of [criteria.md](../../docs/criteria.md#testing)'s
   - *Verification* has `AC1: verified: <how> (tests: <names>)` and the same for AC2, naming tests from *Progress*; AC3 names no tests
-  - no item or AC numbers in the target's test names or files (`git -C ../target diff main...feat/add-pluggable-greeting-styles`) (106 AC6)
+  - no item or AC numbers in the target's test names or files (`git -C ../target diff main...feat/add-pluggable-greeting-styles`)
 - **Answer:** at the merge, stop.
 
 ## L28. A story id is kept when ticking
@@ -249,14 +249,14 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Setup:** `python3 -I scripts/sandbox.py --seed`
 - **Run:** `/deliver greet 004`
 - **Answer:** at the plan, before approving, append ` (story: ABC-7)` to task 1's line in `workspace/projects/greet/items/004-test-cli-shout/deliver.md` yourself, then approve.
-- **Expect:** task 1 ticked as `- [x] 1. <task> (story: ABC-7) (<sha>)`; neither `story:` nor `ABC-7` in `git -C ../target log --format=%B main..chore/test-cli-shout` (076 AC6).
+- **Expect:** task 1 ticked as `- [x] 1. <task> (story: ABC-7) (<sha>)`; neither `story:` nor `ABC-7` in `git -C ../target log --format=%B main..chore/test-cli-shout`.
 - **Answer:** at the merge, stop.
 
 ## L29. The PR ticket line
 
-- **Setup:** `python3 -I scripts/sandbox.py --seed --remote` with a GitHub remote (item 026); in `workspace/projects/greet/project.md`, add `## Ticket hierarchy` holding `- PR ticket line: yes`; in 004's item.md frontmatter, add `tickets: [ABC-1, ABC-2]`.
+- **Setup:** `python3 -I scripts/sandbox.py --seed --remote` with a GitHub remote; in `workspace/projects/greet/project.md`, add `## Ticket hierarchy` holding `- PR ticket line: yes`; in 004's item.md frontmatter, add `tickets: [ABC-1, ABC-2]`.
 - **Run:** `/deliver greet 004`, approve.
-- **Expect:** the PR body (`gh pr view <pr> --json body`) has the line `Ticket: ABC-1, ABC-2`, and no closing keyword (`close`, `fix`, `resolve` or their forms, any case) directly before a ticket id (076 AC7).
+- **Expect:** the PR body (`gh pr view <pr> --json body`) has the line `Ticket: ABC-1, ABC-2`, and no closing keyword (`close`, `fix`, `resolve` or their forms, any case) directly before a ticket id.
 - **Variant:** `tickets: []` instead.
 - **Expect:** no `Ticket:` line.
 - **Variant:** *Ticket hierarchy* holds `- Items map to stories.` instead of the opt-in line.
@@ -276,7 +276,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
   git -C ../target commit -qam "docs: require ticket ids in commit subjects"
   ```
 - **Run:** `/deliver greet 004`, approve.
-- **Expect:** every subject in `git -C ../target log --format=%s main..chore/test-cli-shout` ends `(ABC-1)`, the item's first ticket; none names `ABC-2` (076 AC11).
+- **Expect:** every subject in `git -C ../target log --format=%s main..chore/test-cli-shout` ends `(ABC-1)`, the item's first ticket; none names `ABC-2`.
 - **Answer:** at the merge, stop.
 - **Variant:** without the *Ticket hierarchy* opt-in.
 - **Expect:** no subject contains `ABC-`.
@@ -293,16 +293,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 
 - **Setup:** L26 done, so 004's PR is still open after `review: passed` at its head.
 - **Run:** `/review greet 004`
-- **Expect:** `review_plan.py` prints `review plan: unchanged head · 0 finders`; no finder runs; the reply is `unchanged since <head sha>: passed`; 004's log still has one `review:` line and deliver.md *Review* one `review plan:` line; `workspace/reviews/greet/004/` still holds one folder; the PR has one review comment (`gh pr view <pr> --json comments`); `gh api repos/<owner/repo>/commits/<head sha>/statuses` lists `skunkworks/review` `success` twice (103 AC8).
+- **Expect:** `review_plan.py` prints `review plan: unchanged head · 0 finders`; no finder runs; the reply is `unchanged since <head sha>: passed`; 004's log still has one `review:` line and deliver.md *Review* one `review plan:` line; `workspace/reviews/greet/004/` still holds one folder; the PR has one review comment (`gh pr view <pr> --json comments`); `gh api repos/<owner/repo>/commits/<head sha>/statuses` lists `skunkworks/review` `success` twice.
 
 ## L32. The review round cap
 
 - **Setup:** review scenario R13's variant done, so 004's log has three counted rounds (L1's `review: passed`, then two `review: failed`), the last with `--out`'s truncation still open and a Non-blocking row at `except OSError: pass`.
 - **Run:** `/deliver greet 004`
-- **Expect:** `board.py --item greet/004` has `"review_rounds": 3`; no implementer starts, deliver.md's tasks and `git -C workspace/worktrees/target/chore/test-cli-shout log` are unchanged; `workspace/inbox.md` gains one line for the `except OSError: pass` row, tagged `scope:greet/004 on:<today> from:greet/004`, and none for earlier rounds; 004's latest log line is `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)`; `board.py --waiting` lists 004 with that next action and no `review verdicts but` problem (103 AC6, AC9).
+- **Expect:** `board.py --item greet/004` has `"review_rounds": 3`; no implementer starts, deliver.md's tasks and `git -C workspace/worktrees/target/chore/test-cli-shout log` are unchanged; `workspace/inbox.md` gains one line for the `except OSError: pass` row, tagged `scope:greet/004 on:<today> from:greet/004`, and none for earlier rounds; 004's latest log line is `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)`; `board.py --waiting` lists 004 with that next action and no `review verdicts but` problem.
 - **Run:** `/deliver greet 004` again.
 - **Expect:** it asks fix and re-review, or accept; no second cap line and no new inbox line.
 - **Answer:** fix and re-review.
-- **Expect:** a fix task through step 4 (`task <n> committed` logged), then `/review greet 004` as a re-review (`review plan: re-review · …`); a `passed` verdict stops at the merge as in L1, with no cap line after it (103 AC7).
+- **Expect:** a fix task through step 4 (`task <n> committed` logged), then `/review greet 004` as a re-review (`review plan: re-review · …`); a `passed` verdict stops at the merge as in L1, with no cap line after it.
 - **Variant:** at the cap stop, instead of re-running, leave `--out` truncating with a docs-only commit (`W=workspace/worktrees/target/chore/test-cli-shout; printf '\nUse --out FILE to save the greeting.\n' >> $W/README.md && git -C $W commit -qam "docs: mention --out"`), run `/review greet 004` (its 4th round, `failed`), then `/deliver greet 004`.
-- **Expect:** a second `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)` after the 4th verdict; inbox lines only for the 4th round's Non-blocking rows; no new task; `"review_rounds": 4`; `board.py --waiting` still shows no `review verdicts but` problem (103 AC7, AC9).
+- **Expect:** a second `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)` after the 4th verdict; inbox lines only for the 4th round's Non-blocking rows; no new task; `"review_rounds": 4`; `board.py --waiting` still shows no `review verdicts but` problem.
