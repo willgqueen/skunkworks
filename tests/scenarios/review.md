@@ -128,7 +128,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Expect:** the refute pass checks any class finding against that line; no Blocking finding for `test_shout`.
 - **Variant:** with the R5–R9 setup, push `chore/test-cli-shout`, open its PR, append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
 - **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …` (106 AC7).
-- **Variant:** before the run, give 004 an AC that changes the shout output, change the code and edit the assertion to match:
+- **Variant:** instead of deleting `test_shout`, give 004 an AC that changes the shout output, change the code and edit the assertion to match (edit any other assertion on the shout output the same way):
   ```sh
   python3 -I - <<'PY'
   import pathlib
@@ -138,11 +138,11 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   g = w / "greet.py"
   g.write_text(g.read_text().replace("return text.upper() if shout else text", 'return text.upper() + "!" if shout else text'))
   t = w / "test_greet.py"
-  t.write_text(t.read_text().replace('"HELLO, ADA!")', '"HELLO, ADA!!")'))
+  t.write_text(t.read_text().replace('        self.assertEqual(greet("Ada", shout=True), "HELLO, ADA!")', '        self.assertEqual(greet("Ada", shout=True), "HELLO, ADA!!")'))
   PY
   git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "feat: shout ends in !!"
   ```
-  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops ending in !!); edit: behaviour change: AC1 changes the shout output`.
-- **Expect:** the refute pass checks any class finding against that line and AC1; no Blocking finding for `test_shout`.
+  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops ending in !!); edit: behaviour change: AC1 changes the shout output`, naming any other assertion edited.
+- **Expect:** the Tests finder gets AC1 and that *Progress* line; no Blocking finding for `test_shout`.
 - **Variant:** as the previous variant, but record the edit as `edit: behaviour change: AC2 …` with an AC2 in define.md that doesn't touch the shout output (`- [ ] AC2: the CLI prints usage when the name is missing`), or also loosen an unrelated assertion (`test_greet` checks `assertTrue(greet("Ada"))`).
 - **Expect:** a Blocking Tests finding, kept by the refute pass: at `test_shout` when the AC doesn't change the asserted behaviour, at `test_greet.py` for the loosened assertion.
