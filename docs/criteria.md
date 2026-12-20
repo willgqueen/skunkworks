@@ -219,8 +219,8 @@ Also:
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
 - **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*; lint warns at **90%** *(provisional)* of each.
-  - Only a breach binds: a change breaching a cap first condenses the file, in its item (or one in its `depends_on`, if bigger); a warning only flags it.
-  - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row citing the audit.
+  - Only a breach binds: a change breaching a cap first condenses the file, in its item (or one in its `depends_on`, if the condensing is bigger than one task); a warning only flags it.
+  - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row summarizing the audit.
 - **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** *(provisional)* (`fill`). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task.
 
 ## Testing
@@ -260,7 +260,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
   - L: one finder per dimension, in waves up to the cap
 
   **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
-- **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
+- **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest, not to the inbox.
 - **Re-review severity:** a re-review (commits after a `passed` or `failed` verdict) reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding, and reports an earlier unaccepted Blocking finding still open as Blocking.
 - **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user instead of to fixes.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.

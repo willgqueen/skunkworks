@@ -106,7 +106,7 @@ def next_action(meta, log):
                                                             "PR opened", "waiting on ", "unblocked", "answered"))]
         last = deliver_lines[-1] if deliver_lines else ""
         # Auto-approvals, auto-decisions, standing authorization (docs/criteria.md#gate-policy) and grant waivers
-        # (docs/criteria.md#operating-modes) are reviewed at the PR (local only, the merge report).
+        # (docs/criteria.md#operating-modes) are reviewed at the PR (local only, the merge report; docs/process.md#next-action).
         auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
                    for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"

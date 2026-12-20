@@ -91,7 +91,8 @@ def check_roster(root=ROOT):
     return problems
 
 
-CALL = r"\bthe \*\*([\w-]+)\*\* skill|\bthrough \*\*([\w-]+)\*\*|\bwith \*\*([\w-]+)\*\*"
+NAME = r"\*\*[\w-]+\*\*"
+CALL = rf"\bthe ({NAME}) skill|\bthrough ({NAME}(?:(?:, or |, | or | and ){NAME})*)|\bwith ({NAME})"
 
 
 def check_calls(root=ROOT):
@@ -100,7 +101,8 @@ def check_calls(root=ROOT):
     skills = {p.parent.name: p for p in (root / ".claude/skills").glob("*/SKILL.md")}
     for name, path in sorted(skills.items()):
         body = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(), flags=re.S)
-        calls = {n for m in re.findall(CALL, body) for n in m if n in skills and n != name}
+        found = {n for m in re.findall(CALL, body) for n in re.findall(r"\*\*([\w-]+)\*\*", "".join(m))}
+        calls = {n for n in found if n in skills and n != name}
         row = re.search(r"^\| \*\*Calls\*\* \|(.*)\|$", sections.get(name, ""), re.M)
         if not row:
             if calls:
