@@ -33,7 +33,7 @@ Agents started from the main session run in the background, and their results co
 ## Safety: subagents can't act outward
 
 [`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):
-- **MCP:** blocked unless the full tool name is in [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) or in the local list `~/.claude/skunkworks/mcp-allow/<agent_type>.txt` of that agent type, for client-specific tools that must not be committed ([integrations.md](integrations.md#local-overlays)). Read-only tools only, added through `/integrate`.
+- **MCP:** blocked unless the full tool name is in [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) or in the local list `~/.claude/skunkworks/mcp-allow/<agent_type>.txt` of that agent type (a missing file means the committed list only), for client-specific tools that must not be committed ([integrations.md](integrations.md#local-overlays)). Read-only tools only, added through `/integrate`.
 - **Bash** is parsed, not pattern-matched (quotes, operators, `$(…)`, `bash -c`, `env`/`sudo` wrappers):
   - `git push`, `merge`, `pull` and `send-pack`, git aliases and `GIT_CONFIG_*` overrides are blocked
   - `gh` is read-only: `pr`/`issue`/`run`/`workflow`/`release`/`repo` view, list, diff, checks and status, `search`, and GET-only `gh api`

@@ -109,3 +109,5 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `done` | deliver |
 
 Free-form lines are fine for anything else worth recording.
+
+The board prints a `Log check:` line for an open item whose log breaks this vocabulary: a `revised` after an approval with no `reopened`, a malformed `task` line, fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up.
