@@ -1,0 +1,25 @@
+## p
+
+| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
+|---|---|---|---|---|---|---|---|
+| 001 | blocked | feature | M | deliver | blocked | Resolve the block (tests fail), then resume | you |
+| 059 | dep, blocked | feature | M | define | blocked | Resolve the block (tests fail), then resume | you |
+| 066 | planning gate declined | feature | M | define | blocked | Re-approve or revise (/define) | you |
+| 067 | deliver approval declined | feature | M | deliver | blocked | Re-approve (/deliver) | you |
+| 004 | drafted | feature | L | discover | active | Answer and approve the discover gate | you |
+| 007 | review waiting | feature | M | deliver | active | Merge, or resume /deliver | you |
+| 012 | waiting on you | feature | M | deliver | active | AC3 pending (needs a GPU) | you |
+| 020 | drafted then revised | feature | M | define | active | Answer and approve the define gate | you |
+| 038 | review failed | feature | M | deliver | active | Fix the findings (/deliver), or accept them | you |
+| 048 | review passed after auto-approval | feature | M | deliver | active | Merge, or resume /deliver · review auto-decisions in the PR | you |
+| 049 | waiting to merge under standing authorization | feature | M | deliver | active | merge PR u · review auto-decisions in the PR | you |
+| 050 | waiting to merge after auto-decisions at a manual gate | feature | M | deliver | active | merge PR v · review auto-decisions in the PR | you |
+| 051 | waiting on a host question after auto-decisions | feature | M | deliver | active | answer the host question | you |
+| 052 | local-only waiting to merge under standing authorization | feature | M | deliver | active | merge branch b · review auto-decisions in the merge report | you |
+| 053 | dep, drafted | feature | M | define | active | Answer and approve the define gate · after 031 | you |
+| 060 | parked in define | feature | M | define | active | which store, A or B? | you |
+| 061 | parked then revised | feature | M | define | active | Answer and approve the define gate | you |
+| 062 | deliver wait then other line | feature | M | deliver | active | AC2 pending | you |
+| 063 | deliver parked merge after grant waiver | feature | M | deliver | active | merge once AC2 is checked · review auto-decisions in the merge report | you |
+Problem: projects/p/items/011-k/item.md: no frontmatter
+Problem: projects/p/items/042-baddate/item.md: bad date '2026-02-30'
