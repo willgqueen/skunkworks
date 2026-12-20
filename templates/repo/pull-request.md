@@ -1,10 +1,13 @@
 <!--
 PR description template. A repo's own PR template (.github/pull_request_template.md) overrides it.
-Title: same format as the commit summary.
+Title: same format as the commit summary, without a ticket id.
 Check against "Sensitive content" in docs/criteria.md before opening.
 -->
 ## Summary
 <What this changes and why, in two or three sentences.>
+
+<!-- Only in projects that opt in to the PR ticket line (deliver's step 6); never with a closing keyword (Closes, Fixes). -->
+Ticket: <ids>
 
 ## Changes
 - <One bullet per meaningful change>

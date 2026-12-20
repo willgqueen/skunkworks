@@ -4,7 +4,7 @@ The workspace is the local, gitignored planning area at `workspace/`. Every skil
 
 ## The containment rule
 
-**Nothing from the workspace is ever written into another repo**, including its commit messages, PR text and branch names; item slugs and plain descriptions of the work, including a PR's *Auto-decided* summary, are fine ([sensitive content](criteria.md#building-blocks)). When working on `~/repos/foo`, skills read foo's code and may change foo's code, but specs, plans, notes, findings and logs go to `workspace/projects/foo/`. Target repos only receive the deliverable itself: code, tests, and the docs that belong to that codebase.
+**Nothing from the workspace is ever written into another repo**, including its commit messages, PR text and branch names; item slugs and plain descriptions of the work, including a PR's *Auto-decided* summary, are fine ([sensitive content](criteria.md#building-blocks)). In a project that [opts in](#tickets), so are the item's ticket ids on the PR's `Ticket:` line and in commit subjects the repo requires, and nowhere else. When working on `~/repos/foo`, skills read foo's code and may change foo's code, but specs, plans, notes, findings and logs go to `workspace/projects/foo/`. Target repos only receive the deliverable itself: code, tests, and the docs that belong to that codebase.
 
 Claude Code always runs from the skunkworks root, so skills refer to the workspace by the relative path `workspace/`. Target repos are reached as additional directories.
 
@@ -52,9 +52,20 @@ A `<slug>` is kebab-case, 1–5 words: lowercase letters and digits joined by si
 
 ## Items
 
-Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`, in place of epic, feature, ticket and spike) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
+Every unit of work is an **item**, with the same folder shape whatever its size. Its `kind` (`initiative`, `feature`, `task` or `investigation`; tracker levels map as [Tickets](#tickets) says) is set by [criteria.md](criteria.md#kind). Nesting is done with the `parent` field, not nested folders, so items stay flat and easy to find.
 
 The `item.md` frontmatter is defined by [templates/workspace/item.md](../templates/workspace/item.md). Its `risk:` holds `none` or the [risk areas](criteria.md#building-blocks) the item touches: new-item sets `none` on S items, and define sets it on the rest.
+
+## Tickets
+
+An item can link to tickets in an external tracker:
+
+- **Ticket ids:** item.md's `tickets: [ABC-1, ABC-2]`. An id is letters, digits, `.`, `-` and `_`. `#` is excluded because ` #` starts a frontmatter comment, and `/` because it's reserved for a cross-project `<project>/<id>` form, so GitHub's `#12` is written `GH-12`. The board shows the ids and reports bad ones as problems.
+- **Story ids:** a deliver.md task line can end with `(story: <id>)`. Ticking keeps it; commits and the changelog leave it out.
+- **Ticket levels:** by default an `initiative` maps to an epic, a `feature` to a story, a `task` to a task or sub-task, and an `investigation` to a spike. A `## Ticket hierarchy` section in project.md overrides this.
+- **Opt-in:** `- PR ticket line: yes` in *Ticket hierarchy* lets [deliver](../.claude/skills/deliver/SKILL.md) put the ids on the PR's `Ticket:` line, and in commit subjects when the repo requires them.
+
+No skill writes to a tracker: updating tickets stays the user's step, or is done on request.
 
 ## Phase docs
 
