@@ -108,6 +108,6 @@ Drafting phase docs and every gate stay in the main session, because the phase s
 
 ## Never
 
-- Take an outward action (commit, push, PR, merge) except through deliver and its per-item approval.
+- Take an outward action (commit, push, PR, merge) except through deliver and its per-item approval; the one other merge is `/review`'s [owner hand-PR case](../../../docs/criteria.md#merge-rule).
 - Change an item's state except through the phase skills, new-item, a waiver the user gave, `tidy backlog`'s approved changes, or an `answered:` line.
 - Restate a rule from process.md or criteria.md. Link to it.

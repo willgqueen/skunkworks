@@ -43,7 +43,7 @@ Agents started from the main session run in the background, and their results co
 - **Files:** `.env*` files (except `*.example` names, such as `.env.local.example`) can't be read; the live checkout's `.claude/hooks/`, `.claude/agents/` and `.claude/settings*.json`, and any `.git/config` or `.git/hooks/`, and the user-level `~/.claude` itself, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json` and `~/.claude.json`, can't be written (symlinks and their targets included, checked as written and env-expanded). Worktree copies stay editable, so deliver can build skunkworks itself.
 - Unreadable input, a missing python3, or any hook error blocks.
 
-Main-session calls exit immediately, so deliver can still push and merge after its per-item approval.
+Main-session calls exit immediately, so deliver can still push and merge after its per-item approval, and review can merge an owner's hand PR ([merge rule](criteria.md#merge-rule)).
 
 **It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell at all: only `implementer`, which never sees web pages, MCP results or PR text. The guard catches its mistakes. Full containment would need the Claude Code sandbox, which is off.
 

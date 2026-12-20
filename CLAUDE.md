@@ -32,7 +32,7 @@ The control center for orchestrating software work (ideation → planning → ar
 - Build bottom-up: a new composite workflow should call existing skills, not duplicate them.
 - Skills that create workspace files start from `templates/workspace/`.
 - Every change updates the docs it affects, in the same change, and passes `python3 -I scripts/test.py` (unit tests, skills lint, docs check, leak check) before it's committed. [docs/contributing.md](docs/contributing.md) is the guide.
-- Every PR Claude opens gets a full `/review` pass at its head, and after every later push, before it's reported ready or merged ([criteria.md](docs/criteria.md#merge-rule)).
+- Reviewing and merging PRs follows the [merge rule](docs/criteria.md#merge-rule).
 - **Reviews are exhaustive.** Any review, audit or verification covers its whole scope and reports coverage; partial work is reported as incomplete ([criteria.md](docs/criteria.md#complete-coverage)).
 - Skills never define their own thresholds or conditions. They link to [docs/criteria.md](docs/criteria.md), so calibrating it updates every skill.
 

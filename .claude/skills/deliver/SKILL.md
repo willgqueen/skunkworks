@@ -101,7 +101,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
   - log `- <date>: PR opened <url>`
 - **Local only:** no push or PR. The review covers the branch diff. If the log has those lines, give the auto-decided summary (same rules) in step 7's merge-ready report.
 - **Review:** run the **review** skill on the item (`<project> <id>`). It appends to deliver.md *Review* and logs its [verdict](../../../docs/review-rubric.md#verdict). No PR is reported ready or merged before a full review at its final pushed head ([merge rule](../../../docs/criteria.md#merge-rule)).
-  - If the verdict is `incomplete`, run `/review` again, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); if it's still incomplete, stop and log `waiting on you: review incomplete (<what's missing>)`. An incomplete review never counts toward the merge rule.
+  - If the verdict is `incomplete`, run `/review` again, up to the [re-run limit](../../../docs/criteria.md#complete-coverage); if it's still incomplete, stop and log `waiting on you: review incomplete (<what's missing>)`.
   - If the review's `review_status.py required` or `post` fails, log `- <date>: waiting on you: review status not posted: <reason>` and stop; nothing merges. Once the cause is fixed, re-run only review's *Status* step (`review_status.py required`, then `post` where it prints `yes` or merge policy is `auto`) with the verdict line already logged for that head; no new review.
   - **Round cap:** when the latest verdict is `failed`, no `review cap reached` line follows it, and `review_rounds` (`python3 -I scripts/board.py --item <project>/<id>`) has reached the [review round cap](../../../docs/criteria.md#agents-and-parallelism), start no fix tasks: append each of that round's Non-blocking findings in *Review* to `workspace/inbox.md` as `- <file:line>: <issue> scope:<project>/<id> on:<date> from:<project>/<id>`, log `- <date>: waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (`<n>` from the verdict) and stop. Before the user answers, a re-run puts that question as [Park or ask](../../../docs/process.md#park-or-ask) says, logging and sending nothing again. Their answer goes to the next bullets; a later `failed` round checks the cap again.
   - Fix Blocking findings as extra tasks through step 4, or record the user's explicit acceptance.
@@ -111,7 +111,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 ## 7. Merge and close
 
 **Merge:** if the [merge rule](../../../docs/criteria.md#merge-rule) allows it (the policy's `merge`), merge:
-- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule) with `-R <owner/repo>` from the `PR opened <url>` line, pinned to the reviewed head sha. If GitHub refuses, report its reason, log `- <date>: waiting on you: merge refused: <reason>` and stop; never retry with other flags.
+- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule), with the repo from the `PR opened <url>` line. If GitHub refuses, log `- <date>: waiting on you: merge refused: <reason>` and stop.
 - **Local only:** merge into the default branch in the user's checkout. Do this only if that checkout is on the default branch and clean; otherwise ask.
 
 Log `- <date>: merged <sha> (autonomous)`.
