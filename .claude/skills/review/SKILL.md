@@ -46,7 +46,7 @@ Re-run finders on what's missing, up to the re-run limit in [criteria.md](../../
 
 ## 4. Refute
 
-Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops, and any candidate it didn't account for.
+Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, drop it.
 
 ## 5. Merge and report
 
