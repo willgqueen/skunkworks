@@ -1393,8 +1393,8 @@ class RunStop(unittest.TestCase):
 
     def test_defaults_when_missing(self):
         missing = self.criteria.parent / "none.md"
-        self.assertEqual(board.run_limits(missing), [3, 5, 4])
-        self.assertEqual(self.stop(hours=4, criteria=missing), "4 h since the grant started")
+        self.assertEqual(board.run_limits(missing), [3, 15, 12])
+        self.assertEqual(self.stop(hours=12, criteria=missing), "12 h since the grant started")
 
 
 class Leftovers(unittest.TestCase):

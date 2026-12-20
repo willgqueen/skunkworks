@@ -31,8 +31,8 @@ PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|r
 RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
-RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 5),
-              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 4))
+RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 15),
+              (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
 
 
 def item_paths(workspace, archived=True):
