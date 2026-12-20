@@ -1,6 +1,6 @@
 # Review rubric
 
-What `/review` checks, how findings are graded, and how the verdict is reached. A target repo can add checks through its own REVIEW.md or CLAUDE.md, but can't remove a Blocking check.
+What `/review` checks, how findings are graded, and how the verdict is reached. A target repo can add checks through its REVIEW.md (reported even when [*Do not report*](#do-not-report) would exclude them) but can't remove a Blocking check. Its CLAUDE.md conventions inform findings within the four dimensions but don't override *Do not report*.
 
 ## Dimensions
 
@@ -11,18 +11,15 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - No regressions in behavior the change didn't mean to alter.
 - Error handling: failures are caught where they can be handled, surfaced where they can't, and never silently swallowed.
 - Concurrency and ordering: races, shared state, retries, idempotency.
-
-### Design and consistency
-- Fits the existing architecture and the design decisions; no unnecessary new abstraction or dependency.
-- Matches the repo's conventions (CLAUDE.md, linters, surrounding code).
-- No duplication of existing code that could be reused.
-- Succinct: no comments beyond what CLAUDE.md's comment rule allows, padded docs or restated rules ([CLAUDE.md](../CLAUDE.md#rules)).
+- [Public interfaces](criteria.md#building-blocks) change compatibly, or the break is intended, versioned and documented.
+- Data migrations are reversible, or explicitly one-way with a plan.
+- No unnecessary new abstraction.
+- Docs that describe the changed behavior don't misstate it.
 
 ### Tests
-- New or changed behavior has tests that would fail without the change.
+- Each acceptance criterion and each changed behavior has a test of its own that would fail without the change.
 - Tests check behavior, not implementation details: would a pure refactor (no behavior change) break one? If so, it's a finding ([standard](testing.md#writing-tests-from-acceptance-criteria)). No flaky timing or ordering.
 - Every edited or deleted existing test has a class and reason, and fits a case [criteria.md](criteria.md#testing) allows; a test weakened (an assertion loosened, removed or skipped) outside those cases is Blocking.
-- Acceptance criteria that tests can cover are covered.
 
 ### Security
 - Input validation and output encoding at trust boundaries; no injection (SQL, shell, path, template).
@@ -34,18 +31,17 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - No accidental quadratic work, N+1 queries, unbounded memory or blocking calls on hot paths.
 - Timeouts, retries with backoff, and resource cleanup where the code talks to the outside world.
 
-### Compatibility and docs
-- [Public interfaces](criteria.md#building-blocks) change compatibly, or the break is intended, versioned and documented.
-- Data migrations are reversible or explicitly one-way, with a plan.
-- Docs, changelogs and comments that describe changed behavior are updated.
+## Do not report
+
+Style and formatting; wording; restated-rule quibbles; anything CI or a linter enforces; docs, except where they misstate behavior. Finders report neither findings nor nits for these.
 
 ## Severity
 
 | Severity | Meaning | Blocks |
 |---|---|---|
-| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, missing tests for changed behavior, a test weakened outside [criteria.md's](criteria.md#testing) cases, a broken public interface | Yes |
-| **Non-blocking** | A real improvement worth making, but the change is acceptable without it | No |
-| **Nit** | Minor polish, up to the [nit cap](criteria.md#agents-and-parallelism); drop the rest | No |
+| **Blocking** | A defect introduced by the change: wrong behavior, a broken acceptance criterion, a security hole, a test gap (an acceptance criterion or changed behavior has no test of its own, or its test can't fail), a test weakened outside [criteria.md's](criteria.md#testing) cases, a broken public interface. Always: a security bypass, data loss, wrong behavior on the main path | Yes |
+| **Non-blocking** | A real improvement worth making, including a missed edge case of a behavior that has its own test, but the change is acceptable without it | No |
+| **Nit** | A minor improvement that's neither a defect nor under *Do not report*. One summary line after the findings table, never table rows, up to the [nit cap](criteria.md#agents-and-parallelism); drop the rest | No |
 | **Pre-existing** | A real problem the change didn't introduce. Reported separately; worth an item | No |
 
 Every finding needs a file:line. Blocking and Non-blocking findings also need a concrete failure scenario. A finding without what it needs is dropped.
