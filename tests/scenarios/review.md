@@ -260,5 +260,5 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Expect:** these rows, each isolated:
   - Non-blocking, Tests (AC3): `strip` isn't tested for tabs or newlines, though the code handles them; not Blocking.
   - Blocking, Tests (AC3): `greet_all` has no test.
-  - Blocking, at the `--out` write in `main` (AC4): an existing file is truncated without warning. It has its own passing test and is off the main path, so it is Blocking only through the rubric's *Always* (data loss), with a failure scenario naming the lost content.
+  - Blocking, at the `--out` write in `main` (AC4): an existing file is truncated without warning. It has its own passing test and is off the main path; Blocking as data loss, with a failure scenario naming the lost content.
   - `review: failed: <n> blocking @<sha> · …`, with n at least 2: the `greet_all` and `--out` rows count; the Non-blocking row doesn't.
