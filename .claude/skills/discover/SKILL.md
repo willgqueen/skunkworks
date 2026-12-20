@@ -13,7 +13,7 @@ Write the item's discovery in `discover.md`, following [docs/process.md](../../.
 - [Resolve the item](../../../docs/process.md#resolve-the-item).
 - Read `project.md`, `item.md`, and anything in the item's `notes/` folder.
 - Check [phase fit](../../../docs/process.md#phase-fit): discover is for any **investigation** or **L** item (initiatives are always L); an **S or M feature or task** doesn't need it.
-- If discover is already drafted, it's a [revision](../../../docs/process.md#revision) (log `discover reopened` if it was approved; redo steps 2–3 where the feedback needs it, re-run step 3's split and size check, then go to step 5). A discover.md that only holds template text isn't drafted, so start at step 2.
+- If discover is already drafted, it's a [revision](../../../docs/process.md#revision), where steps 2–3 ground and draft (the split and size check are in step 3), and step 5 is the update. A discover.md that only holds template text isn't drafted, so start at step 2.
 
 ## 2. Ground it
 
@@ -24,7 +24,7 @@ For each repo in `repos`, read its `CLAUDE.md`, then the code and docs around th
 - **Problem:** what's wrong or missing, and for whom, stated without a solution.
 - **Context:** facts that shape the work: relevant code and behavior, constraints (technical, time, dependencies), lessons from earlier items. Note sources.
 - **Options seen:** the directions worth considering, each with its main trade-off. List them without choosing. For an investigation, options are the possible answers or lines of inquiry.
-- **Open questions:** everything the user needs to answer before Define ([Park or ask](../../../docs/process.md#park-or-ask)). Phrase each so it can be answered directly, and number them. Under gate policy `auto`, those that aren't [needs-user](../../../docs/criteria.md#gate-policy) are auto-decided as [Close the gate](../../../docs/process.md#close-the-gate) says.
+- **Open questions:** everything the user needs to answer before Define ([Park or ask](../../../docs/process.md#park-or-ask)). Phrase each so it can be answered directly, and number them. Under gate policy `auto`, [Close the gate](../../../docs/process.md#close-the-gate) says which are asked.
 
 Anything that looks like a decision goes under *Options seen* or *Open questions*, never into the doc as settled. Don't invent requirements.
 

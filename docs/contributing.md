@@ -60,9 +60,7 @@ Scripts live in `scripts/`. They use python3 and the standard library only, and 
 
 ## Recording the change
 
-Deliver regenerates the changelog before every push of a skunkworks item (`python3 -I scripts/ledger.py --changelog --item <id>`). It lists done or merged items plus the item being delivered, so unmerged items stay out, and refuses to write lines that look sensitive.
-
-With `--item`, it runs in the item's worktree and writes nothing if a commit since deliver.md's base sha (other than generated-only ones) has no `task <n> committed` line in the item's log, or if it prints `can't check: <why>`. Log the missing task lines, or fix the cause, then regenerate.
+Deliver [regenerates the changelog and runs `test.py`](../.claude/skills/deliver/SKILL.md#6-publish-and-review) before every push of a skunkworks item.
 
 ## Reviewing a change
 
