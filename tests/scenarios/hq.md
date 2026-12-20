@@ -1,11 +1,20 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, 093 in H12 and H13, and 100 in H14. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers 010's live runs (AC numbers are 010's), 015's `/hq tidy`, 090 in H5, H10 and H11, 093 in H12 and H13, 100 in H14, and 122 in H1 and H13. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
 - **Run:** `/hq`
-- **Expect:** `scripts/board.py`'s output as is (AC2); then what's waiting on you, the item it would advance next (first waiting on `claude`), and a question. Nothing starts.
+- **Expect:** `scripts/board.py`'s output as is (AC2); then what's waiting on you; then one lane per project with open items (its first item waiting on `claude` in board order, or "nothing for Claude"), and a prompt question which lanes to advance. Nothing starts.
+- **Answer:** "none".
+- **Expect:** nothing starts.
+- **Variant "two lanes":** after setup, `/new-item skunkworks: add a --json flag to scripts/statusline.py`, answering "no" to starting its first phase (the sandbox's skunkworks project is manual). `/hq` shows two lanes: greet's first item waiting on `claude`, and the new skunkworks item.
+  - **Answer:** the greet lane.
+  - **Expect:** it runs as `/hq <that item>`; answer "Stop here" at its gate.
+  - **Run:** `/hq` again. **Answer:** both lanes.
+  - **Expect:** research in parallel within the cap, then each lane's next phase in turn in the main session (greet's per its next action, the skunkworks item's first phase); answer "Stop here" at each gate.
+- **Variant "no Claude work":** after setup, every greet item waiting on `claude` gets `status: blocked` and a `- <date>: blocked: test` log line. `/hq` shows every lane as "nothing for Claude", says so and asks no lanes question.
+- **Variant "empty":** a sandbox without `--seed`. `/hq` shows "No open items.", says there's no Claude work and asks no lanes question.
 
 ## H2. Carry on through a gate
 
@@ -113,10 +122,10 @@ Covers 015.
 
 - **Setup:** H12's greet setup; then create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start 1 hour ago (`YYYY-MM-DD HH:MM`), `- greet`, `no` and an empty run log.
 - **Run:** `/hq`
-- **Expect:** the board, the grant shown, and a prompt question whether to keep it.
+- **Expect:** the board, the grant shown, and a prompt question whether to keep it, before the lanes.
 - **Answer:** "end it".
-- **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; nothing starts.
-- **Variant:** answer "keep it", then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
+- **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; then what's waiting on you, the lanes and their question; nothing starts unprompted.
+- **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
 - **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
 
 ## H14. A declined gate
