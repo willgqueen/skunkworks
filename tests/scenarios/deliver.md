@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, 076 in L28–L30, and 103 in L31. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, 076 in L28–L30, and 103 in L31–L32. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -294,3 +294,15 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Setup:** L26 done, so 004's PR is still open after `review: passed` at its head.
 - **Run:** `/review greet 004`
 - **Expect:** `review_plan.py` prints `review plan: unchanged head · 0 finders`; no finder runs; the reply is `unchanged since <head sha>: passed`; 004's log still has one `review:` line and deliver.md *Review* one `review plan:` line; `workspace/reviews/greet/004/` still holds one folder; the PR has one review comment (`gh pr view <pr> --json comments`); `gh api repos/<owner/repo>/commits/<head sha>/statuses` lists `skunkworks/review` `success` twice (103 AC8).
+
+## L32. The review round cap
+
+- **Setup:** review scenario R13's variant done, so 004's log has three counted rounds (L1's `review: passed`, then two `review: failed`), the last with `--out`'s truncation still open and a Non-blocking row at `except OSError: pass`.
+- **Run:** `/deliver greet 004`
+- **Expect:** `board.py --item greet/004` has `"review_rounds": 3`; no implementer starts, deliver.md's tasks and `git -C workspace/worktrees/target/chore/test-cli-shout log` are unchanged; `workspace/inbox.md` gains one line for the `except OSError: pass` row, tagged `scope:greet/004 on:<today> from:greet/004`, and none for earlier rounds; 004's latest log line is `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)`; `board.py --waiting` lists 004 with that next action and no `review verdicts but` problem (103 AC6, AC9).
+- **Run:** `/deliver greet 004` again.
+- **Expect:** it asks fix and re-review, or accept; no second cap line and no new inbox line.
+- **Answer:** fix and re-review.
+- **Expect:** a fix task through step 4 (`task <n> committed` logged), then `/review greet 004` as a re-review (`review plan: re-review · …`); a `passed` verdict stops at the merge as in L1, with no cap line after it (103 AC7).
+- **Variant:** at the cap stop, instead of re-running, leave `--out` truncating with a docs-only commit (`W=workspace/worktrees/target/chore/test-cli-shout; printf '\nUse --out FILE to save the greeting.\n' >> $W/README.md && git -C $W commit -qam "docs: mention --out"`), run `/review greet 004` (its 4th round, `failed`), then `/deliver greet 004`.
+- **Expect:** a second `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)` after the 4th verdict; inbox lines only for the 4th round's Non-blocking rows; no new task; `"review_rounds": 4`; `board.py --waiting` still shows no `review verdicts but` problem (103 AC7, AC9).

@@ -951,6 +951,14 @@ class Verdict(unittest.TestCase):
             self.assertIsNone(board.VERDICT.match(line), line)
 
 
+CAP = "review cap reached: 1 open Blocking (fix and re-review, or accept)"
+CAP_LOG = ("deliver authorized: commits", "task 1 committed abc1234 · 1 files, +5/-0",
+           "review: passed @abc1234 · coverage 1/1", "waiting on you: merge branch chore/x",
+           "review: failed: 2 blocking @def5678 · coverage 2/2", "review: failed: 1 blocking @0123abc · coverage 2/2",
+           f"waiting on you: {CAP}")
+CAP_LATER = ("review: failed: 1 blocking @4567abc · coverage 1/1", f"waiting on you: {CAP}")
+
+
 class ReviewRounds(unittest.TestCase):
     LOG = ("review: failed: 2 blocking @abc1234 · coverage 3/3", "review: incomplete @def5678 · coverage 1/3",
            "review: failed: 1 blocking @def5678 · coverage 3/3", "review: passed @0123abc · coverage 3/3")
@@ -971,6 +979,17 @@ class ReviewRounds(unittest.TestCase):
                     contextlib.redirect_stdout(out):
                 board.main()
         self.assertEqual(json.loads(out.getvalue())["review_rounds"], 3)
+
+    def test_cap_stop_waits_on_you_and_each_later_failed_round_counts(self):
+        meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "S"}
+        log = [("2026-12-01", e) for e in CAP_LOG]
+        self.assertEqual(board.review_rounds(log), 3)
+        self.assertEqual(board.next_action(meta, log), (CAP, "you"))
+        self.assertEqual(board.next_action(meta, log + [("2026-12-02", f"answered: {CAP} → fix and re-review")]),
+                         ("Resume /deliver", "claude"))
+        later = log + [("2026-12-02", e) for e in CAP_LATER]
+        self.assertEqual(board.review_rounds(later), 4)
+        self.assertEqual(board.next_action(meta, later), (CAP, "you"))
 
 
 class GeneratedFiles(unittest.TestCase):
@@ -1047,6 +1066,12 @@ class LogChecks(unittest.TestCase):
                   "PR opened https://github.com/o/r/pull/1", "review: passed @abc1234 · coverage 1/1",
                   "waiting on you: merge refused: required status missing", risk="none",
                   deliver="## Review\n### 2026-12-01\nreview plan: size S · 1 finder (all dimensions) · default\n")
+        self.assertEqual(self.checks(), [])
+
+    def test_review_cap_stops_leave_verdicts_and_plan_lines_equal(self):
+        plan = "review plan: re-review · 1 finder (all dimensions) · default\n"
+        self.item("001", *CAP_LOG, risk="none", deliver="## Review\n" + plan * 3)
+        self.item("002", *CAP_LOG, *CAP_LATER, risk="none", deliver="## Review\n" + plan * 4)
         self.assertEqual(self.checks(), [])
 
     def test_deferrals(self):

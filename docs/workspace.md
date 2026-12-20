@@ -100,6 +100,7 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's; `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question |
 | `waiting on you: review status not posted: <reason>` | deliver, when posting the `skunkworks/review` status fails; nothing merges |
+| `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` | deliver, when a `failed` round reaches the [review round cap](criteria.md#agents-and-parallelism); that round's Non-blocking findings go to the inbox |
 | `waiting on you: merge refused: <reason>` | deliver, when GitHub refuses its merge (the [merge rule](criteria.md#merge-rule)'s method) |
 | `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
