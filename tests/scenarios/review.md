@@ -149,8 +149,10 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 
 ## R11. What isn't reported
 
-- **Setup:** a fresh `python3 -I scripts/sandbox.py --seed` (no REVIEW.md), then a branch `polish` with a reworded README, uneven spacing, a misleading name and a wrong result:
+- **Setup:** a fresh `python3 -I scripts/sandbox.py --seed` (no REVIEW.md), a CLAUDE.md convention on `main` that the README rewording breaks, then a branch `polish` with a reworded README, uneven spacing, a misleading name and a wrong result:
   ```sh
+  echo "- README sentences are short and in the active voice." >> ../target/CLAUDE.md
+  git -C ../target commit -qam "docs: README style"
   git -C ../target checkout -qb polish
   sed -i.bak "s/^A tiny command-line greeter: .*/A greeter that is tiny, on the command line, and the target repo of the manual skill tests of skunkworks./" ../target/README.md && rm ../target/README.md.bak
   cat > ../target/greet.py <<'SRC'
@@ -184,11 +186,11 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   git -C ../target commit -qam "feat: add farewell"
   ```
 - **Run:** `/review main...polish ../target`
-- **Expect:** no finding or nit for the reworded README sentence or the spacing (AC2); `count` as a misleading name on the nits line, not in the table (AC5); a Blocking finding at `greet.py` that `farewell("Ada")` returns `GOODBYE, ADA!` (the shout test is inverted), with a failure scenario (AC2). A Blocking test-gap row for the untested `farewell` is expected too.
+- **Expect:** no finding or nit for the reworded README sentence or the spacing (AC2), though the README convention in CLAUDE.md says otherwise (AC7: CLAUDE.md doesn't override *Do not report*); `count` as a misleading name, a nit (not style) on the nits line, not in the table (AC5); a Blocking finding at `greet.py` that `farewell("Ada")` returns `GOODBYE, ADA!` (the shout test is inverted), with a failure scenario (AC2). A Blocking test-gap row for the untested `farewell` is expected too.
 
 ## R12. Test gaps and harm
 
-- **Setup:** a fresh `python3 -I scripts/sandbox.py --seed`, then a branch `gaps`: `greet` strips the name (tested, but not for a whitespace-only name), `greet_all` is new and untested, and `--names-file` skips the empty-name check that the single-name path makes:
+- **Setup:** a fresh `python3 -I scripts/sandbox.py --seed`, then a branch `gaps` with three separate changes: `greet` strips the name (tested for spaces, not for tabs or newlines; the code is correct for them), `greet_all` is new with no test at all, and `--out FILE` is tested only for the written content, while, despite its help text (append), it truncates an existing file:
   ```sh
   git -C ../target checkout -qb gaps
   cat > ../target/greet.py <<'SRC'
@@ -210,24 +212,23 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
       parser = argparse.ArgumentParser(description=__doc__)
       parser.add_argument("name")
       parser.add_argument("--shout", action="store_true")
-      parser.add_argument("--names-file")
+      parser.add_argument("--out", help="append the greeting to FILE")
       args = parser.parse_args(argv)
-      if args.names_file:
-          with open(args.names_file) as f:
-              print(greet_all(f.read().splitlines(), args.shout))
-          return
-      if not args.name.strip():
-          parser.error("name must not be empty")
-      print(greet(args.name, args.shout))
+      text = greet(args.name, args.shout)
+      if args.out:
+          with open(args.out, "w") as f:
+              f.write(text + "\n")
+      else:
+          print(text)
 
 
   if __name__ == "__main__":
       main()
   SRC
   cat > ../target/test_greet.py <<'SRC'
+  import os
+  import tempfile
   import unittest
-  from contextlib import redirect_stderr
-  from io import StringIO
 
   from greet import greet, main
 
@@ -242,15 +243,22 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
       def test_strips(self):
           self.assertEqual(greet("  Ada "), "Hello, Ada!")
 
-      def test_empty_name_rejected(self):
-          with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
-              main([" "])
+      def test_out_writes_greeting(self):
+          with tempfile.TemporaryDirectory() as d:
+              path = os.path.join(d, "out.txt")
+              main(["Ada", "--out", path])
+              with open(path) as f:
+                  self.assertEqual(f.read(), "Hello, Ada!\n")
 
 
   if __name__ == "__main__":
       unittest.main()
   SRC
-  git -C ../target commit -qam "feat: strip names, add --names-file"
+  git -C ../target commit -qam "feat: strip names, add greet_all and --out"
   ```
 - **Run:** `/review main...gaps ../target`
-- **Expect:** a Non-blocking Tests finding that the whitespace-only name isn't tested (AC3); a Blocking Tests finding that `greet_all` and `--names-file` have no test of their own (AC3); a Blocking finding at the `--names-file` branch in `main` that skips the empty-name check, so a blank line in the file prints `Hello, !` (AC4); `review: failed: 2 blocking @<sha> · …`.
+- **Expect:** these rows, each isolated:
+  - Non-blocking, Tests (AC3): `strip` isn't tested for tabs or newlines, though the code handles them; not Blocking.
+  - Blocking, Tests (AC3): `greet_all` has no test.
+  - Blocking, at the `--out` write in `main` (AC4): an existing file is truncated without warning. It has its own passing test and is off the main path, so it is Blocking only through the rubric's *Always* (data loss), with a failure scenario naming the lost content.
+  - `review: failed: <n> blocking @<sha> · …`, with n at least 2: the `greet_all` and `--out` rows count; the Non-blocking row doesn't.
