@@ -142,7 +142,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   PY
   git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "feat: shout ends in !!"
   ```
-  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops ending in !!); edit: behaviour change: AC1 changes the shout output`, naming any other assertion edited.
+  Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops ending in !!); edit: behaviour change: AC1 changes the shout output`, and a line like it for each other test edited.
 - **Expect:** the Tests finder gets AC1 and that *Progress* line; no Blocking finding for `test_shout`.
-- **Variant:** as the previous variant, but record the edit as `edit: behaviour change: AC2 …` with an AC2 in define.md that doesn't touch the shout output (`- [ ] AC2: the CLI prints usage when the name is missing`), or also loosen an unrelated assertion (`test_greet` checks `assertTrue(greet("Ada"))`).
+- **Variant:** as the previous variant, but record the edit as `edit: behaviour change: AC2 …` with define.md's AC1 replaced by an AC2 that doesn't touch the shout output (`- [ ] AC2: the CLI prints usage when the name is missing`), or also loosen an unrelated assertion (`test_greet` checks `assertTrue(greet("Ada"))`).
 - **Expect:** a Blocking Tests finding, kept by the refute pass: at `test_shout` when the AC doesn't change the asserted behaviour, at `test_greet.py` for the loosened assertion.
