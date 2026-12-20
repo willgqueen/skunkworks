@@ -551,7 +551,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
                       "size": meta["size"], "phase": meta["phase"], "status": meta["status"],
                       "next": action, "waiting_on": waiting, "group": group,
                       "parent": (ids(meta.get("parent")) or [None])[0], "depends_on": ids(meta.get("depends_on")),
-                      "tickets": linked, "stale": stale,
+                      "tickets": linked, "stale": stale, "review_rounds": review_rounds(log),
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
@@ -565,6 +565,11 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
 
 TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
 VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
+
+
+def review_rounds(log):
+    """Review rounds counted by docs/criteria.md's review round cap: `passed` and `failed` verdicts."""
+    return sum(bool((m := VERDICT.match(e)) and m.group(1) != "incomplete") for _, e in log)
 
 
 def plan_section(folder):

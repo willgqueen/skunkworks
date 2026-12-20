@@ -46,6 +46,8 @@ Style and formatting; wording; restated-rule quibbles; anything CI or a linter e
 
 Every finding needs a file:line. Blocking and Non-blocking findings also need a concrete failure scenario. A finding without what it needs is dropped.
 
+A re-review reports only what [re-review severity](criteria.md#agents-and-parallelism) allows.
+
 ## Verdict
 
 - `review: passed @<sha> · coverage <covered>/<total>`: every file covered by every applicable dimension, and no Blocking findings at the reviewed head.

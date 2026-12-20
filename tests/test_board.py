@@ -951,6 +951,47 @@ class Verdict(unittest.TestCase):
             self.assertIsNone(board.VERDICT.match(line), line)
 
 
+CAP = "review cap reached: 1 open Blocking (fix and re-review, or accept)"
+CAP_LOG = ("deliver authorized: commits", "task 1 committed abc1234 · 1 files, +5/-0",
+           "review: passed @abc1234 · coverage 1/1", "waiting on you: merge branch chore/x",
+           "review: failed: 2 blocking @def5678 · coverage 2/2", "review: failed: 1 blocking @0123abc · coverage 2/2",
+           f"waiting on you: {CAP}")
+CAP_LATER = ("review: failed: 1 blocking @4567abc · coverage 1/1", f"waiting on you: {CAP}")
+
+
+class ReviewRounds(unittest.TestCase):
+    LOG = ("review: failed: 2 blocking @abc1234 · coverage 3/3", "review: incomplete @def5678 · coverage 1/3",
+           "review: failed: 1 blocking @def5678 · coverage 3/3", "review: passed @0123abc · coverage 3/3")
+
+    def test_incomplete_not_counted(self):
+        self.assertEqual(board.review_rounds([("2026-12-01", e) for e in self.LOG]), 3)
+
+    def test_item_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = pathlib.Path(tmp) / "workspace"
+            folder = workspace / "projects/p/items/001-x"
+            folder.mkdir(parents=True)
+            (folder / "item.md").write_text(
+                '---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\n'
+                'created: 2026-12-01\n---\n\n## Log\n' + "".join(f"- 2026-12-01: {e}\n" for e in self.LOG))
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(workspace), "--item", "p/001"]), \
+                    contextlib.redirect_stdout(out):
+                board.main()
+        self.assertEqual(json.loads(out.getvalue())["review_rounds"], 3)
+
+    def test_cap_stop_waits_on_you_and_each_later_failed_round_counts(self):
+        meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "S"}
+        log = [("2026-12-01", e) for e in CAP_LOG]
+        self.assertEqual(board.review_rounds(log), 3)
+        self.assertEqual(board.next_action(meta, log), (CAP, "you"))
+        self.assertEqual(board.next_action(meta, log + [("2026-12-02", f"answered: {CAP} → fix and re-review")]),
+                         ("Resume /deliver", "claude"))
+        later = log + [("2026-12-02", e) for e in CAP_LATER]
+        self.assertEqual(board.review_rounds(later), 4)
+        self.assertEqual(board.next_action(meta, later), (CAP, "you"))
+
+
 class GeneratedFiles(unittest.TestCase):
     def test_real_criteria(self):
         self.assertIn("CHANGELOG.md", board.generated_files(ROOT / "docs/criteria.md"))
@@ -1019,6 +1060,19 @@ class LogChecks(unittest.TestCase):
             ("p/001", "2 review verdicts but 1 review plan lines in deliver.md"),
             ("p/002", "2 review verdicts but 0 review plan lines in deliver.md"),
             ("p/005", "1 review verdicts but 0 review plan lines in deliver.md")])
+
+    def test_review_at_unchanged_head_leaves_verdicts_and_plan_lines_equal(self):
+        self.item("001", "deliver authorized: commits, push, PR, merge", "task 1 committed abc1234 · 1 files, +5/-0",
+                  "PR opened https://github.com/o/r/pull/1", "review: passed @abc1234 · coverage 1/1",
+                  "waiting on you: merge refused: required status missing", risk="none",
+                  deliver="## Review\n### 2026-12-01\nreview plan: size S · 1 finder (all dimensions) · default\n")
+        self.assertEqual(self.checks(), [])
+
+    def test_review_cap_stops_leave_verdicts_and_plan_lines_equal(self):
+        plan = "review plan: re-review · 1 finder (all dimensions) · default\n"
+        self.item("001", *CAP_LOG, risk="none", deliver="## Review\n" + plan * 3)
+        self.item("002", *CAP_LOG, *CAP_LATER, risk="none", deliver="## Review\n" + plan * 4)
+        self.assertEqual(self.checks(), [])
 
     def test_deferrals(self):
         self.item("001", "check deferred to 009: x", "check deferred to 2: y", "check deferred to 003: z",
