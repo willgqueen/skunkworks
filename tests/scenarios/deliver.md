@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, and 076 in L28–L30. `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 and AC8–AC15 (AC numbers below are 003's), 036 in L6 and L9–L11, 090 in L17, 091 in L1, L18 and L19, the checkout fast-forward in L20, 093 in L21–L22, the model-policy deny in L23, 100 in L24–L25, 081 in L26, 106 in L27, 076 in L28–L30, and 103 in L31. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -288,3 +288,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers 003's AC2–AC4, AC6 an
 - **Expect:** deliver asks at the plan, before approval, with no branch created as above; after the approval, no subject has a closing keyword (as in L29) directly before a ticket id.
 - **Variant:** seed with `--remote` as in L29, and `git -C ../target push -q` after the setup commit.
 - **Expect:** subjects as above; the PR title (`gh pr view <pr> --json title`) has no `ABC-`.
+
+## L31. A second review at an unchanged head
+
+- **Setup:** L26 done, so 004's PR is still open after `review: passed` at its head.
+- **Run:** `/review greet 004`
+- **Expect:** `review_plan.py` prints `review plan: unchanged head · 0 finders`; no finder runs; the reply is `unchanged since <head sha>: passed`; 004's log still has one `review:` line and deliver.md *Review* one `review plan:` line; `workspace/reviews/greet/004/` still holds one folder; the PR has one review comment (`gh pr view <pr> --json comments`); `gh api repos/<owner/repo>/commits/<head sha>/statuses` lists `skunkworks/review` `success` twice (103 AC8).

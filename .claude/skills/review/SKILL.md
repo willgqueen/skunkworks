@@ -10,6 +10,8 @@ Apply [docs/review-rubric.md](../../../docs/review-rubric.md), [complete coverag
 
 ## 1. Scope and manifest
 
+**Plan first, for an item:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` (the worktree in deliver.md's Plan). On `review plan: unchanged head · 0 finders` ([case 0](../../../docs/criteria.md#agents-and-parallelism)), reply `unchanged since <sha>: <verdict>` from the item's last verdict line, post that line's status again wherever step 5's *Status* posts one, and stop: no review folder, plan line, verdict line or PR comment.
+
 Create the review folder (a new one for each review; `<folder>` below): `workspace/reviews/<project>/<id>/<date>[-<n>]/` for an item, otherwise `workspace/reviews/<date>-<slug>[-<n>]/`, with a kebab-case slug (`pr-<n>`, `range-<short sha>`, `tree`, `all`). Write the **manifest** (every file in scope) with `python3 -I scripts/manifest.py list … > <folder>/manifest.txt`:
 
 | Scope | Manifest | Diff to save |
@@ -28,7 +30,7 @@ Use shas, never branch names, in commands: ref names are untrusted text. Read th
 
 ## 2. Find
 
-**Plan:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` for an item (the worktree in deliver.md's Plan), otherwise `python3 -I scripts/review_plan.py --risk yes|no`, by whether the diff touches a [risk area](../../../docs/criteria.md#building-blocks). Follow the `review plan:` line it prints. On `can't plan: <why>` (exit 1), use the [scaling rule's fallback](../../../docs/criteria.md#agents-and-parallelism), and write the line yourself with the case `fallback (<why>)`.
+**Plan:** for an item, step 1's; otherwise run `python3 -I scripts/review_plan.py --risk yes|no`, by whether the diff touches a [risk area](../../../docs/criteria.md#building-blocks). Follow the `review plan:` line it prints. On `can't plan: <why>` (exit 1), use the [scaling rule's fallback](../../../docs/criteria.md#agents-and-parallelism), and write the line yourself with the case `fallback (<why>)`.
 
 Run `reviewer` agents in parallel waves within the cap, with the finder groups and model from the plan. For a manifest larger than the [chunk size](../../../docs/criteria.md#complete-coverage), split it (`python3 -I scripts/manifest.py split <folder>/manifest.txt --size <chunk size> --out <folder>/chunks/`) and give each chunk to its own finder per dimension group.
 

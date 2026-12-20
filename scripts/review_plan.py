@@ -5,7 +5,8 @@ Usage:
 
 With an item, the diff runs from the last passed or failed verdict's sha, else deliver.md's base sha, to HEAD
 in --repo (default: the current folder); --range overrides it. Without one, --risk says whether the diff
-touches a risk area. Prints `review plan: <case> · <n> finders (<groups>) · <model>`, or exits 1 with
+touches a risk area. Prints `review plan: <case> · <n> finders (<groups>) · <model>`, or
+`review plan: unchanged head · 0 finders` when HEAD is the last passed or failed verdict's sha, or exits 1 with
 `can't plan: <why>`.
 """
 import argparse
@@ -53,6 +54,12 @@ def diff_files(repo, rng):
     return [p.decode() for p in out.stdout.split(b"\0") if p]
 
 
+def is_head(repo, sha):
+    out = subprocess.run(["git", "-C", str(repo), "rev-parse", f"{sha}^{{commit}}", "HEAD"], capture_output=True, text=True)
+    shas = out.stdout.split()
+    return not out.returncode and shas[0] == shas[1]
+
+
 def base_sha(folder):
     sha = board.deliver_plan(folder)[0]
     if not sha:
@@ -83,6 +90,8 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
     if reviews and not verdict:
         raise PlanError(f"malformed review line: {reviews[-1]}")
     rereview = bool(verdict) and verdict.group(1) != "incomplete"
+    if rereview and is_head(repo, verdict.group(2)):
+        return "unchanged head", [], model
     files = diff_files(repo, rng or f"{verdict.group(2) if rereview else base_sha(paths[0].parent)}..HEAD")
     own = [f for f in files if f not in generated]
     if files and not own:
@@ -95,6 +104,8 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
 
 
 def line(case, groups, model):
+    if not groups:
+        return f"review plan: {case} · 0 finders"
     return f"review plan: {case} · {len(groups)} finder{'s' * (len(groups) != 1)} ({'; '.join(groups)}) · {model}"
 
 

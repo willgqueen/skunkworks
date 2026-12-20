@@ -1020,6 +1020,13 @@ class LogChecks(unittest.TestCase):
             ("p/002", "2 review verdicts but 0 review plan lines in deliver.md"),
             ("p/005", "1 review verdicts but 0 review plan lines in deliver.md")])
 
+    def test_review_at_unchanged_head_leaves_verdicts_and_plan_lines_equal(self):
+        self.item("001", "deliver authorized: commits, push, PR, merge", "task 1 committed abc1234 · 1 files, +5/-0",
+                  "PR opened https://github.com/o/r/pull/1", "review: passed @abc1234 · coverage 1/1",
+                  "waiting on you: merge refused: required status missing", risk="none",
+                  deliver="## Review\n### 2026-12-01\nreview plan: size S · 1 finder (all dimensions) · default\n")
+        self.assertEqual(self.checks(), [])
+
     def test_deferrals(self):
         self.item("001", "check deferred to 009: x", "check deferred to 2: y", "check deferred to 003: z",
                   "check deferred to 001 from 004: w")

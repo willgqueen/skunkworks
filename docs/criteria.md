@@ -249,6 +249,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
   - none needs the user's input
   - the main session merges the results
 - **Review scaling** (finders per review, *provisional*). Without an item (a PR, range or working tree), use M, or L if the diff touches a risk area. With one, the first that applies:
+  0. **Unchanged head:** the item's last verdict is `passed` or `failed` and names the head's sha: no finders; that verdict stands.
   1. **Generated-only:** every file in the diff is [generated](#building-blocks): S, even on a risk area.
   2. **Risk area** ([item risk](#building-blocks)): L.
   3. **Re-review** (commits after an earlier `passed` or `failed` verdict), scaled by that fix diff: S if its non-generated files are within the [S file cap](#size) (code with its tests and docs counted as one module), else M.
@@ -258,7 +259,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
   - M: two finders: correctness + tests; security + performance and reliability
   - L: one finder per dimension, in waves up to the cap
 
-  **Fallback**, when `review_plan.py` can't plan: skip cases 1 and 3.
+  **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.

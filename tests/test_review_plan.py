@@ -115,6 +115,20 @@ class Plan(unittest.TestCase):
         self.item("M", "none", [f"review: passed @{reviewed} · coverage 8/8", "review: incomplete @abc1234 · coverage 1/2"])
         self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
 
+    def test_unchanged_head_after_passed_or_failed_plans_no_finders(self):
+        reviewed = self.commit("a.py")
+        for verdict in (f"passed @{reviewed} · coverage 1/1", f"failed: 1 blocking @{reviewed} · coverage 1/1"):
+            self.item("L", "[auth]", [f"review: {verdict}"])
+            self.assertPlan("unchanged head · 0 finders")
+
+    def test_unchanged_head_after_incomplete_plans_full_review(self):
+        reviewed = self.commit("a.py")
+        self.item("M", "none", [f"review: incomplete @{reviewed} · coverage 0/1"])
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
+        self.item("M", "none", [f"review: failed: 1 blocking @{self.base} · coverage 1/1",
+                                f"review: incomplete @{reviewed} · coverage 0/1"])
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
+
     def test_range_overrides_diff(self):
         self.commit("a.py")
         self.item("L", "none")
