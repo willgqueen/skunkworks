@@ -37,11 +37,11 @@ Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeh
 
 ## Changing a rule or threshold
 
-Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)); `lint_skills.py` warns as a file nears its cap.
+Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)), unless an [audit](#condensing-at-a-size-cap) finds it already as concise as possible and you approve raising the cap; `lint_skills.py` warns as a file nears its cap.
 
 ## Condensing at a size cap
 
-When a file reaches its [size cap](criteria.md#context), condense it: cut its text (this isn't backlog consolidation). A condition stays in criteria.md, its single source, even where it's restated. Audit every entry, recording the evidence with the change's planning notes, not in the repo:
+When a file would breach its [size cap](criteria.md#context), condense it: cut its text (this isn't backlog consolidation). A condition stays in criteria.md, its single source, even where it's restated. Audit every entry, recording the evidence with the change's planning notes, not in the repo:
 
 1. **Inventory.** Tag every entry as a condition, threshold, definition, procedure, rationale or example; record coverage n/n.
 2. **Script-read phrases.** Freeze the phrases `scripts/board.py`, `ledger.py`, `lint_skills.py`, `review_plan.py` and `statusline.py` read by regex; record checks showing no `can't read`.
