@@ -13,8 +13,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import review_plan  # noqa: E402
 
 DOCS = ROOT / "docs"
-M_GROUPS = "correctness + tests; design and consistency + compatibility and docs; security + performance and reliability"
-L_GROUPS = "correctness; design and consistency; tests; security; performance and reliability; compatibility and docs"
+M_GROUPS = "correctness + tests; security + performance and reliability"
+L_GROUPS = "correctness; tests; security; performance and reliability"
 
 
 def sh(repo, *args):
@@ -71,16 +71,16 @@ class Plan(unittest.TestCase):
         self.item("S")
         self.assertPlan("size S · 1 finder (all dimensions) · default")
         self.item("M", "none")
-        self.assertPlan(f"size M · 3 finders ({M_GROUPS}) · default")
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
         self.item("L", "none")
-        self.assertPlan(f"size L · 6 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"size L · 4 finders ({L_GROUPS}) · opus")
 
     def test_risk_area_and_missing_risk(self):
         self.commit("a.py")
         self.item("M", "[auth]")
-        self.assertPlan(f"risk area · 6 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
         self.item("M")
-        self.assertPlan(f"risk area · 6 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
 
     def test_first_review_uses_base(self):
         self.commit(*[f"f{i}.py" for i in range(8)])
@@ -93,13 +93,13 @@ class Plan(unittest.TestCase):
         self.commit("f1.py", "tests/test_f1.py", "CHANGELOG.md")
         self.assertPlan("re-review · 1 finder (all dimensions) · default")
         self.commit(*[f"g{i}.py" for i in range(5)])
-        self.assertPlan(f"re-review · 3 finders ({M_GROUPS}) · default")
+        self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · default")
 
     def test_rereview_on_risk_area_stays_l(self):
         reviewed = self.commit("a.py")
         self.item("L", "[public interfaces]", [f"review: passed @{reviewed} · coverage 1/1"])
         self.commit("a.py")
-        self.assertPlan(f"risk area · 6 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
 
     def test_generated_only_on_risk_area(self):
         reviewed = self.commit("a.py")
@@ -113,7 +113,7 @@ class Plan(unittest.TestCase):
         self.commit("fix.py")
         self.assertPlan("re-review · 1 finder (all dimensions) · default")
         self.item("M", "none", [f"review: passed @{reviewed} · coverage 8/8", "review: incomplete @abc1234 · coverage 1/2"])
-        self.assertPlan(f"size M · 3 finders ({M_GROUPS}) · default")
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
 
     def test_range_overrides_diff(self):
         self.commit("a.py")
@@ -122,9 +122,9 @@ class Plan(unittest.TestCase):
                         f"{self.commit('CHANGELOG.md')}~1..HEAD")
 
     def test_no_item(self):
-        self.assertPlan(f"no item · 3 finders ({M_GROUPS}) · default", "--risk", "no")
-        self.assertPlan(f"no item · 3 finders ({M_GROUPS}) · default", "--range", "HEAD~1..HEAD")
-        self.assertPlan(f"no item, risk area · 6 finders ({L_GROUPS}) · opus", "--risk", "yes")
+        self.assertPlan(f"no item · 2 finders ({M_GROUPS}) · default", "--risk", "no")
+        self.assertPlan(f"no item · 2 finders ({M_GROUPS}) · default", "--range", "HEAD~1..HEAD")
+        self.assertPlan(f"no item, risk area · 4 finders ({L_GROUPS}) · opus", "--risk", "yes")
 
     def assertCant(self, why, *args):
         code, out = self.run_plan(*(args or ("p", "7")))
@@ -169,7 +169,7 @@ class RealCriteria(unittest.TestCase):
         cap, groups, generated, model = review_plan.rules(DOCS)
         self.assertEqual(cap, 6)
         self.assertEqual("; ".join(groups["M"]), M_GROUPS)
-        self.assertEqual(len(groups["L"]), 6)
+        self.assertEqual(len(groups["L"]), 4)
         self.assertIn("CHANGELOG.md", generated)
         self.assertEqual(model, "opus")
 

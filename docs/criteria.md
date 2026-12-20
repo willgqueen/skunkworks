@@ -255,7 +255,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
   4. The item's size.
 
   - S: one finder covering every dimension
-  - M: three finders: correctness + tests; design and consistency + compatibility and docs; security + performance and reliability
+  - M: two finders: correctness + tests; security + performance and reliability
   - L: one finder per dimension, in waves up to the cap
 
   **Fallback**, when `review_plan.py` can't plan: skip cases 1 and 3.

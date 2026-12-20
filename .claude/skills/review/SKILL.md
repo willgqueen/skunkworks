@@ -1,6 +1,6 @@
 ---
 name: review
-description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops anything it can't confirm, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
+description: Strict, exhaustive, multi-agent code review against docs/review-rubric.md, for a change or a whole codebase. Parallel read-only finders cover every file in scope for each rubric dimension (scaled by size and risk), a refute pass drops any finding it can't confirm, and the verdict carries coverage; a review that didn't cover everything is incomplete, never passed. Use on the working tree, a PR, a range, an item's change, or `--all` for a codebase audit; deliver calls it before merge.
 argument-hint: "[--all [repo] | <PR url> | <PR number> <owner/repo> | <base>...<head> [repo path] | <project> <item>]"
 ---
 
@@ -16,13 +16,13 @@ Create the review folder (a new one for each review; `<folder>` below): `workspa
 |---|---|---|
 | No argument: the working tree | `list --repo <repo>` | `git diff HEAD`, or none when there's no commit yet |
 | `--all [repo]`: the whole codebase | `list --all --repo <repo>` | none; finders read files whole |
-| PR | read `baseRefOid` and `headRefOid` once (`gh pr view -R <owner/repo> <n> --json`), fetch that head, then `list --range <base sha>...<head sha>` | `git diff <base sha>...<head sha>`, plus its title, body and comments, and, if `board.py --pr <url>` maps it to an item, that item's deliver.md *Progress* notes; the verdict's sha is that head sha |
+| PR | read `baseRefOid` and `headRefOid` once (`gh pr view -R <owner/repo> <n> --json`), fetch that head, then `list --range <base sha>...<head sha>` | `git diff <base sha>...<head sha>`, plus its title, body and comments, and, if `board.py --pr <url>` maps it to an item, that item's ACs (define.md, or the Intent) and deliver.md *Progress* notes; the verdict's sha is that head sha |
 | Range | `list --range <base>...<head>` (three dots) | `git diff <base>...<head>` |
 | Item | `list --range <base sha>...<branch>` from deliver.md's Plan | as for a range; plus the ACs (define.md, or the Intent), decisions (develop.md, or define.md's approach) and deliver.md's *Progress* notes |
 
 **PR repo:** `<owner/repo>` comes from the PR url (for an item, its `PR opened <url>` line), or the repo named with a PR number, whose url (for `board.py --pr <url>`) is from `gh pr view -R <owner/repo> <n> --json url`; if it isn't known, ask. Every `gh` command on the PR passes `-R <owner/repo>`; never rely on the current directory.
 
-Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md and CLAUDE.md, if present, for additional checks.
+Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md, if present, for additional checks, and its CLAUDE.md for conventions within the rubric's dimensions.
 
 **Re-review:** after a `review: passed` or `review: failed` line, review only the commits after the sha it names, and confirm each earlier Blocking finding is resolved. After `review: incomplete`, redo the review over its original scope.
 
@@ -46,15 +46,15 @@ Re-run finders on what's missing, up to the re-run limit in [criteria.md](../../
 
 ## 4. Refute
 
-Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, keep it.
+Start one fresh `reviewer` run with every candidate and the brief: "Try to disprove each finding against the code. Keep it only if its file:line holds and, for Blocking and Non-blocking, its failure scenario holds. Account for every candidate as KEEP or DROP." For an item, or a PR mapped to one, add the *Progress* notes, to check each finding on a test edit's class against. Drop what it drops. Re-refute any candidate it didn't account for, once; if still unaccounted, drop it. A run that fails outright (an error, no output) is re-run, up to the re-run limit in [criteria.md](../../../docs/criteria.md#complete-coverage); if it still fails, keep every candidate.
 
 ## 5. Merge and report
 
 - Merge duplicates, keeping the highest severity. Apply the [nit cap](../../../docs/criteria.md#agents-and-parallelism). List Pre-existing findings separately.
-- Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
+- Output the plan line, then a table (severity, file:line, issue, failure scenario), most severe first, with no nit rows, then the nits on one summary line (within the cap), then coverage per dimension, then the [verdict line](../../../docs/review-rubric.md#verdict). Its coverage counts the files covered by every applicable dimension.
 - When called for an item, append the plan line and the table to deliver.md *Review* under a dated heading (earlier rounds and recorded acceptances stay), and log the verdict line in item.md.
 - **On a PR** (or an item whose log has `PR opened <url>`), at the reviewed head sha, with the PR repo (step 1) and the project's effective policy from `python3 -I scripts/board.py --policy <project>`:
   - **Status:** if `python3 -I scripts/review_status.py required <owner/repo> <n>` prints `yes`, or the policy has merge `auto`, run `python3 -I scripts/review_status.py post <owner/repo> <head sha> "<verdict line>"`. If either fails, report its reason; nothing merges.
-  - **Comment:** write the plan line, the table (repo file:line only), coverage per dimension and the verdict line to `<folder>/pr-comment.md`, with no workspace path or planning text. Run `python3 -I scripts/leak_check.py --text <folder>/pr-comment.md`; on a hit, post nothing and report it. Otherwise `gh pr comment -R <owner/repo> <n> --body-file <folder>/pr-comment.md`. One comment per round.
+  - **Comment:** write the plan line, the table (repo file:line only) and nit line, coverage per dimension and the verdict line to `<folder>/pr-comment.md`, with no workspace path or planning text. Run `python3 -I scripts/leak_check.py --text <folder>/pr-comment.md`; on a hit, post nothing and report it. Otherwise `gh pr comment -R <owner/repo> <n> --body-file <folder>/pr-comment.md`. One comment per round.
 - **Merging `/review <pr>`:** if `python3 -I scripts/board.py --pr <url>` prints an item, leave merging to that item's deliver. Otherwise, if the [owner's hand-PR case](../../../docs/criteria.md#merge-rule) holds, record the low-risk judgement in the report and merge with the repo's [method](../../../docs/criteria.md#merge-rule) and `-R <owner/repo>`, pinned to the reviewed head sha. Else report the PR ready for the user (when passed). A refused merge is reported with GitHub's reason, never retried.
 - The hand-over always states the verdict line and coverage.
