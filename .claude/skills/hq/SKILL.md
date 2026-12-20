@@ -1,6 +1,6 @@
 ---
 name: hq
-description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Proposes a grant when the user asks it to keep working or skip approvals, then works through items until the run stops. Also triages the inbox, records gate waivers the user gives explicitly, runs the combined calibration and tidy pass, and consolidates the open backlog (`tidy backlog`). Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to keep working on its own, to triage the inbox, what changed recently, or to calibrate or tidy.
+description: The front door to all work. With no arguments, show the board of every open item, its next action and who it's waiting on, then what's waiting on the user and one lane of next work per project to pick from. Given an item, run its next phase and carry on after each approved gate. Given a description of new work, create the item and start it. Proposes a grant when the user asks it to keep working or skip approvals, then works through items until the run stops. Also triages the inbox, records gate waivers the user gives explicitly, runs the combined calibration and tidy pass, and consolidates the open backlog (`tidy backlog`). Use when the user asks what's next, for status, to continue or advance work, to start something new without naming a skill, to keep working on its own, to triage the inbox, what changed recently, or to calibrate or tidy.
 argument-hint: "[<project> <item> | <description of new work> | keep working … | inbox | tidy [backlog] | ledger [range] [project]]"
 ---
 
@@ -15,8 +15,8 @@ In every mode, first: if `workspace/handoff.md` exists, show it; delete it only 
 ## No arguments: the board
 
 1. Run `python3 -I scripts/board.py` and show its output as is.
-2. Below it, point out first what's **waiting on the user** (gates to answer, blocks, merges), then the item hq would advance next: the first item waiting on `claude`, in board order.
-3. Ask what to advance. Don't start anything unprompted.
+2. Below it, point out what's **waiting on the user** (gates to answer, blocks, merges), then one **lane** per project with open items: its first item waiting on `claude`, in board order, or "nothing for Claude".
+3. If any lane has an item, ask through the prompt which lanes to advance: one, several or none. One runs as for [an item](#an-item-run-it-and-carry-on); several run through [Several items at once](#several-items-at-once). With no Claude work in any lane (or no open items), say so and ask nothing. Don't start anything unprompted.
 
 ## An item: run it and carry on
 
