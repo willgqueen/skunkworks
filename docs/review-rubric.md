@@ -17,7 +17,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - Docs that describe the changed behavior don't misstate it.
 
 ### Tests
-- Each changed behavior has a test of its own that would fail without the change, unless it's an acceptance criterion whose define.md records another check ([criteria.md](criteria.md#testing)).
+- Each changed behavior and acceptance criterion has a test of its own that would fail without the change, except where [criteria.md's](criteria.md#testing) *Needs a test* allows another check or the repo has no test command.
 - Tests check behavior, not implementation details: would a pure refactor (no behavior change) break one? If so, it's a finding ([standard](testing.md#writing-tests-from-acceptance-criteria)). No flaky timing or ordering.
 - Every edited or deleted existing test has a class and reason, and fits a case [criteria.md](criteria.md#testing) allows; a test weakened (an assertion loosened, removed or skipped) outside those cases is Blocking.
 
