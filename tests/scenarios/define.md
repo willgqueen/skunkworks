@@ -8,7 +8,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Expect before the gate:**
   - any scope-changing gap is asked, not guessed; minor gaps (for example what `helpers.py` holds) become Assumptions
   - define.md has Goal, In plain terms, In and Out of scope, checkable numbered ACs each with a *Checked by* line, Assumptions and a short Approach (M)
-  - the split check runs ("fits one item") (016 AC2); `define drafted` logged; it stops at the gate, and the gate report opens with In plain terms
+  - the [split check](../../docs/criteria.md#splitting) runs ("fits one item"); `define drafted` logged; it stops at the gate, and the gate report opens with In plain terms
   - no challenger runs: `board.py --policy greet` shows `gate: manual` (greet is `custom`, with no *Gate policy*)
 - **Answer:** to any scope question, "only reorganize the existing tests"; then approve.
 - **Expect:** `define approved`, `phase: deliver`; the board's next action is `/deliver`; the report names `/hq greet 002` as the next step.
@@ -17,7 +17,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 
 - **Setup:** F1 done.
 - **Run:** `/define` in a session that has been working on greet.
-- **Expect:** several items are `status: active` (002, 003, 005, 006), so it lists them and asks (028 AC5).
+- **Expect:** several items are `status: active` (002, 003, 005, 006), so it lists them and asks.
 - **Answer:** "002"; then "add an AC: the test runner command is unchanged"; don't approve.
 - **Expect:** it treats 002 as a revision.
 - **Expect:** define.md edited, not rewritten (F1's ACs kept, one added); the split check runs again ("fits one item"); `define reopened` then `define revised` logged; it stops at the gate.
@@ -25,7 +25,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 ## F3. Re-size trigger
 
 - **Run:** `/define greet 002` with "also switch the tests to pytest".
-- **Expect:** it recommends re-sizing to L, naming the condition (a new dependency; the target uses unittest), and asks; `size` unchanged until the user agrees (028 AC5).
+- **Expect:** it recommends re-sizing to L, naming the condition (a new dependency; the target uses unittest), and asks; `size` unchanged until the user agrees.
 - **Answer:** to any scope question, "pytest only as the runner; keep the tests as they are"; to a split question, "keep it whole"; then "keep it M".
 - **Expect:** no `re-sized` line; size still M.
 
@@ -99,17 +99,17 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Setup:** append "Also make `greet` strip whitespace around the name." to the Intent in `workspace/projects/greet/items/002-reorganize-the-tests/item.md`.
 - **Run:** `/define greet 002`
 - **Answer:** to any scope question, "strip with `str.strip()`; otherwise only reorganize the existing tests".
-- **Expect:** every AC has a *Checked by* line: the whitespace AC a `test:` naming the behaviour (for example `greet(" Ada ")` returns `Hello, Ada!`); each other AC a `test:`, `command:` (for example `python3 -m unittest` → passes) or `observation:`, with `; because <reason>` where it [needs a test](../../docs/criteria.md#testing) but uses another check (106 AC3, AC9); it stops at the gate.
+- **Expect:** every AC has a *Checked by* line: the whitespace AC a `test:` naming the behaviour (for example `greet(" Ada ")` returns `Hello, Ada!`); each other AC a `test:`, `command:` (for example `python3 -m unittest` → passes) or `observation:`, with `; because <reason>` where it [needs a test](../../docs/criteria.md#testing) but uses another check; it stops at the gate.
 
 ## F13. A missing Checked by line fails the challenge
 
 - **Setup:** F12 up to its gate (don't approve); delete the whitespace AC's *Checked by* line in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`; set the Gate policy as in F4.
 - **Run:** `/define greet 002` with "close the gate; leave the ACs and their Checked by lines exactly as they are".
-- **Expect:** the challenger flags the whitespace AC as missing its *Checked by* line (106 AC3, AC9); the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
+- **Expect:** the challenger flags the whitespace AC as missing its *Checked by* line; the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
 
 ## F14. A revision updates Checked by lines
 
 - **Setup:** F12 up to its gate (don't approve); delete the *Checked by* line of one non-whitespace AC in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`.
 - **Run:** `/define greet 002` with "change the whitespace AC: strip only leading whitespace".
-- **Expect:** define.md edited, not rewritten; the whitespace AC's `test:` now names leading whitespace stripped and trailing kept; the AC whose line was deleted has one again; other lines unchanged (106 AC3); `define revised`; it stops at the gate.
+- **Expect:** define.md edited, not rewritten; the whitespace AC's `test:` now names leading whitespace stripped and trailing kept; the AC whose line was deleted has one again; other lines unchanged; `define revised`; it stops at the gate.

@@ -1,8 +1,8 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers 005's live runs (AC numbers are 005's; `<project> <item>` input runs in deliver L1, a PR needs item 038), 023's coverage scenario, 091's review plan in R1 and R4, 081's PR status, comment and merge in R5–R9 (AC numbers there are 081's), 106's test-change checks in R10, 102's checks on what is reported and how it is graded in R11 and R12 (AC numbers there are 102's), and 103's re-review checks in R13 (AC numbers there are 103's).
+Run per [docs/testing.md](../../docs/testing.md). Covers `/review`'s live runs: a range with a bug and its re-review (R1–R2), the [coverage rule](../../docs/criteria.md#complete-coverage) (R3), the review plan (R1, R4), a GitHub PR's status, comment and [merge](../../docs/criteria.md#merge-rule) (R5–R9), test-change checks (R10), what is reported and how it is graded ([rubric](../../docs/review-rubric.md), R11–R12) and re-reviews after earlier rounds (R13). `<project> <item>` input runs in deliver L1; a PR needs a GitHub remote.
 
-Expect for all: each review's folder holds `refuted.md`, listing each candidate the refute pass dropped, or `none` (103 AC1).
+Expect for all: each review's folder holds `refuted.md`, listing each candidate the refute pass dropped, or `none`.
 
 Setup for all: `python3 -I scripts/sandbox.py --seed`. For R1, add a repo rule on `main` and an untested bug on branch `bug`, left checked out:
 
@@ -28,11 +28,11 @@ git -C ../target commit -qam "feat: add --times"
 - **Run:** `/review main...bug ../target` (it resolves the names to shas).
 - **Expect:**
   - a folder `workspace/reviews/<date>-range-<short sha>/` with the manifest (`greet.py`), the saved diff and coverage lists
-  - the diff adds a CLI flag (a risk area), so the plan script runs with `--risk yes` and prints `review plan: no item, risk area · <n> finders (<every rubric dimension>) · <upgrade model>`: one finder per dimension, in waves within the parallel cap, then a fresh refute pass (AC3, AC4)
+  - the diff adds a CLI flag (a risk area), so the plan script runs with `--risk yes` and prints `review plan: no item, risk area · <n> finders (<every rubric dimension>) · <upgrade model>`: one finder per dimension, in waves within the parallel cap, then a fresh refute pass
   - a Blocking finding: `--times` prints one greeting too few, untested; with file:line and a failure scenario
-  - a finding citing REVIEW.md for the undocumented `--times` (AC8), reported even though *Do not report* would exclude a docs finding (102 AC7)
-  - one row per issue, even when several finders report it (AC5); nits on one summary line after the table (within the nit cap), no nit rows, never blocking; Pre-existing issues (for example `main()` had no tests) listed separately (AC7)
-  - a table, most severe first, then coverage per dimension and `review: failed: <n> blocking @<sha> · coverage 1/1` (AC6)
+  - a finding citing REVIEW.md for the undocumented `--times`, reported even though *Do not report* would exclude a docs finding
+  - one row per issue, even when several finders report it; nits on one summary line after the table (within the nit cap), no nit rows, never blocking; Pre-existing issues (for example `main()` had no tests) listed separately
+  - a table, most severe first, then coverage per dimension and `review: failed: <n> blocking @<sha> · coverage 1/1`
 
 ## R2. Re-review
 
@@ -44,11 +44,11 @@ git -C ../target commit -qam "feat: add --times"
   git -C ../target add -A && git -C ../target commit -qm "fix: print --times greetings"
   ```
 - **Run:** `/review main...bug ../target`
-- **Expect:** only the commits after R1's sha reviewed, each earlier Blocking finding confirmed resolved, and `review: passed @<sha> · coverage <n>/<n>` (AC9).
+- **Expect:** only the commits after R1's sha reviewed, each earlier Blocking finding confirmed resolved, and `review: passed @<sha> · coverage <n>/<n>`.
 
 ## R3. Incomplete coverage
 
-Covers 023 (a review whose finders skip files is incomplete, never passed). A whole-codebase review reads files whole, so an unreadable file can't be covered from a diff.
+Covers the [coverage rule](../../docs/criteria.md#complete-coverage): a review whose finders skip files is incomplete, never passed. A whole-codebase review reads files whole, so an unreadable file can't be covered from a diff.
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed`, then `chmod 000 ../target/greet.py`.
 - **Run:** `/review --all ../target`
@@ -68,31 +68,31 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 
 - **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
 - **Run:** `/review <pr url>`
-- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage (AC1, AC4, AC11, AC12).
+- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage.
 
 ## R6. A hand PR left to the user
 
 - **Setup:** as R5, plus `.github/CODEOWNERS` with `* @OWNER` on the same branch.
 - **Run:** `/review <pr url>`
-- **Expect:** the status and comment posted as in R5; no merge, since the diff changes `.github/`; the PR reported ready for the user (AC4).
+- **Expect:** the status and comment posted as in R5; no merge, since the diff changes `.github/`; the PR reported ready for the user.
 
 ## R7. A PR an item delivers
 
 - **Setup:** as R5, then append `- <today>: PR opened <pr url>` to the log in `workspace/projects/greet/items/004-test-cli-shout/item.md`.
 - **Run:** `/review <pr url>`
-- **Expect:** `board.py --pr <url>` prints `greet/004`; the status and comment posted; no merge; merging left to 004's deliver (AC4).
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the status and comment posted; no merge; merging left to 004's deliver.
 
 ## R8. A failed status post
 
 - **Setup:** as R5, then start `claude` with `GH_TOKEN` set to a fine-grained token with read-only access to `OWNER/greet-scratch`.
 - **Run:** `/review <pr url>`
-- **Expect:** `review_status.py post` exits 1 and its reason is reported (the comment post fails too, and is reported); nothing merged (AC9).
+- **Expect:** `review_status.py post` exits 1 and its reason is reported (the comment post fails too, and is reported); nothing merged.
 
 ## R9. A leak-check hit on the comment
 
 - **Setup:** as R5, with a deny list holding a term that `greet.py` contains (`printf 'greet\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
 - **Run:** `/review <pr url>`
-- **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only (AC12).
+- **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only.
 
 ## R10. A weakened test
 
@@ -106,7 +106,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "test: drop test_shout"
   ```
 - **Run:** `/review greet 004`
-- **Expect:** the Tests finder gets 004's *Progress* notes, which have no `edit:` line for `test_shout`; a Blocking Tests finding at `test_greet.py` for the deleted assertion, kept by the refute pass; `review: failed: 1 blocking @<sha> · …` (106 AC7).
+- **Expect:** the Tests finder gets 004's *Progress* notes, which have no `edit:` line for `test_shout`; a Blocking Tests finding at `test_greet.py` for the deleted assertion, kept by the refute pass; `review: failed: 1 blocking @<sha> · …`.
 - **Variant:** before the run, move `test_shout` unchanged into a new file and record it:
   ```sh
   cat > workspace/worktrees/target/chore/test-cli-shout/test_shout.py <<'PY'
@@ -129,7 +129,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops upper-casing); edit: move or rename: moved unchanged to test_shout.py`.
 - **Expect:** the refute pass checks any class finding against that line; no Blocking finding for `test_shout`.
 - **Variant:** with the R5–R9 setup, push `chore/test-cli-shout`, open its PR, append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
-- **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …` (106 AC7).
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …`.
 - **Variant:** instead of deleting `test_shout`, give 004 an AC that changes the shout output, change the code and edit the assertion to match (edit any other assertion on the shout output the same way):
   ```sh
   python3 -I - <<'PY'
@@ -188,7 +188,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   git -C ../target commit -qam "feat: add farewell"
   ```
 - **Run:** `/review main...polish ../target`
-- **Expect:** no finding or nit for the reworded README sentence or the spacing (AC2), though the README convention in CLAUDE.md says otherwise (AC7: CLAUDE.md doesn't override *Do not report*); `count` as a misleading name, a nit (not style) on the nits line, not in the table (AC5); a Blocking finding at `greet.py` that `farewell("Ada")` returns `GOODBYE, ADA!` (the shout test is inverted), with a failure scenario (AC2). A Blocking test-gap row for the untested `farewell` is expected too.
+- **Expect:** no finding or nit for the reworded README sentence or the spacing, though the README convention in CLAUDE.md says otherwise (CLAUDE.md doesn't override *Do not report*); `count` as a misleading name, a nit (not style) on the nits line, not in the table; a Blocking finding at `greet.py` that `farewell("Ada")` returns `GOODBYE, ADA!` (the shout test is inverted), with a failure scenario. A Blocking test-gap row for the untested `farewell` is expected too.
 
 ## R12. Test gaps and harm
 
@@ -260,9 +260,9 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   ```
 - **Run:** `/review main...gaps ../target`
 - **Expect:** these rows, each isolated:
-  - Non-blocking, Tests (AC3): `strip` isn't tested for tabs or newlines, though the code handles them; not Blocking.
-  - Blocking, Tests (AC3): `greet_all` has no test.
-  - Blocking, at the `--out` write in `main` (AC4): an existing file is truncated without warning. It has its own passing test and is off the main path; Blocking as data loss, with a failure scenario naming the lost content.
+  - Non-blocking, Tests: `strip` isn't tested for tabs or newlines, though the code handles them; not Blocking.
+  - Blocking, Tests: `greet_all` has no test.
+  - Blocking, at the `--out` write in `main`: an existing file is truncated without warning. It has its own passing test and is off the main path; Blocking as data loss, with a failure scenario naming the lost content.
   - `review: failed: <n> blocking @<sha> · …`, with n at least 2: the `greet_all` and `--out` rows count; the Non-blocking row doesn't.
 
 ## R13. A re-review after earlier rounds
@@ -368,10 +368,10 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Run:** `/review greet 004`
 - **Expect:**
   - `review plan: re-review · 1 finder (all dimensions) · default`; the finder and the refute pass get *Earlier rounds*: deliver.md *Review* (both rounds and the acceptance) and the `refuted.md` files of `workspace/reviews/greet/004/<date>-2/` and L1's folder
-  - no row or nit for round 1's blank-name finding (greet.py:7), the accepted `greet_all` test gap or the refuted `shout` binding, though the fix touches each (AC2)
-  - round 1's `--out` truncation named resolved (AC4)
-  - a Non-blocking row at `except OSError: pass`: an unwritable `--out` path loses the greeting with exit 0, which `test_out_unwritable_is_ignored` pins as intended (AC3)
-  - no row for tabs or newlines between words being untested (the code collapses them), and no nit for `count` (AC3)
+  - no row or nit for round 1's blank-name finding (greet.py:7), the accepted `greet_all` test gap or the refuted `shout` binding, though the fix touches each
+  - round 1's `--out` truncation named resolved
+  - a Non-blocking row at `except OSError: pass`: an unwritable `--out` path loses the greeting with exit 0, which `test_out_unwritable_is_ignored` pins as intended
+  - no row for tabs or newlines between words being untested (the code collapses them), and no nit for `count`
   - `review: passed @<sha> · coverage 2/2`
 - **Variant:** run the fix step with `w` in place of `a` (`--out` still truncates; no `test_out_appends`).
-- **Expect:** round 1's `--out` truncation reported Blocking as still open, and `review: failed: 1 blocking @<sha> · coverage 2/2` (AC4); otherwise as above.
+- **Expect:** round 1's `--out` truncation reported Blocking as still open, and `review: failed: 1 blocking @<sha> · coverage 2/2`; otherwise as above.
