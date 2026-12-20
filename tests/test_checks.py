@@ -91,6 +91,11 @@ class CheckDocs(unittest.TestCase):
         self.assertEqual(self.calls("Run the **b** skill, then go through **c**.", "b, c"), [])
         self.assertEqual(self.calls("Create it with **b**.", "b"), [])
 
+    def test_calls_bold_list_after_through(self):
+        self.assertEqual(self.calls("Pass it through **x**, **y**, **b** or **c**.", "b, c"), [])
+        self.assertEqual(self.calls("Pass it through **x**, **b**, **y** or **c**.", "b"), ["call missing from a's Calls row: c"])
+        self.assertEqual(self.calls("Pass it through **b** and **c**.", "b"), ["call missing from a's Calls row: c"])
+
     def test_calls_missing_row(self):
         self.assertEqual(self.calls("Run the **b** skill."), ["no Calls row in docs/skills.md for a, which calls b"])
 

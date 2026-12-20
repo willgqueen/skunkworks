@@ -36,7 +36,7 @@ class RealCriteria(unittest.TestCase):
             self.assertIn(f"({name})", bullet("Run limits"))
 
     def test_size_budgets(self):
-        limits, unreadable = lint_skills.budgets(ROOT)
+        limits, unreadable, _ = lint_skills.budgets(ROOT)
         self.assertEqual((unreadable, set(limits)), ([], set(lint_skills.BUDGETS)))
         for name, limit in limits.items():
             with self.subTest(name=name):
@@ -44,7 +44,7 @@ class RealCriteria(unittest.TestCase):
                 self.assertIn(f"**{limit:,} ", bullet("Size budgets"))
 
     def test_size_warning_level(self):
-        level = lint_skills.warn_level(ROOT)
+        level = lint_skills.budgets(ROOT)[2]
         self.assertGreater(level or 0, 0)
         self.assertIn(f"warns at **{level}%**", bullet("Size budgets"))
 

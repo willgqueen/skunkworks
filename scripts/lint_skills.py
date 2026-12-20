@@ -59,18 +59,13 @@ UNITS = {"lines": "lines", "chars": "characters"}
 
 
 def budgets(root=ROOT):
-    """docs/criteria.md#context: the size budgets, as ({name: limit}, [unreadable names])."""
+    """docs/criteria.md#context: the size budgets and warning level, as ({name: limit}, [unreadable names], percent or None)."""
     path = root / "docs/criteria.md"
     text = path.read_text() if path.exists() else ""
     found = {k: re.search(p, text) for k, p in BUDGETS.items()}
-    return {k: int(m.group(1).replace(",", "")) for k, m in found.items() if m}, [k for k, m in found.items() if not m]
-
-
-def warn_level(root=ROOT):
-    """docs/criteria.md#context: the warning level as a percentage of each budget, or None."""
-    path = root / "docs/criteria.md"
-    m = re.search(WARN, path.read_text() if path.exists() else "")
-    return int(m.group(1)) if m else None
+    level = re.search(WARN, text)
+    return ({k: int(m.group(1).replace(",", "")) for k, m in found.items() if m}, [k for k, m in found.items() if not m],
+            int(level.group(1)) if level else None)
 
 
 def sizes(root=ROOT):
@@ -91,7 +86,7 @@ def unit(budget):
 
 
 def warnings(root=ROOT):
-    limits, level = budgets(root)[0], warn_level(root)
+    limits, _, level = budgets(root)
     if level is None:
         return []
     return [f"warning: {file}: {size}/{limits[k]} {unit(k)}" for k, file, size in sizes(root)
@@ -100,9 +95,9 @@ def warnings(root=ROOT):
 
 def lint(root=ROOT):
     problems, vocab = [], vocabulary(root)
-    limits, unreadable = budgets(root)
+    limits, unreadable, level = budgets(root)
     problems += [f"docs/criteria.md#context: can't read the {k} budget" for k in unreadable]
-    if warn_level(root) is None:
+    if level is None:
         problems.append("docs/criteria.md#context: can't read the warning level")
     problems += [f"{file}: over {limits[k]} {unit(k)}" for k, file, size in sizes(root) if k in limits and size > limits[k]]
     for path in sorted((root / ".claude/skills").glob("*/SKILL.md")):
