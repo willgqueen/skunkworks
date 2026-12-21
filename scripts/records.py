@@ -89,6 +89,10 @@ def _at(value):
     return at if at.tzinfo else None
 
 
+def _utc(now):
+    return (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+
+
 def _lines(data):
     """Newline-terminated lines only: a last line without one may be mid-write."""
     out = []
@@ -117,7 +121,7 @@ def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, 
     workspace = pathlib.Path(workspace)
     if not workspace.is_dir():
         raise ValueError(f"no workspace: {workspace}")
-    now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    now = _utc(now)
     path, mark = workspace / RECORDS, workspace / MARK
     with reserve_id.workspace_lock(workspace):
         data = path.read_bytes() if path.exists() else b""
@@ -133,16 +137,30 @@ def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, 
     return at
 
 
+def _live(rec, known, now):
+    """Valid, registered and unexpired: past neither its kind's retention from at nor the end of its until's UTC day."""
+    at = _at(rec.get("at"))
+    if at is None or validate({k: v for k, v in rec.items() if k != "at"}, known):
+        return False
+    if rec.get("until") and now.date() > datetime.date.fromisoformat(rec["until"]):
+        return False
+    try:
+        return now - at <= datetime.timedelta(days=float(known[rec["kind"]]["retention"]))
+    except (ValueError, OverflowError):  # a bad retention is the registry lint's to report; keep the data meanwhile
+        return True
+
+
 def read(workspace, prefix="", registry=None, now=None):
-    """Records whose scope is prefix or under it (all for ""), in append order."""
+    """Live records whose scope is prefix or under it (all for ""), in append order."""
     path = pathlib.Path(workspace) / RECORDS
     if not path.is_file():
         return []
-    return [r for r in _lines(path.read_text(errors="replace")) if _under(r.get("scope"), prefix)]
+    known, now = kinds(registry), _utc(now)
+    return [r for r in _lines(path.read_text(errors="replace")) if _live(r, known, now) and _under(r["scope"], prefix)]
 
 
 def _under(scope, prefix):
-    return isinstance(scope, str) and (prefix == "" or scope == prefix or scope.startswith(prefix + "/"))
+    return prefix == "" or scope == prefix or scope.startswith(prefix + "/")
 
 
 def main(argv=None):

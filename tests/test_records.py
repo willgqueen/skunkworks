@@ -69,8 +69,13 @@ class Workspace(unittest.TestCase):
                               affects=fields.pop("affects", ["p/002"]), attrs=fields.pop("attrs", {"k": 1}),
                               registry=fields.pop("registry", REGISTRY), now=now, **fields)
 
-    def scopes(self, prefix):
-        return [r["scope"] for r in records.read(self.ws, prefix, registry=REGISTRY)]
+    def scopes(self, prefix, now=NOW, registry=REGISTRY):
+        return [r["scope"] for r in records.read(self.ws, prefix, registry=registry, now=now)]
+
+    def loose_registry(self):
+        path = self.ws / "kinds.md"
+        path.write_text(REGISTRY.read_text() + "| `loose` | action | | 1 | a test reader |\n")
+        return path
 
 
 class Append(Workspace):
@@ -87,15 +92,10 @@ class Append(Workspace):
         rec = json.loads(self.file.read_text())
         self.assertEqual((rec["affects"], rec["until"], rec["attrs"]), ([], None, {}))
 
-    def loose_registry(self):
-        path = self.ws / "kinds.md"
-        path.write_text(REGISTRY.read_text() + "| `loose` | action | | 1 | a test reader |\n")
-        return path
-
     def test_new_kind_needs_only_a_registry_row(self):
         registry = self.loose_registry()
         self.add(kind="loose", affects=[], attrs={}, until="2026-12-21", registry=registry)
-        self.assertEqual([r["kind"] for r in records.read(self.ws, registry=registry)], ["loose"])
+        self.assertEqual([r["kind"] for r in records.read(self.ws, registry=registry, now=NOW)], ["loose"])
 
     def test_frozen_clock_still_increases(self):
         self.assertEqual([self.add(), self.add(), self.add()], [
@@ -166,6 +166,49 @@ class Read(Workspace):
         self.assertEqual(self.scopes(""), ["p/001"])
 
 
+def stored(**changes):
+    return {"at": NOW.isoformat(timespec="microseconds"), **VALID, **changes}
+
+
+class Expiry(Workspace):
+    DAY = datetime.timedelta(days=1)
+    MICRO = datetime.timedelta(microseconds=1)
+
+    def test_retention_boundary(self):
+        self.add()
+        self.assertEqual(self.scopes("", NOW + 7 * self.DAY), ["p/001"])
+        self.assertEqual(self.scopes("", NOW + 7 * self.DAY + self.MICRO), [])
+
+    def test_each_kind_keeps_its_own_retention(self):
+        registry = self.loose_registry()
+        self.add(scope="loose", kind="loose", registry=registry)
+        self.add(scope="note", registry=registry)
+        self.assertEqual(self.scopes("", NOW + self.DAY, registry), ["loose", "note"])
+        self.assertEqual(self.scopes("", NOW + self.DAY + self.MICRO, registry), ["note"])
+
+    def test_until_lasts_to_the_end_of_its_utc_day(self):
+        self.add(scope="today", until="2026-12-20")
+        self.add(scope="tomorrow", until="2026-12-21")
+        end_of_day = datetime.datetime(2026, 12, 20, 23, 59, 59, 999999, tzinfo=datetime.timezone.utc)
+        self.assertEqual(self.scopes("", end_of_day), ["today", "tomorrow"])
+        self.assertEqual(self.scopes("", end_of_day + self.MICRO), ["tomorrow"])
+        east = datetime.timezone(datetime.timedelta(hours=5))
+        self.assertEqual(self.scopes("", datetime.datetime(2026, 12, 21, 3, tzinfo=east)), ["today", "tomorrow"])
+
+    def test_bad_lines_skipped(self):
+        missing_at = stored(scope="missing-at")
+        del missing_at["at"]
+        lines = ["not json", "[1]", '"text"', json.dumps(missing_at),
+                 json.dumps(stored(scope="naive-at", at="2026-12-20T12:00:00")),
+                 json.dumps(stored(scope="bad-at", at="yesterday")),
+                 json.dumps(stored(scope="unregistered", kind="other")),
+                 json.dumps(stored(scope="invalid", text="")),
+                 json.dumps(stored(scope="bad-until", until="soon")),
+                 json.dumps(stored(scope="kept"))]
+        self.file.write_text("\n".join(lines) + "\n")
+        self.assertEqual(self.scopes(""), ["kept"])
+
+
 class Cli(Workspace):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -174,12 +217,20 @@ class Cli(Workspace):
         return code, out.getvalue(), err.getvalue()
 
     def test_append_prints_at_and_read_prints_json_lines(self):
+        until = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         code, at, _ = self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi",
-                                   "--affects", "p/2", "p/3", "--until", "2026-12-21", "--attrs", '{"k": 1}')
+                                   "--affects", "p/2", "p/3", "--until", until, "--attrs", '{"k": 1}')
         self.assertEqual(code, 0)
         self.assertEqual(self.run_cli("read", "--prefix", "p"), (0, json.dumps(
             {"at": at.strip(), "scope": "p/1", "kind": "note", "text": "hi", "affects": ["p/2", "p/3"],
-             "until": "2026-12-21", "attrs": {"k": 1}}) + "\n", ""))
+             "until": until, "attrs": {"k": 1}}) + "\n", ""))
+
+    def test_read_drops_expired_and_bad_lines(self):
+        self.file.write_text("not json\n" + json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00")) + "\n"
+                             + json.dumps(stored(kind="other")) + "\n")
+        at = self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi", "--affects", "p",
+                          "--attrs", '{"k": 1}')[1].strip()
+        self.assertEqual([json.loads(line)["at"] for line in self.run_cli("read")[1].splitlines()], [at])
 
     def test_refusal_exits_1(self):
         code, out, err = self.run_cli("append", "--scope", "p/1", "--kind", "other", "--text", "hi")
@@ -196,7 +247,7 @@ class Cli(Workspace):
 
 class NoLiveWorkspace(unittest.TestCase):
     def test_module_passes_without_the_live_workspace(self):
-        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Cli)
+        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Cli)
                                    for t in unittest.defaultTestLoader.loadTestsFromTestCase(cls))
         result = unittest.TestResult()
         with tempfile.TemporaryDirectory() as tmp, \
