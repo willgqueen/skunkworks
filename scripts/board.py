@@ -416,7 +416,7 @@ def grants(workspace, include_ended=False):
             continue
         projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
         waives = (section(text, "Waives gates") or [""])[0].casefold() == "yes"
-        merges = (section(text, "Merges") or [""])[0]
+        merges = (section(text, "Merges") or [""])[0].strip("`")
         known = next((v for v in MERGES if merges.casefold().startswith(v.casefold())), None)
         log = [m.groups() for line in section(text, "Run log") or [] if (m := RUN_LOG_LINE.match(line))]
         found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
@@ -505,14 +505,16 @@ def run_caps(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
 
 
-def backlog_next(grant, items, criteria_path=ROOT / "docs/criteria.md"):
+def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md"):
     """The `proposed` item the grant run starts next (docs/criteria.md#operating-modes), or None while an `active`
-    item in its projects waits on Claude, the starts cap is reached, or none is eligible."""
+    item in its projects waits on Claude, the starts cap is reached, or none is eligible. Its project must still
+    allow autonomy."""
     mine = [i for i in items if i["project"] in grant["projects"] and i["waiting_on"] == "claude"]
     started = [e for _, _, e in grant["log"]].count("started")
     if any(i["status"] == "active" for i in mine) or started >= run_caps(criteria_path)[1]:
         return None
-    return next((i for i in mine if i["status"] == "proposed" and i.get("risk") == [] and i.get("deps_met")), None)
+    return next((i for i in mine if i["status"] == "proposed" and i.get("risk") == [] and i.get("deps_met")
+                 and project_policy(workspace, i["project"], active=[grant])["autonomy_allowed"]), None)
 
 
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
@@ -520,7 +522,7 @@ def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.m
     k, n, _ = run_limits(criteria_path)
     parks = run_caps(criteria_path)[0]
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
-               for i in items) and backlog_next(grant, items, criteria_path) is None:
+               for i in items) and backlog_next(workspace, grant, items, criteria_path) is None:
         return "no active item waiting on Claude"
     progress = ("advanced", "closed", "blocked", "failed")
     events = [event for _, _, event in grant["log"]]
@@ -953,7 +955,7 @@ def main():
         return 0
     if args.next_start:
         active = grants(workspace)
-        if active and not lapsed(active[0]) and (found := backlog_next(active[0], items)):
+        if active and not lapsed(active[0]) and (found := backlog_next(workspace, active[0], items)):
             print(f"{found['project']}/{found['id']}")
         return 0
     if args.item:

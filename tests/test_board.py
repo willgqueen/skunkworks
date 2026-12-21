@@ -1393,7 +1393,8 @@ class ProjectPolicy(unittest.TestCase):
 
     def test_grants_read_merges(self):
         for text, merges, odd in (("all PRs in this run", "all PRs in this run", None), ("merge rule", "merge rule", None),
-                                  (None, "merge rule", None), ("", "merge rule", None), ("maybe", "merge rule", "maybe")):
+                                  (None, "merge rule", None), ("", "merge rule", None), ("maybe", "merge rule", "maybe"),
+                                  ("`all PRs in this run`", "all PRs in this run", None)):
             with self.subTest(text=text):
                 self.grant("a", "2026-12-15 10:00", ["p"], merges=text)
                 grant = board.grants(self.ws)[0]
@@ -1598,6 +1599,12 @@ class RunStop(unittest.TestCase):
         self.assertIsNone(self.stop("p/1 parked", "p/2 parked", "p/3 advanced", "p/3 parked", "p/4 parked",
                                     "p/4 closed", "p/5 parked"))
 
+    def test_park_breaker_read_from_criteria(self):
+        self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **2** parks (park breaker), "
+                                 "**4** items (N) or **2** hours (T) *(provisional)*.\n")
+        self.assertIsNone(self.stop("p/1 parked"))
+        self.assertEqual(self.stop("p/1 parked", "p/2 parked"), "2 parked since the last advanced or closed")
+
     def test_time_limit(self):
         self.assertIsNone(self.stop(hours=1.99))
         self.assertEqual(self.stop(hours=2), "2 h since the grant started")
@@ -1639,9 +1646,11 @@ class BacklogStarts(unittest.TestCase):
         self.criteria.write_text("- **Run limits:** stops after **12** hours (T). It starts at most **2** backlog items "
                                  "(starts cap).\n")
 
-    def item(self, n, project="p", status="proposed", size="S", risk="", depends="", line="created"):
+    def item(self, n, project="p", status="proposed", size="S", risk="", depends="", line="created", allowed="yes"):
         folder = self.ws / f"projects/{project}/items/{n}-x"
         folder.mkdir(parents=True)
+        if not (folder.parents[1] / "project.md").exists():
+            (folder.parents[1] / "project.md").write_text(f"# {project}\n\n## Mode\nAutonomy allowed: {allowed}\n")
         extra = (f"risk: {risk}\n" if risk else "") + (f"depends_on: [{depends}]\n" if depends else "")
         (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: discover\n'
                                         f"size: {size}\ncreated: 2026-12-01\n{extra}---\n\n## Log\n- 2026-12-01: {line}\n")
@@ -1650,7 +1659,7 @@ class BacklogStarts(unittest.TestCase):
         items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
         grant = {"start": "2026-12-15 10:00", "projects": list(projects),
                  "log": [("2026-12-15 10:00", f"p/{n}", "started") for n in range(started)]}
-        found = board.backlog_next(grant, items, self.criteria)
+        found = board.backlog_next(self.ws, grant, items, self.criteria)
         stop = board.run_stop(self.ws, grant, items, self.NOW, self.criteria)
         return (found and found["id"]), stop
 
@@ -1669,6 +1678,10 @@ class BacklogStarts(unittest.TestCase):
                 self.ws = pathlib.Path(tmp)
                 self.item("001", **kw)
                 self.assertEqual(self.next_start(), (None, "no active item waiting on Claude"))
+
+    def test_project_must_allow_autonomy(self):
+        self.item("001", allowed="no")
+        self.assertEqual(self.next_start(), (None, "no active item waiting on Claude"))
 
     def test_done_or_dropped_dependencies_are_met(self):
         self.item("002", status="done")
@@ -1703,9 +1716,20 @@ class BacklogStarts(unittest.TestCase):
             return done.returncode, done.stdout
         self.assertEqual(run(), (0, ""))
         (self.ws / "grants").mkdir()
-        start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
-        (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n\n## Run log\n")
+
+        def grant(hours_ago, starts=0):
+            start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours_ago)).strftime("%Y-%m-%d %H:%M")
+            log = "".join(f"- {start}: p/{n} started\n" for n in range(starts))
+            (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n\n## Run log\n{log}")
+        grant(1)
         self.assertEqual(run(), (0, "p/001\n"))
+        grant(1, starts=4)
+        self.assertEqual(run(), (0, "p/001\n"))
+        grant(1, starts=5)
+        self.assertEqual(run(), (0, ""))
+        grant(13)
+        self.assertEqual(run(), (0, ""))
+
 
 class Leftovers(unittest.TestCase):
     def setUp(self):
