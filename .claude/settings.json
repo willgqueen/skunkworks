@@ -6,7 +6,8 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "python3 -I \"${CLAUDE_PROJECT_DIR:-.}\"/scripts/statusline.py"
+    "command": "python3 -I \"${CLAUDE_PROJECT_DIR:-.}\"/scripts/statusline.py",
+    "refreshInterval": 60
   },
   "hooks": {
     "PreToolUse": [
@@ -46,6 +47,35 @@
           {
             "type": "command",
             "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/session_check.py"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/sessions.py start"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/sessions.py prompt"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/sessions.py end"
           }
         ]
       }

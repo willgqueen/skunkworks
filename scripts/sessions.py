@@ -5,11 +5,14 @@ name) is written lock-free, each write whole and built from its own input. A ses
 two `seen` values; its name is the presence name (a custom name), else the beat name, else its id. Thresholds come
 from docs/criteria.md's Sessions bullet.
 
-Usage:
+Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
-        registers or refreshes this session and prunes presence past the pruning age
+        SessionStart: registers or refreshes this session, prunes presence past the pruning age and prints the view
+        as additionalContext
+    python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
+        UserPromptSubmit: refreshes this session's seen and custom name
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
-        removes this session's presence and beat files
+        SessionEnd: removes this session's presence and beat files
     python3 -I scripts/sessions.py claim <project>[/<id>] [--phase P] [--take-over] [--session ID] [--workspace PATH]
         claims a project or item: exit 0 claimed (with a /rename suggestion for an item when this session has no
         custom name), 3 held by another fresh session, 4 held by a stale one unless --take-over moves it; prints the
@@ -19,8 +22,9 @@ Usage:
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
         lists sessions, this one first, with their claims and the sessions owning them, within the view budget
         (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
-The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. A start or end lock wait
-past the hook lock wait exits 0, printing nothing; a missing or bad id or scope exits 2.
+The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
+exit 0 and print nothing on any failure or past the hook lock wait (end then removes its files without the lock);
+other commands exit 2 on a missing or bad id or scope.
 """
 import argparse
 import datetime
@@ -41,6 +45,7 @@ DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "pruning"
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
 TITLE = "session_title"
+HOOKS = ("start", "prompt", "end")
 
 
 def thresholds(criteria=CRITERIA):
@@ -125,7 +130,9 @@ def stale(fresh, now=None, ttl=None):
 def beat(session_id, name=None, now=None, workspace=None):
     """Write the beat file whole and without the lock: never read back, so a concurrent writer can't restore older
     values."""
-    _write(_path(workspace, session_id, ".beat"), {"seen": _utc(now).isoformat(), "name": name})
+    path = _path(workspace, session_id, ".beat")
+    if path.parent.parent.is_dir():
+        _write(path, {"seen": _utc(now).isoformat(), "name": name})
 
 
 def _stamp(path, data):
@@ -162,16 +169,16 @@ def prune(workspace, now, age):
 
 
 def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limits=None):
-    """Register or refresh the session, keeping its claims, after pruning. A name, when given, goes to the beat."""
+    """Register or refresh the session, keeping its claims, after pruning; a name, when given, is its custom name."""
     now, limits = _utc(now), limits or thresholds()
     path = _path(workspace, session_id, ".json")
     with reserve_id.workspace_lock(path.parent.parent, wait):
         prune(workspace, now, limits["prune"])
         presence = _read(path) or {"id": session_id, "started": now.isoformat(), "projects": [], "items": []}
         presence.update(cwd=str(cwd), seen=now.isoformat())
+        if name:
+            presence["name"] = name
         _write(path, presence)
-    if name is not None:
-        beat(session_id, name, now, workspace)
 
 
 def end(session_id, workspace=None, wait=None):
@@ -238,6 +245,16 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
                 presence["projects"].append(scope)
         _write(path, presence)
     return code, fresh or holders
+
+
+def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):
+    """Refresh `seen` and, when given, the custom name under the lock."""
+    now, path = _utc(now), _path(workspace, session_id, ".json")
+    with reserve_id.workspace_lock(path.parent.parent, wait):
+        presence = _own(path, session_id, cwd, now)
+        if name:
+            presence["name"] = name
+        _write(path, presence)
 
 
 def release(session_id, scope, cwd=".", now=None, workspace=None, wait=None):
@@ -327,9 +344,36 @@ def render(workspace, me, now=None, limits=None, others=False, full=False):
     return out[:limits["budget"]]
 
 
+def hook_input(stream):
+    """The hook JSON object from stream, or {} when it isn't one."""
+    if stream is None or stream.isatty():
+        return {}
+    try:
+        data = json.loads(stream.read())
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def hook(command, data, arg=None, workspace=None):
+    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
+    sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
+    if command == "end":
+        end(sid, workspace, limits["wait"])
+        return ""
+    cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
+    if command == "prompt":
+        prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
+        return ""
+    start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
+    view = render(workspace, sid, limits=limits)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": view}}) if view \
+        else ""
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("command", choices=("start", "end", "claim", "release", "view"))
+    p.add_argument("command", choices=("start", "prompt", "end", "claim", "release", "view"))
     p.add_argument("scope", nargs="?")
     p.add_argument("--phase")
     p.add_argument("--take-over", action="store_true")
@@ -337,6 +381,19 @@ def main(argv=None):
     p.add_argument("--others", action="store_true")
     p.add_argument("--session")
     p.add_argument("--workspace", type=pathlib.Path)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] and argv[0] in HOOKS:
+        # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
+        try:
+            a = p.parse_args(argv)
+            if a.scope:
+                raise ValueError(f"unexpected scope {a.scope!r}")
+            out = hook(a.command, hook_input(sys.stdin), a.session, a.workspace)
+        except (Exception, SystemExit):
+            return 0
+        if out:
+            print(out)
+        return 0
     a = p.parse_args(argv)
     sid = session_id(arg=a.session)
     if not sid or not SESSION_ID.match(sid):
@@ -363,15 +420,7 @@ def main(argv=None):
         if out:
             print(out)
         return 0
-    try:
-        if a.command == "release":
-            release(sid, a.scope, os.getcwd(), workspace=workspace)
-        elif a.command == "start":
-            start(sid, os.getcwd(), workspace=workspace, wait=thresholds()["wait"])
-        else:
-            end(sid, workspace=workspace)
-    except TimeoutError:
-        pass
+    release(sid, a.scope, os.getcwd(), workspace=workspace)
     return 0
 
 

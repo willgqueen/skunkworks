@@ -51,7 +51,12 @@ Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --wai
 
 A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when neither notice applies, or on any failure, it prints nothing. It also says when the installed Claude Code differs from the version on the `Deny tested interactively:` line [below](#reminders-on-agent-launches), joined with the behind-origin notice in one message.
 
-`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while the newest active grant hasn't [lapsed](criteria.md#operating-modes)) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). Like hooks, it runs only after the folder's workspace trust is accepted.
+Three hooks run [`sessions.py`](../scripts/sessions.py) for the session board; each exits 0 and prints nothing on any failure or past the hook lock wait ([criteria.md](criteria.md#context)):
+- SessionStart on `startup|resume|clear|compact`, `start`: registers the session, prunes old ones and adds the board to Claude's context.
+- UserPromptSubmit, `prompt`: refreshes the session's last-seen time and custom name.
+- SessionEnd, `end`: removes the session's files, releasing its claims.
+
+`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while the newest active grant hasn't [lapsed](criteria.md#operating-modes)) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). It refreshes every 60 seconds (`refreshInterval`) and writes the session's heartbeat for the board. Like hooks, it runs only after the folder's workspace trust is accepted.
 
 ## Reminders on agent launches
 

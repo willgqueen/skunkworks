@@ -65,13 +65,15 @@ class Sessions(unittest.TestCase):
         self.assertTrue(self.read(T0 + 71 * MIN)["a"]["stale"])
 
     def test_end_removes_both_files(self):
-        self.start("a", T0, name="n")
+        self.start("a", T0)
+        sessions.beat("a", now=T0, workspace=self.ws)
         self.start("b", T0)
         sessions.end("a", workspace=self.ws, wait=1)
         self.assertEqual(self.files(), ["b.json"])
 
     def test_end_past_the_wait_removes_without_the_lock(self):
-        self.start("a", T0, name="n")
+        self.start("a", T0)
+        sessions.beat("a", now=T0, workspace=self.ws)
         with reserve_id.workspace_lock(self.ws):
             sessions.end("a", workspace=self.ws, wait=0.05)
         self.assertEqual(self.files(), [])
@@ -87,7 +89,8 @@ class Sessions(unittest.TestCase):
         self.assertEqual(self.files(), [])
 
     def test_start_prunes_presence_older_than_a_day(self):
-        self.start("old", T0, name="n")
+        self.start("old", T0)
+        sessions.beat("old", now=T0, workspace=self.ws)
         self.start("beaten", T0)
         sessions.beat("beaten", now=T0 + 1 * MIN, workspace=self.ws)
         (self.dir / "corrupt.json").write_text("{")
@@ -104,7 +107,7 @@ class Sessions(unittest.TestCase):
     def test_rename_after_start_shows_new_name(self):
         self.start("a", T0, name="first")
         self.assertEqual(self.read(T0)["a"]["name"], "first")
-        sessions.beat("a", name="second", now=T0 + MIN, workspace=self.ws)
+        sessions.prompt("a", name="second", now=T0 + MIN, workspace=self.ws)
         self.assertEqual(self.read(T0 + MIN)["a"]["name"], "second")
 
     def test_missing_name_falls_back_to_id(self):
@@ -135,13 +138,13 @@ class Sessions(unittest.TestCase):
 
         def run(*args):
             return subprocess.run(["python3", "-I", str(SCRIPT), *args, "--workspace", str(self.ws)],
-                                  capture_output=True, text=True, env=env)
+                                  input="", capture_output=True, text=True, env=env)
 
         out = run("start", "--session", "a")
-        self.assertEqual((out.returncode, out.stdout, self.files()), (0, "", ["a.json"]))
+        self.assertEqual((out.returncode, self.files()), (0, ["a.json"]))
         self.assertEqual(run("end", "--session", "a").returncode, 0)
         self.assertEqual(self.files(), [])
-        self.assertEqual(run("start").returncode, 2)
+        self.assertEqual((run("start").returncode, self.files()), (0, []))
 
 
 class Claims(unittest.TestCase):
@@ -245,7 +248,7 @@ class Claims(unittest.TestCase):
         self.assertEqual(self.held("b"), ([], [{"scope": "q/001", "phase": "develop"}]))
         self.assertEqual(self.cli("release", "q/001", "--session", "b"), (0, ""))
         self.assertEqual(self.held("b"), ([], []))
-        for args in (("claim",), ("claim", "p/1"), ("claim", "../p"), ("release",), ("start", "p")):
+        for args in (("claim",), ("claim", "p/1"), ("claim", "../p"), ("release",)):
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args, "--session", "c")[0], 2)
 
@@ -396,6 +399,121 @@ class View(unittest.TestCase):
         self.assertEqual((code, out.count("\n- ")), (0, 59))
         self.assertNotIn("s00", out)
         self.assertEqual(run("view", "p", "--session", "s00")[0], 2)
+
+
+class Hooks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def hook(self, command, stdin, *args, ws=None):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        began = time.monotonic()
+        out = subprocess.run(["python3", "-I", str(SCRIPT), command, *args, "--workspace", str(ws or self.ws)],
+                             input=stdin, capture_output=True, text=True, env=env, timeout=30)
+        return out.returncode, out.stdout, time.monotonic() - began
+
+    def assert_safe(self, command, result):
+        code, out, _ = result
+        self.assertEqual(code, 0)
+        if out:
+            self.assertEqual(command, "start")
+            got = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(got["hookEventName"], "SessionStart")
+            self.assertTrue(got["additionalContext"].startswith("Sessions:\n"))
+
+    def test_start_prints_the_view_as_context(self):
+        sessions.claim("other", "p/001", "develop", workspace=self.ws)
+        code, out, _ = self.hook("start", json.dumps({"session_id": "a", "cwd": "/w", "source": "startup",
+                                                      "session_title": "mine"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), {"hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": "Sessions:\n- mine (this session), seen 0m ago\n- other, seen 0m ago\n"
+                                 "  - p/001 (develop)"}})
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual((data["cwd"], data["name"]), ("/w", "mine"))
+
+    def test_prompt_writes_the_custom_name_so_a_rename_shows(self):
+        self.hook("start", json.dumps({"session_id": "a", "cwd": "/w", "session_title": "first"}))
+        self.assertEqual(self.hook("prompt", json.dumps({"session_id": "a", "cwd": "/w", "prompt": "hi",
+                                                         "session_title": "second"}))[:2], (0, ""))
+        self.assertEqual(sessions.read(self.ws)[0]["name"], "second")
+        before = json.loads((self.dir / "a.json").read_text())["seen"]
+        self.hook("prompt", json.dumps({"session_id": "a", "cwd": "/w", "prompt": "hi"}))
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual(data["name"], "second")
+        self.assertGreater(data["seen"], before)
+
+    def test_end_removes_the_sessions_files(self):
+        self.hook("start", json.dumps({"session_id": "a", "cwd": "/w"}))
+        sessions.beat("a", workspace=self.ws)
+        self.assertEqual(self.hook("end", json.dumps({"session_id": "a", "reason": "exit"}))[:2], (0, ""))
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_missing_or_corrupt_files_and_bad_input_exit_0_with_valid_output(self):
+        good = json.dumps({"session_id": "a", "cwd": "/w"})
+        corrupt = {"a.json": "{", "a.beat": "not json", "b.json": "[]", "b.beat": "{", "c.json": '{"id": 3}'}
+        for command in sessions.HOOKS:
+            for case, files, stdin, args in (
+                    ("no sessions folder", None, good, ()),
+                    ("corrupt presence and beats", corrupt, good, ()),
+                    ("sessions is a file", "file", good, ()),
+                    ("missing workspace", "gone", good, ()),
+                    ("stray scope", None, good, ("p",)),
+                    *((f"bad stdin {raw!r}", None, raw, ()) for raw in
+                      ("", "not json", "[]", '"x"', '{"session_id": 3}', '{"session_id": "../x"}')),
+                    ("no id", None, json.dumps({"cwd": "/w"}), ())):
+                with self.subTest(command=command, case=case), tempfile.TemporaryDirectory() as tmp:
+                    ws = pathlib.Path(tmp)
+                    if files == "file":
+                        (ws / "sessions").write_text("x")
+                    elif files == "gone":
+                        ws = ws / "gone"
+                    elif files:
+                        (ws / "sessions").mkdir()
+                        for name, text in files.items():
+                            (ws / "sessions" / name).write_text(text)
+                    result = self.hook(command, stdin, *args, ws=ws)
+                    self.assert_safe(command, result)
+                    if files in ("file", "gone") or stdin != good or args:
+                        self.assertEqual(result[1], "")
+                    if files == "gone":
+                        self.assertFalse(ws.exists())
+
+    def test_held_lock_returns_within_the_wait_printing_nothing(self):
+        wait = sessions.thresholds()["wait"]
+        for command in sessions.HOOKS:
+            with self.subTest(command=command):
+                sessions.start("a", "/w", workspace=self.ws)
+                sessions.beat("a", workspace=self.ws)
+                before = (self.dir / "a.json").read_text()
+                with reserve_id.workspace_lock(self.ws):
+                    code, out, took = self.hook(command, json.dumps({"session_id": "a", "cwd": "/v",
+                                                                     "session_title": "new"}))
+                self.assertEqual((code, out), (0, ""))
+                self.assertGreaterEqual(took, wait * 0.9)
+                self.assertLess(took, wait + 1.5)
+                if command == "end":
+                    self.assertEqual(list(self.dir.iterdir()), [])
+                else:
+                    self.assertEqual((self.dir / "a.json").read_text(), before)
+
+
+class Registered(unittest.TestCase):
+    def test_hooks_and_status_line_refresh(self):
+        settings = json.loads((ROOT / ".claude/settings.json").read_text())
+
+        def commands(event, matcher=None):
+            return [h["command"] for e in settings["hooks"][event] if e.get("matcher") == matcher for h in e["hooks"]]
+
+        run = 'python3 -I "$CLAUDE_PROJECT_DIR"/scripts/sessions.py '
+        self.assertEqual(commands("SessionStart", "startup|resume|clear|compact"), [run + "start"])
+        self.assertEqual(commands("UserPromptSubmit"), [run + "prompt"])
+        self.assertEqual(commands("SessionEnd"), [run + "end"])
+        self.assertEqual(settings["statusLine"]["refreshInterval"], 60)
 
 
 class Thresholds(unittest.TestCase):

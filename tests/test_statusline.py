@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import pathlib
 import subprocess
 import sys
@@ -8,6 +11,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
+import sessions  # noqa: E402
 import statusline  # noqa: E402
 
 SCRIPT = ROOT / "scripts/statusline.py"
@@ -133,6 +137,42 @@ class Mode(unittest.TestCase):
         self.project("## Mode\nsupervised\n")
         with mock.patch.object(board, "project_policy", side_effect=RuntimeError):
             self.assertEqual(statusline.mode(self.ws), "")
+
+
+class Heartbeat(unittest.TestCase):
+    def test_no_workspace_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = pathlib.Path(tmp) / "workspace"
+            statusline.heartbeat(json.dumps({"session_id": "a", "session_name": "n"}), workspace=missing)
+            self.assertFalse(missing.exists())
+
+    def test_writes_the_beat_with_the_session_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = pathlib.Path(tmp)
+            for raw in ("", "not json", "[]", '{"session_name": "n"}', '{"session_id": "../x"}'):
+                statusline.heartbeat(raw, ws)
+            self.assertFalse((ws / "sessions").exists())
+            statusline.heartbeat('{"session_id": "a", "session_name": "n"}', ws)
+            beat = json.loads((ws / "sessions/a.beat").read_text())
+            self.assertEqual(beat["name"], "n")
+            self.assertTrue(sessions._seen(beat))
+
+    def main(self, raw):
+        out = io.StringIO()
+        with mock.patch.object(statusline.sys, "stdin", io.StringIO(raw)), contextlib.redirect_stdout(out):
+            statusline.main()
+        return out.getvalue()
+
+    def test_main_beats_then_prints_its_line(self):
+        raw = '{"session_id": "a", "session_name": "n", "context_window": {"used_percentage": 10}}'
+        with mock.patch.object(sessions, "beat") as beat:
+            self.assertTrue(self.main(raw).startswith("context 10%"))
+        beat.assert_called_once_with("a", "n", workspace=None)
+
+    def test_line_printed_when_sessions_fails(self):
+        with mock.patch.object(sessions, "beat", side_effect=RuntimeError):
+            self.assertTrue(self.main('{"session_id": "a", "context_window": {"used_percentage": 10}}')
+                            .startswith("context 10%"))
 
 
 if __name__ == "__main__":
