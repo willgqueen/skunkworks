@@ -201,9 +201,10 @@ class Registered(unittest.TestCase):
     def test_session_start_hooks(self):
         hooks = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]["SessionStart"]
         commands = {h["matcher"]: [c["command"] for c in h["hooks"]] for h in hooks}
-        self.assertEqual({m: commands.get(m) for m in ("compact", "startup|resume|clear")}, {
+        self.assertEqual(commands, {
             "compact": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/board.py --waiting'],
-            "startup|resume|clear": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/session_check.py']})
+            "startup|resume|clear": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/session_check.py'],
+            "startup|resume|clear|compact": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/sessions.py start']})
 
 
 if __name__ == "__main__":
