@@ -73,6 +73,13 @@ Each phase writes one file from its [template](../templates/workspace/), and the
 
 Under each review round's heading in deliver.md *Review*, review writes `review plan: <case> · <n> finders (<groups>) · <model>`, its [scaling](criteria.md#agents-and-parallelism).
 
+## Record kinds
+
+`scripts/records.py` refuses a record whose kind isn't listed here:
+
+| Kind | Scope level | Required fields | Retention (days) | Pick-up point |
+|---|---|---|---|---|
+
 ## Log vocabulary
 
 `item.md`'s log is the item's state history. Skills write these lines (newest last) and read them to resume:
