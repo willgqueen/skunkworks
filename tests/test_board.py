@@ -1519,13 +1519,35 @@ class RunStop(unittest.TestCase):
                          "3 blocked or failed in a row")
         self.assertIsNone(self.stop("p/1 failed", "p/1 parked", "p/2 parked", "p/2 blocked"))
 
+    def test_starts_do_not_count_toward_k(self):
+        self.assertEqual(self.stop("p/1 failed", "p/2 started", "p/2 failed", "p/3 blocked"),
+                         "3 blocked or failed in a row")
+
     def test_fewer_than_k_or_broken_run(self):
         self.assertIsNone(self.stop("p/1 failed", "p/2 blocked"))
         self.assertIsNone(self.stop("p/1 failed", "p/2 advanced", "p/2 blocked", "p/2 failed"))
 
     def test_item_cap(self):
         self.assertIsNone(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "p/1 closed"))
-        self.assertEqual(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced"), "4 items in the run")
+        self.assertIsNone(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced"))
+        self.assertEqual(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced", "q/1 blocked"),
+                         "4 items in the run")
+
+    def test_item_cap_counts_only_progress(self):
+        missing = self.criteria.parent / "none.md"
+        progressed = [f"p/{n} advanced" for n in range(1, 15)]
+        for n in range(5):
+            progressed.insert(n * 2, f"q/{n} parked")
+        self.assertIsNone(self.stop(*progressed, "q/9 started", criteria=missing))
+        self.assertEqual(self.stop(*progressed, "p/15 closed", criteria=missing), "15 items in the run")
+
+    def test_park_breaker(self):
+        self.assertEqual(self.stop("p/1 parked", "p/2 parked", "p/3 parked"),
+                         "3 parked since the last advanced or closed")
+        self.assertEqual(self.stop("p/1 advanced", "p/1 parked", "p/2 failed", "p/2 parked", "p/3 parked"),
+                         "3 parked since the last advanced or closed")
+        self.assertIsNone(self.stop("p/1 parked", "p/2 parked", "p/3 advanced", "p/3 parked", "p/4 parked",
+                                    "p/4 closed", "p/5 parked"))
 
     def test_time_limit(self):
         self.assertIsNone(self.stop(hours=1.99))
@@ -1545,6 +1567,9 @@ class RunStop(unittest.TestCase):
         missing = self.criteria.parent / "none.md"
         self.assertEqual(board.run_limits(missing), [3, 15, 12])
         self.assertEqual(self.stop(hours=12, criteria=missing), "12 h since the grant started")
+
+    def test_caps_default_when_missing(self):
+        self.assertEqual(board.run_caps(self.criteria.parent / "none.md"), [3, 5])
 
 
 class Leftovers(unittest.TestCase):

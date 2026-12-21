@@ -28,11 +28,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
-RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|blocked|failed)$")
+RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|started|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
 RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 15),
               (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
+RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
+            (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(starts cap\)", 5))
 
 
 def item_paths(workspace, archived=True):
@@ -488,16 +490,27 @@ def run_limits(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_LIMITS]
 
 
+def run_caps(criteria_path):
+    """docs/criteria.md#operating-modes: the park breaker and the starts cap, else their defaults."""
+    return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
+
+
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
     """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
     k, n, _ = run_limits(criteria_path)
+    parks = run_caps(criteria_path)[0]
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
                for i in items):
         return "no active item waiting on Claude"
-    results = [event for _, _, event in grant["log"] if event != "parked"][-k:]
+    progress = ("advanced", "closed", "blocked", "failed")
+    events = [event for _, _, event in grant["log"]]
+    results = [e for e in events if e in progress][-k:]
     if len(results) == k and all(e in ("blocked", "failed") for e in results):
         return f"{k} blocked or failed in a row"
-    if len({ref for _, ref, _ in grant["log"]}) >= n:
+    since = max([i + 1 for i, e in enumerate(events) if e in ("advanced", "closed")] or [0])
+    if events[since:].count("parked") >= parks:
+        return f"{parks} parked since the last advanced or closed"
+    if len({ref for _, ref, e in grant["log"] if e in progress}) >= n:
         return f"{n} items in the run"
     return lapse(grant, now, criteria_path)
 

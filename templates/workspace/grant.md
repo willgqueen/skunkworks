@@ -17,7 +17,7 @@
 {{waives}}
 
 ## Run log
-<!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|blocked|failed> -->
+<!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->
 
 ## Ended
 <!-- ended: YYYY-MM-DD HH:MM: <reason> -->
