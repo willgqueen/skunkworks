@@ -1,13 +1,30 @@
 """Shared tracking records: dated notes sessions leave each other, one JSON line each.
 
 The record kinds live in docs/workspace.md#record-kinds.
+
+Usage:
+    python3 -I scripts/records.py append --scope S --kind K --text T [--affects A ...] [--until DATE] [--attrs JSON]
+        prints the record's at
+    python3 -I scripts/records.py read [--prefix P]
+        prints one JSON line per record
+Every command takes [--workspace PATH] [--registry PATH]. Errors exit 1.
 """
+import argparse
 import datetime
+import json
 import pathlib
 import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import board  # noqa: E402
+import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "docs/workspace.md"
+RECORDS = "records.jsonl"
+MARK = "records.at"
+MICRO = datetime.timedelta(microseconds=1)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -62,3 +79,101 @@ def validate(record, kinds):
         if not ok(record.get(field)):
             return f"{field}: must be {expected}"
     return None
+
+
+def _at(value):
+    try:
+        at = datetime.datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def _lines(data):
+    """Newline-terminated lines only: a last line without one may be mid-write."""
+    out = []
+    for line in data.split("\n")[:-1]:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
+
+
+def _compact_locked(workspace, now):
+    pass
+
+
+def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, registry=None, now=None):
+    """Append one record and return its at, strictly later than every earlier record's."""
+    record = {"scope": scope, "kind": kind, "text": text,
+              "affects": list(affects) if isinstance(affects, tuple) else affects,
+              "until": until, "attrs": {} if attrs is None else attrs}
+    error = validate(record, kinds(registry))
+    if error:
+        raise ValueError(error)
+    workspace = pathlib.Path(workspace)
+    if not workspace.is_dir():
+        raise ValueError(f"no workspace: {workspace}")
+    now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    path, mark = workspace / RECORDS, workspace / MARK
+    with reserve_id.workspace_lock(workspace):
+        data = path.read_bytes() if path.exists() else b""
+        earlier = [_at(r.get("at")) for r in _lines(data.decode(errors="replace"))]
+        if mark.exists():
+            earlier.append(_at(mark.read_text().strip()))
+        at = max([now] + [t + MICRO for t in earlier if t]).isoformat(timespec="microseconds")
+        mark.write_text(at + "\n")
+        line = json.dumps({"at": at, **record}, ensure_ascii=False) + "\n"
+        with open(path, "ab") as f:
+            f.write((b"\n" if data and not data.endswith(b"\n") else b"") + line.encode())
+        _compact_locked(workspace, now)
+    return at
+
+
+def read(workspace, prefix="", registry=None, now=None):
+    """Records whose scope is prefix or under it (all for ""), in append order."""
+    path = pathlib.Path(workspace) / RECORDS
+    if not path.is_file():
+        return []
+    return [r for r in _lines(path.read_text(errors="replace")) if _under(r.get("scope"), prefix)]
+
+
+def _under(scope, prefix):
+    return isinstance(scope, str) and (prefix == "" or scope == prefix or scope.startswith(prefix + "/"))
+
+
+def main(argv=None):
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--workspace", type=pathlib.Path)
+    common.add_argument("--registry", type=pathlib.Path)
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    a = sub.add_parser("append", parents=[common])
+    a.add_argument("--scope", required=True)
+    a.add_argument("--kind", required=True)
+    a.add_argument("--text", required=True)
+    a.add_argument("--affects", nargs="+", default=[])
+    a.add_argument("--until")
+    a.add_argument("--attrs", type=json.loads)
+    r = sub.add_parser("read", parents=[common])
+    r.add_argument("--prefix", default="")
+    args = p.parse_args(argv)
+    workspace = args.workspace or board.find_workspace()
+    try:
+        if args.command == "append":
+            print(append(workspace, scope=args.scope, kind=args.kind, text=args.text, affects=args.affects,
+                         until=args.until, attrs=args.attrs, registry=args.registry))
+        else:
+            for rec in read(workspace, args.prefix, registry=args.registry):
+                print(json.dumps(rec, ensure_ascii=False))
+    except (ValueError, OSError) as err:
+        sys.stderr.write(f"records: {err}\n")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
