@@ -108,6 +108,18 @@ class NextActionTable(unittest.TestCase):
         self.assertEqual(board.next_action(meta, parked + [("2026-10-23", "answered: approve the plan → authorize")]),
                          ("Run /deliver: plan, then one approval", "claude"))
 
+    def test_parked_item_stays_parked_until_unparked(self):
+        meta = {"status": "active", "phase": "define", "kind": "feature", "size": "M"}
+        parked = [("2026-10-23", "define drafted"), ("2026-10-23", "waiting on you: which store?")]
+        answered = ("2026-10-24", "answered: which store? → A")
+        self.assertEqual(board.next_action(meta, parked), ("which store?", "you"))
+        self.assertEqual(board.next_action(meta, parked + [answered]), ("Apply the answers (/define)", "claude"))
+        meta = {**meta, "phase": "deliver"}
+        parked = [("2026-10-23", "deliver authorized: plan"), ("2026-10-23", "waiting on you: which store?")]
+        self.assertEqual(board.next_action(meta, parked), ("which store?", "you"))
+        self.assertEqual(board.next_action(meta, parked + [answered]), ("Resume /deliver", "claude"))
+        self.assertEqual(board.next_action(meta, parked + [("2026-10-24", "note: x")]), ("which store?", "you"))
+
     def test_grant_waiver_flags_auto_decisions(self):
         meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
         log = [("2026-10-23", "deliver authorized: x"), ("2026-10-23", "review: passed @abc1234")]
@@ -1567,6 +1579,12 @@ class RunStop(unittest.TestCase):
         missing = self.criteria.parent / "none.md"
         self.assertEqual(board.run_limits(missing), [3, 15, 12])
         self.assertEqual(self.stop(hours=12, criteria=missing), "12 h since the grant started")
+
+    def test_lapse_counts_only_from_start(self):
+        grant = {"start": "2026-12-15 10:00", "log": [("2026-12-15 10:00", "p/1 advanced")]}
+        hours = lambda h: self.START + board.datetime.timedelta(hours=h)
+        self.assertIsNone(board.lapse(grant, hours(11)))
+        self.assertEqual(board.lapse(grant, hours(13)), "12 h since the grant started")
 
     def test_caps_default_when_missing(self):
         self.assertEqual(board.run_caps(self.criteria.parent / "none.md"), [3, 5])
