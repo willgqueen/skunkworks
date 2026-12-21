@@ -250,8 +250,12 @@ class Claims(unittest.TestCase):
                 self.assertEqual(self.cli(*args, "--session", "c")[0], 2)
 
     def test_rename_suggested_only_for_an_unnamed_item_claim(self):
-        sessions.beat("named", name="skunkworks-073 board", workspace=self.ws)
+        self.dir.mkdir()
+        (self.dir / "named.json").write_text(json.dumps({"id": "named", "name": "skunkworks-073 board"}))
+        sessions.beat("titled", name="Fix the login bug", workspace=self.ws)
         self.assertEqual(self.cli("claim", "p/001", "--session", "named"), (0, "claimed p/001\n"))
+        self.assertEqual(self.cli("claim", "p/003", "--session", "titled"),
+                         (0, "claimed p/003\n/rename p-003 <context>\n"))
         self.assertEqual(self.cli("claim", "p", "--session", "unnamed"), (0, "claimed p\n"))
         self.assertEqual(self.cli("claim", "p/002", "--session", "unnamed"),
                          (0, "claimed p/002\n/rename p-002 <context>\n"))
@@ -269,6 +273,130 @@ class Claims(unittest.TestCase):
         self.assertEqual(codes, [0, 0])
         self.assertEqual([i["scope"] for i in self.held("a")[1]], [f"p/{n:03}" for n in range(1, 21)])
         self.assertEqual(json.loads((self.dir / "a.beat").read_text())["name"], "n")
+
+
+class View(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def claim(self, sid, scope, at, phase=None):
+        self.assertEqual(sessions.claim(sid, scope, phase, now=at, workspace=self.ws, limits=LIMITS)[0], 0)
+
+    def custom_name(self, sid, name):
+        path = self.dir / f"{sid}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "name": name}))
+
+    def render(self, me, at, **kw):
+        return sessions.render(self.ws, me, at, kw.pop("limits", LIMITS), **kw)
+
+    def test_second_session_lists_the_first_with_name_claims_phase_and_age(self):
+        self.claim("a", "p", T0)
+        self.claim("a", "p/001", T0, "develop")
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        sessions.start("b", "/w", now=T0 + 5 * MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(self.render("b", T0 + 5 * MIN),
+                         "Sessions:\n- b (this session), seen 0m ago\n- alice, seen 5m ago\n  - project p\n"
+                         "  - p/001 (develop)")
+
+    def test_session_past_the_ttl_is_marked_stale(self):
+        self.claim("a", "p/001", T0, "define")
+        sessions.start("b", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        self.assertIn("- a, seen 30m ago\n", self.render("b", T0 + 30 * MIN) + "\n")
+        self.assertIn("- a, seen 31m ago, stale\n", self.render("b", T0 + 31 * MIN) + "\n")
+        self.assertIn("- a, seen 2h ago, stale\n", self.render("b", T0 + 125 * MIN) + "\n")
+
+    def test_item_inside_an_owned_project_is_listed_under_the_owner(self):
+        self.claim("a", "p", T0)
+        self.claim("b", "p/001", T0 + MIN, "define")
+        self.claim("b", "q/002", T0 + MIN)
+        self.assertEqual(self.render("c", T0 + 2 * MIN),
+                         "Sessions:\n- b, seen 1m ago\n  - p/001 (define)\n  - q/002\n"
+                         "- a, seen 2m ago\n  - project p\n    - p/001 (define) by b")
+
+    def test_this_session_first_then_most_recent(self):
+        for sid, minute in (("me", 0), ("old", 1), ("new", 3), ("mid", 2)):
+            sessions.start(sid, "/w", now=T0 + minute * MIN, workspace=self.ws, limits=LIMITS)
+        names = [line[2:].split(",")[0] for line in self.render("me", T0 + 3 * MIN).splitlines()[1:]]
+        self.assertEqual(names, ["me (this session)", "new", "mid", "old"])
+
+    def test_cut_at_the_budget_with_more_and_its_command(self):
+        for n in range(60):
+            self.claim(f"s{n:02}", f"p/{n:03}", T0 + n * MIN // 60, "develop")
+        self.claim("me", "q/001", T0)
+        out = self.render("me", T0 + MIN)
+        lines = out.splitlines()
+        shown = sum(line.startswith("- ") for line in lines)
+        self.assertLessEqual(len(out), 2000)
+        self.assertGreater(len(out), 2000 - 60)
+        self.assertEqual(lines[1], "- me (this session), seen 1m ago")
+        self.assertEqual(lines[-2:], [f"+{61 - shown} more: python3 -I scripts/sessions.py view --all",
+                                      "/rename q-001 <context>"])
+        self.assertLess(shown, 61)
+        tight = self.render("me", T0 + MIN, limits={**LIMITS, "budget": 50})
+        self.assertLessEqual(len(tight), 50)
+
+    def test_all_is_uncut(self):
+        for n in range(60):
+            self.claim(f"s{n:02}", f"p/{n:03}", T0, "develop")
+        out = self.render("s00", T0, full=True)
+        self.assertGreater(len(out), 2000)
+        self.assertEqual(sum(line.startswith("- ") for line in out.splitlines()), 60)
+        self.assertNotIn("more:", out)
+
+    def test_others_leaves_this_session_out(self):
+        self.claim("me", "p/001", T0 + 40 * MIN)
+        self.claim("fresh", "p/002", T0 + 30 * MIN, "deliver")
+        self.claim("gone", "q", T0)
+        self.assertEqual(self.render("me", T0 + 40 * MIN, others=True),
+                         "Other sessions:\n- fresh, seen 10m ago\n  - p/002 (deliver)\n"
+                         "- gone, seen 40m ago, stale\n  - project q")
+
+    def test_others_prints_nothing_without_another_session(self):
+        self.assertEqual(self.render("me", T0, others=True), "")
+        self.claim("me", "p/001", T0)
+        self.assertEqual(self.render("me", T0, others=True), "")
+
+    def test_name_is_custom_name_else_status_line_name_else_id(self):
+        for sid in ("a", "b", "c"):
+            sessions.start(sid, "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        self.custom_name("a", "custom")
+        sessions.beat("a", name="status", now=T0, workspace=self.ws)
+        sessions.beat("b", name="status", now=T0, workspace=self.ws)
+        self.assertEqual(self.render("z", T0).splitlines()[1:],
+                         ["- custom, seen 0m ago", "- status, seen 0m ago", "- c, seen 0m ago"])
+
+    def test_rename_suggested_for_the_first_item_without_a_custom_name(self):
+        self.claim("me", "p", T0)
+        self.assertNotIn("/rename", self.render("me", T0))
+        self.claim("me", "p/002", T0)
+        self.claim("me", "p/001", T0)
+        sessions.beat("me", name="Fix the login bug", now=T0, workspace=self.ws)
+        self.assertEqual(self.render("me", T0).splitlines()[-1], "/rename p-002 <context>")
+        self.custom_name("me", "p-002 board")
+        self.assertNotIn("/rename", self.render("me", T0))
+
+    def test_cli_view(self):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+
+        def run(*args):
+            out = subprocess.run(["python3", "-I", str(SCRIPT), *args, "--workspace", str(self.ws)],
+                                 capture_output=True, text=True, env=env)
+            return out.returncode, out.stdout
+
+        self.assertEqual(run("view", "--session", "a", "--others"), (0, ""))
+        for n in range(60):
+            sessions.claim(f"s{n:02}", f"p/{n:03}", "develop", workspace=self.ws)
+        code, out = run("view", "--session", "s00")
+        self.assertEqual((code, out.splitlines()[1][:20]), (0, "- s00 (this session)"))
+        self.assertIn("more: python3 -I scripts/sessions.py view --all\n", out)
+        code, out = run("view", "--session", "s00", "--all", "--others")
+        self.assertEqual((code, out.count("\n- ")), (0, 59))
+        self.assertNotIn("s00", out)
+        self.assertEqual(run("view", "p", "--session", "s00")[0], 2)
+
 
 class Thresholds(unittest.TestCase):
     def test_reads_criteria(self):
