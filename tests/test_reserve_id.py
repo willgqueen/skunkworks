@@ -90,5 +90,50 @@ class Lock(unittest.TestCase):
             self.assertTrue((ws / ".lock").exists())
 
 
+class BoundedWait(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def hold(self, release_after=None):
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import reserve_id\n"
+                "with reserve_id.workspace_lock(sys.argv[2]):\n"
+                "    print('held', flush=True)\n"
+                "    time.sleep(float(sys.argv[3])) if sys.argv[3] else sys.stdin.read()")
+        holder = subprocess.Popen(["python3", "-I", "-c", code, str(ROOT / "scripts"), str(self.ws),
+                                   "" if release_after is None else str(release_after)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.communicate, timeout=10)
+        self.assertEqual(holder.stdout.readline(), "held\n")
+        return holder
+
+    def test_held_lock_times_out_near_wait(self):
+        self.hold()
+        for wait in (0.2, 0, -1):
+            with self.subTest(wait=wait):
+                start = time.monotonic()
+                with self.assertRaises(TimeoutError):
+                    with reserve_id.workspace_lock(self.ws, wait=wait):
+                        pass
+                elapsed = time.monotonic() - start
+                self.assertGreaterEqual(elapsed, max(wait, 0))
+                self.assertLess(elapsed, max(wait, 0) + 0.3)
+
+    def test_acquires_once_released_within_wait(self):
+        self.hold(release_after=0.3)
+        start = time.monotonic()
+        with reserve_id.workspace_lock(self.ws, wait=5):
+            elapsed = time.monotonic() - start
+        self.assertGreater(elapsed, 0.1)
+        self.assertLess(elapsed, 5)
+
+    def test_zero_wait_on_free_lock_succeeds(self):
+        for wait in (0, -1):
+            with self.subTest(wait=wait):
+                with reserve_id.workspace_lock(self.ws, wait=wait):
+                    pass
+
+
 if __name__ == "__main__":
     unittest.main()

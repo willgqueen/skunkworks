@@ -17,6 +17,7 @@ import fcntl
 import pathlib
 import re
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
@@ -26,10 +27,25 @@ ITEM_DIR = re.compile(r"^(\d{3})-")
 
 
 @contextlib.contextmanager
-def workspace_lock(workspace):
-    """Exclusive lock on <workspace>/.lock, held until the block exits."""
+def workspace_lock(workspace, wait=None):
+    """Exclusive lock on <workspace>/.lock, held until the block exits.
+
+    wait=None blocks; a number polls for that many seconds (one try if <= 0), then raises TimeoutError.
+    """
     with open(pathlib.Path(workspace) / ".lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        if wait is None:
+            fcntl.flock(f, fcntl.LOCK_EX)
+        else:
+            deadline = time.monotonic() + wait
+            while True:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError(f"workspace lock busy after {wait}s") from None
+                    time.sleep(min(0.02, left))
         try:
             yield
         finally:
