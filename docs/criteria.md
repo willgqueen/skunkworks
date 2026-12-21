@@ -116,8 +116,8 @@ Kind is the type of work, regardless of size.
 
 ## Phase state
 
-- **Phase approved:** `item.md`'s log has a `- <date>: <phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened` line. Approval and waivers come only from the user, except [auto-approval](#gate-policy).
-- **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization of outward actions (`deliver authorized`) can never be waived, except by the [standing authorization](#gate-policy).
+- **Phase approved:** `item.md`'s log has a `<phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened`. Approval and waivers come only from the user, except [auto-approval](#gate-policy).
+- **Waived:** the user explicitly skipped a phase's gate. Its doc may be left unwritten. Deliver's per-item authorization (`deliver authorized`) can never be waived, except by [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line. A phase doc holding only template text (as new-item creates it) isn't drafted.
 - **Revision:** running a phase skill on a phase that's already drafted. If that phase was approved, log `- <date>: <phase> reopened` first.
 - **Ready for deliver:** S feature or task: always; L feature or task: develop approved; otherwise define approved.
@@ -127,7 +127,7 @@ Kind is the type of work, regardless of size.
 `manual` or `auto`, set by the project's [operating mode](#operating-modes).
 
 - **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*; then the user decides.
-- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation and goes in the phase doc's *Auto-decided* section.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an architectural decision ([Decisions](#decisions)), or a question only the user can answer (priorities, a change to the item's scope beyond its Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions) and gaps and open questions inside that scope, takes the recommendation, recorded in the phase doc's *Auto-decided* section.
 - **Low-risk item:** touches no [risk area](#building-blocks) and needs no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes.
   - **Lapse:** re-checked before each push. No longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for a normal approval.
@@ -150,17 +150,17 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
 | needs-user question (scope change, priorities, architecture) | ask | park |
 | outward action (commit, push, PR) | per-item approval | standing authorization for low-risk items, else park |
 | merge | user | merge rule, else user |
-| risk-area merge | user | user |
+| risk-area merge | user | user, or per *Merges* |
 | [host change](#building-blocks) | stop and ask now | stop and ask now |
 | destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>` instead of asking.
-- **Grant:** the user's words asking Claude to keep working or skip approvals, covering only projects with `Autonomy allowed: yes`. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*), or with an unreadable or future start, it lapses: it no longer applies, and the board reports a problem until it's ended.
-  - Merges always follow the project's own merge policy.
+- **Grant:** the user's words asking Claude to keep working or skip approvals, covering only projects with `Autonomy allowed: yes`. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*), or with an unreadable or future start, it lapses (no longer applies); the board reports a problem until it's ended.
+  - **Merges:** `merge rule` (the default, and for any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, while needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question parked), `started` (a backlog item started by the run), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
-  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item in the grant's projects waiting on Claude, in board order. With none left, it starts the first `proposed` item waiting on Claude whose [risk](#building-blocks) is `none` and whose `depends_on` items are all done or dropped, up to the starts cap (*Run limits*); it lists the rest at the run's stop.
+  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item in the grant's projects waiting on Claude, in board order. With none left, it starts the first such `proposed` item with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*); it lists the rest at the run's stop.
 - **Run limits:** a grant run's progress entries are `advanced`, `closed`, `blocked` and `failed`. It stops when no `active` item in its projects waits on Claude and *Carry-on* can start none, its last **3** progress entries are all `blocked` or `failed` (K), **3** `parked` entries have come since its last `advanced` or `closed` (park breaker), **15** distinct items have progress entries (N), **12** hours have passed since its start (T) *(provisional)*, or it has otherwise lapsed (*Grant*). It starts at most **5** backlog items (starts cap) *(provisional)*.
 
 ## Definitions of done
@@ -195,12 +195,12 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and CI (where there is CI) are green
-- the item touches no [risk area](#building-blocks)
+- the item touches no [risk area](#building-blocks), unless `merges: all PRs in this run` applies and the diff changes none of the *Owner's hand PRs* paths
 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head, and CI green.
-- **Owner's hand PRs:** `/review <pr>` may merge a PR authored by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review judges and records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
-- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: the [admin merge](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge --match-head-commit <sha>`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and pins `--match-head-commit` to the reviewed head sha. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
+- **Owner's hand PRs:** `/review <pr>` may merge a PR authored by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
+- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: the [admin merge](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
 - **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
 ### Deferring a check
@@ -261,7 +261,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
 
   **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest, not to the inbox.
-- **Re-review severity:** a re-review (commits after a `passed` or `failed` verdict) reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding, and reports an earlier unaccepted Blocking finding still open as Blocking.
+- **Re-review severity:** a re-review reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding, and reports an earlier unaccepted Blocking finding still open as Blocking.
 - **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user instead of to fixes.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.

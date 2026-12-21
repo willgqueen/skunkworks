@@ -16,6 +16,10 @@
 <!-- yes when the user's words ask to skip approvals, else no. -->
 {{waives}}
 
+## Merges
+<!-- merge rule (the default), or all PRs in this run when the user authorizes every merge in advance. -->
+{{merges}}
+
 ## Run log
 <!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->
 

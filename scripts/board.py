@@ -32,6 +32,7 @@ PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|r
 RUN_LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (\S+) (advanced|closed|parked|started|blocked|failed)$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
+MERGES = ("merge rule", "all PRs in this run")
 RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 15),
               (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
 RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
@@ -401,7 +402,8 @@ def section(text, name):
 
 def grants(workspace, include_ended=False):
     """Active grants (no `ended:` line) in workspace/grants/, newest start first. `log` holds the run log's
-    (date time, <project>/<id>, event) entries. With include_ended, ended grants too, and every grant has
+    (date time, <project>/<id>, event) entries; `merges` is `merge rule` or `all PRs in this run`, with an unrecognized
+    first line in `merges_unrecognized`. With include_ended, ended grants too, and every grant has
     `ended` and `reason` (None while active)."""
     found = []
     for path in sorted((workspace / "grants").glob("*.md")):
@@ -414,9 +416,12 @@ def grants(workspace, include_ended=False):
             continue
         projects = [line[2:].strip().strip("`") for line in section(text, "Projects") or [] if line.startswith("- ")]
         waives = (section(text, "Waives gates") or [""])[0].casefold() == "yes"
+        merges = (section(text, "Merges") or [""])[0]
+        known = next((v for v in MERGES if merges.casefold().startswith(v.casefold())), None)
         log = [m.groups() for line in section(text, "Run log") or [] if (m := RUN_LOG_LINE.match(line))]
         found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
-                      "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log})
+                      "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log,
+                      "merges": known or "merge rule", "merges_unrecognized": None if known or not merges else merges})
         if include_ended:
             found[-1].update(ended=ended and (ended.group(1) or "?"), reason=ended and ended.group(2).strip())
     return sorted(found, key=lambda g: g["start"], reverse=True)
@@ -449,8 +454,8 @@ def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
 
 def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
     """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the newest
-    active grant, unless it has lapsed (docs/criteria.md#operating-modes). Appends an invalid mode, or autonomous
-    without autonomy allowed, to `problems`."""
+    active grant, unless it has lapsed (docs/criteria.md#operating-modes), plus `merges` while that grant applies.
+    Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
     path = workspace / "projects" / project / "project.md"
     try:
         text = path.read_text()
@@ -476,8 +481,12 @@ def project_policy(workspace, project, problems=None, active=None, now=None, cri
     newest = ((grants(workspace) if active is None else active) or [None])[0]
     applies = allowed and newest and project in newest["projects"] and not lapsed(newest, now, criteria_path)
     gate = "auto" if applies else gate
-    return {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
-            "grant": newest["id"] if applies else None, "waives": bool(applies and newest["waives"])}
+    policy = {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
+              "grant": newest["id"] if applies else None, "waives": bool(applies and newest["waives"])}
+    if applies:
+        odd = newest["merges_unrecognized"]
+        policy["merges"] = f"merge rule (unrecognized: {odd})" if odd else newest["merges"] if merge == "auto" else "merge rule"
+    return policy
 
 
 def policies(workspace, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
@@ -531,7 +540,8 @@ def render_policy(policy):
     line = (f"mode: {policy['mode']} · gate: {policy['gate']} · merge: {policy['merge']} · "
             f"standing: {yes(policy['standing'])} · autonomy allowed: {yes(policy['autonomy_allowed'])}")
     return line + (f" · grant: {policy['grant']}" if policy["grant"] else "") + \
-        (" · waives gates: yes" if policy["waives"] else "")
+        (" · waives gates: yes" if policy["waives"] else "") + \
+        (f" · merges: {policy['merges']}" if "merges" in policy else "")
 
 
 def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=None):

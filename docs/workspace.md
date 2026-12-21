@@ -16,7 +16,7 @@ workspace/
   inbox.md                    # raw ideas, not yet triaged
   handoff.md                  # latest handoff note, overwritten each time; shown by /hq, removed by a fresh session's /hq
   grants/
-    <date>-<slug>.md          # one per grant, kept once ended (criteria.md#operating-modes)
+    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, merges, run log; kept once ended (criteria.md#operating-modes)
   projects/
     <project>/                # one per repo or idea; slug matches the repo folder name
       project.md              # what it is, repo path(s), stack, learned conventions
