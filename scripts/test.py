@@ -1,4 +1,4 @@
-"""Run every automated check: unit tests, the skills lint, the docs check and the leak check.
+"""Run every automated check: unit tests, the skills lint, the docs check, the leak check and the records lint.
 Run before every commit. Usage: python3 -I scripts/test.py
 """
 import pathlib

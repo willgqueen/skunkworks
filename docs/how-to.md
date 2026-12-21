@@ -107,7 +107,10 @@ The board prints `Log check: <project>/<id>: <issue>` when an open item's log br
 `/review` (the working tree), `/review --all [repo]` (a whole codebase), `/review <PR url>` (or `<PR number> <owner/repo>`), `/review <base>...<head>` or `/review <project> <NNN>`. What it checks and how it decides: [review-rubric.md](review-rubric.md). A repo's own checks go in its REVIEW.md. On a PR it posts its findings as one PR comment per round and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status. `/review <PR>` merges your own hand PR where the [merge rule's hand-PR case](criteria.md#merge-rule) holds.
 
 ### Run the checks
-`python3 -I scripts/test.py`: unit tests, the skills lint, the docs check and the leak check. Required before every commit. To test a skill by hand, see [testing.md](testing.md#skill-scenarios).
+`python3 -I scripts/test.py`: unit tests, the skills lint, the docs check, the leak check and the records lint. Required before every commit. To test a skill by hand, see [testing.md](testing.md#skill-scenarios).
 
 ### Change a skill, agent, template or rule
 Follow [contributing.md](contributing.md). It starts with `/new-item skunkworks <description>`, like any other work.
+
+### Add a record kind
+Add a row to [Record kinds](workspace.md#record-kinds), then run `python3 -I scripts/records.py lint`. `records.py` reads the table, so no code changes.
