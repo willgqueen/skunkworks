@@ -352,9 +352,113 @@ class Cli(Workspace):
         self.assertIn("no workspace", err)
 
 
+ROW = "| `note` | session | `text`, `affects` | 7 | a test reader |"
+HEAD = "## Record kinds\n\n| Kind | Scope level | Required fields | Retention (days) | Pick-up point |\n|---|---|---|---|---|\n"
+LINE = json.dumps(stored())
+
+
+class Lint(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+
+    def lint(self, registry=HEAD + ROW + "\n", lines=None, beside=None):
+        (self.dir / "kinds.md").write_text(registry)
+        if lines is None:
+            return records.lint(self.dir / "kinds.md", [])
+        fixture = self.dir / "fixture"
+        fixture.mkdir(exist_ok=True)
+        (fixture / "records.jsonl").write_text("".join(line + "\n" for line in lines))
+        (fixture / "kinds.md").unlink(missing_ok=True)
+        if beside is not None:
+            (fixture / "kinds.md").write_text(beside)
+        return records.lint(self.dir / "kinds.md", [fixture / "records.jsonl"])
+
+    def test_repo_registry_and_fixtures_pass(self):
+        self.assertEqual(records.lint(), [])
+
+    def test_valid_registry_and_records_pass(self):
+        self.assertEqual(self.lint(lines=[LINE]), [])
+        self.assertEqual(self.lint(HEAD), [])
+
+    def test_records_use_the_registry_beside_them_else_the_main_one(self):
+        self.assertEqual(self.lint(HEAD, [LINE], beside=HEAD + ROW + "\n"), [])
+        problems = self.lint(HEAD, [LINE])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(":1: kind: not registered: 'note'", problems[0])
+
+    def test_bad_registry(self):
+        cases = [
+            ("no ## Record kinds section", "## Log vocabulary\n"),
+            ("must start with", HEAD.replace("Pick-up point", "Pickup") + ROW + "\n"),
+            ("must start with", HEAD.replace("|---|---|---|---|---|\n", "") + ROW + "\n"),
+            ("row must have 5 cells", HEAD + "| `note` | session | `text` | 7 |\n"),
+            ("empty name", HEAD + ROW.replace("`note`", "") + "\n"),
+            ("listed twice", HEAD + ROW + "\n" + ROW + "\n"),
+            ("scope level must be", HEAD + ROW.replace("session", "item") + "\n"),
+            ("required fields must be from", HEAD + ROW.replace("`affects`", "`owner`") + "\n"),
+            ("empty pick-up point", HEAD + ROW.replace("a test reader", "") + "\n"),
+        ] + [("retention must be a positive number of days", HEAD + ROW.replace("| 7 |", f"| {r} |") + "\n")
+             for r in ("0", "-1", "a week", "inf", "nan", "")]
+        for expected, registry in cases:
+            with self.subTest(registry=registry):
+                problems = self.lint(registry)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expected, problems[0])
+
+    def test_bad_records(self):
+        missing = stored()
+        del missing["until"]
+        cases = [
+            ("not JSON", "not json"),
+            ("fields must be exactly", json.dumps([1])),
+            ("fields must be exactly", json.dumps(missing)),
+            ("fields must be exactly", json.dumps(stored(extra=1))),
+            ("at: must be", json.dumps(stored(at="2026-12-20T12:00:00.000000"))),
+            ("at: must be", json.dumps(stored(at="2026-12-20T12:00:00+00:00"))),
+            ("kind: not registered", json.dumps(stored(kind="other"))),
+            ("note: required field empty: affects", json.dumps(stored(affects=[]))),
+            ("until: must be", json.dumps(stored(until="soon"))),
+        ]
+        for expected, line in cases:
+            with self.subTest(line=line):
+                problems = self.lint(lines=[LINE, line])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(":2: " + expected, problems[0])
+
+    def test_records_without_final_newline(self):
+        self.lint(lines=[])
+        path = self.dir / "fixture/records.jsonl"
+        path.write_text(LINE)
+        problems = records.lint(self.dir / "kinds.md", [path])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no newline at the end", problems[0])
+
+    def test_records_not_checked_against_a_broken_registry(self):
+        problems = self.lint(HEAD, [LINE], beside=HEAD + ROW.replace("session", "item") + "\n")
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("scope level must be", problems[0])
+        self.assertIn("not checked", problems[1])
+
+    def test_cli_exit_codes(self):
+        (self.dir / "bad.md").write_text(HEAD + ROW.replace("| 7 |", "| 0 |") + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(records.main(["lint"]), 0)
+            self.assertEqual(records.main(["lint", "--registry", str(self.dir / "bad.md")]), 1)
+        self.assertEqual(out.getvalue().splitlines()[0], "records lint: 0 problems")
+        self.assertEqual(out.getvalue().splitlines()[-1], "records lint: 1 problems")
+
+    def test_cli_lint_never_looks_for_the_workspace(self):
+        with mock.patch.object(board, "find_workspace", side_effect=AssertionError("workspace read")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(records.main(["lint"]), 0)
+
+
 class NoLiveWorkspace(unittest.TestCase):
     def test_module_passes_without_the_live_workspace(self):
-        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Compaction, Cli)
+        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Compaction, Cli, Lint)
                                    for t in unittest.defaultTestLoader.loadTestsFromTestCase(cls))
         result = unittest.TestResult()
         with tempfile.TemporaryDirectory() as tmp, \

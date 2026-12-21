@@ -9,11 +9,15 @@ Usage:
         prints one JSON line per record
     python3 -I scripts/records.py compact
         removes expired records; append also does this
+    python3 -I scripts/records.py lint
+        checks the registry, and each records.jsonl under tests/fixtures against the kinds.md beside it,
+        else the registry; exit 1 on problems
 Every command takes [--workspace PATH] [--registry PATH]. Errors exit 1.
 """
 import argparse
 import datetime
 import json
+import math
 import os
 import pathlib
 import re
@@ -30,20 +34,32 @@ RECORDS = "records.jsonl"
 MARK = "records.at"
 MICRO = datetime.timedelta(microseconds=1)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+HEADER = "| Kind | Scope level | Required fields | Retention (days) | Pick-up point |"
+LEVELS = ("session", "action")
+FIELDS = ("at", "scope", "kind", "text", "affects", "until", "attrs")
+
+
+def _table(path):
+    """The Record kinds table's lines, header first, or None without the section."""
+    text = pathlib.Path(path or REGISTRY).read_text()
+    m = re.search(r"^## Record kinds\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    return [r.strip() for r in m.group(1).splitlines() if r.startswith("|")] if m else None
+
+
+def _cells(row):
+    return [c.strip() for c in row.strip("|").split("|")]
+
+
+def _entry(cells):
+    kind, level, required, retention, pickup = cells
+    return kind.strip("`"), {"level": level.strip("`"),
+                             "required": [f.strip(" `") for f in required.split(",") if f.strip(" `")],
+                             "retention": retention, "pickup": pickup}
 
 
 def kinds(path=None):
     """{kind: {"level", "required", "retention", "pickup"}} from the Record kinds table; values unchecked."""
-    text = pathlib.Path(path or REGISTRY).read_text()
-    m = re.search(r"^## Record kinds\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    rows = [r for r in (m.group(1) if m else "").splitlines() if r.startswith("|")][2:]
-    out = {}
-    for row in rows:
-        kind, level, required, retention, pickup = (c.strip() for c in row.strip().strip("|").split("|"))
-        out[kind.strip("`")] = {"level": level.strip("`"),
-                                "required": [f.strip(" `") for f in required.split(",") if f.strip(" `")],
-                                "retention": retention, "pickup": pickup}
-    return out
+    return dict(_entry(_cells(row)) for row in (_table(path) or [])[2:])
 
 
 def _path(value):
@@ -206,6 +222,79 @@ def _under(scope, prefix):
     return prefix == "" or scope == prefix or scope.startswith(prefix + "/")
 
 
+def _rel(path):
+    try:
+        return path.resolve().relative_to(ROOT)
+    except ValueError:
+        return path
+
+
+def _lint_registry(path):
+    rows = _table(path)
+    if rows is None:
+        return [f"{_rel(path)}: no ## Record kinds section"]
+    if rows[:1] != [HEADER] or not re.fullmatch(r"\|( *:?-+:? *\|){5}", rows[1] if len(rows) > 1 else ""):
+        return [f"{_rel(path)}: Record kinds table must start with {HEADER} and a separator row"]
+    problems, seen = [], set()
+    for row in rows[2:]:
+        cells = _cells(row)
+        if len(cells) != 5:
+            problems.append(f"{_rel(path)}: row must have 5 cells: {row}")
+            continue
+        kind, entry = _entry(cells)
+        where = f"{_rel(path)}: kind {kind!r}: "
+        try:
+            retention = float(entry["retention"])
+        except ValueError:
+            retention = math.nan
+        problems += [where + p for p, bad in (
+            ("empty name", not kind),
+            ("listed twice", kind in seen),
+            (f"scope level must be one of {', '.join(LEVELS)}", entry["level"] not in LEVELS),
+            (f"required fields must be from {', '.join(FIELDS)}", not set(entry["required"]) <= set(FIELDS)),
+            ("retention must be a positive number of days", not (math.isfinite(retention) and retention > 0)),
+            ("empty pick-up point", not entry["pickup"])) if bad]
+        seen.add(kind)
+    return problems
+
+
+def _lint_records(path, known):
+    text = path.read_text()
+    problems = [] if text.endswith("\n") or not text else [f"{_rel(path)}: no newline at the end"]
+    for n, line in enumerate(text.splitlines(), 1):
+        where = f"{_rel(path)}:{n}: "
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            problems.append(where + "not JSON")
+            continue
+        if not isinstance(rec, dict) or set(rec) != set(FIELDS):
+            problems.append(where + f"fields must be exactly {', '.join(FIELDS)}")
+            continue
+        at = _at(rec["at"])
+        if at is None or rec["at"] != at.isoformat(timespec="microseconds"):
+            problems.append(where + "at: must be an ISO timestamp with microseconds and a UTC offset")
+        error = validate({k: v for k, v in rec.items() if k != "at"}, known)
+        if error:
+            problems.append(where + error)
+    return problems
+
+
+def lint(registry=None, records=None):
+    """Problems in the registry, and in each records file against the kinds.md beside it, else the registry."""
+    registry = pathlib.Path(registry or REGISTRY)
+    records = sorted((ROOT / "tests/fixtures").rglob(RECORDS)) if records is None else records
+    pairs = [(p, p.parent / "kinds.md" if (p.parent / "kinds.md").exists() else registry) for p in records]
+    found = {reg: _lint_registry(reg) for reg in dict.fromkeys([registry] + [reg for _, reg in pairs])}
+    problems = [p for ps in found.values() for p in ps]
+    for path, reg in pairs:
+        if found[reg]:
+            problems.append(f"{_rel(path)}: not checked: {_rel(reg)} has problems")
+        else:
+            problems += _lint_records(path, kinds(reg))
+    return problems
+
+
 def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workspace", type=pathlib.Path)
@@ -222,7 +311,14 @@ def main(argv=None):
     r = sub.add_parser("read", parents=[common])
     r.add_argument("--prefix", default="")
     sub.add_parser("compact", parents=[common])
+    sub.add_parser("lint", parents=[common])
     args = p.parse_args(argv)
+    if args.command == "lint":
+        problems = lint(args.registry)
+        for line in problems:
+            print(line)
+        print(f"records lint: {len(problems)} problems")
+        return 1 if problems else 0
     workspace = args.workspace or board.find_workspace()
     try:
         if args.command == "append":
