@@ -87,11 +87,11 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 - `until`: an ISO date or null
 - `attrs`: an object with any keys
 
-A record expires at its kind's retention after `at`, or at the end of its `until` day in UTC, whichever comes first. Reads skip expired records, unparseable lines and unregistered kinds. Every append also removes expired records, leaving other lines as they are.
+A record expires at its kind's retention after `at`, or at the end of its `until` day in UTC, whichever comes first. Reads skip expired records, unparseable lines and unregistered kinds. Every append also removes expired records, leaving other lines as they are. Kinds come from the docs/workspace.md of the repo holding the workspace, so a worktree's older copy can't expire live records. If the clock jumps ahead, later `at`s stay 1 µs apart after the latest until the clock catches up.
 
 ## Record kinds
 
-`scripts/records.py` refuses a record whose kind isn't listed here. Scope level is `session` or `action`; required fields come from the seven and must be non-empty; retention is a positive number of days; the pick-up point says who reads it. [Adding a kind](how-to.md#add-a-record-kind) is one row:
+`scripts/records.py` refuses a record whose kind isn't listed here. Scope level is `session` or `action`; required fields come from the seven other than `at` and must be non-empty; retention is a positive number of days; the pick-up point says who reads it. [Adding a kind](how-to.md#add-a-record-kind) is one row:
 
 | Kind | Scope level | Required fields | Retention (days) | Pick-up point |
 |---|---|---|---|---|

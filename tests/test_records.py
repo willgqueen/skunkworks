@@ -131,6 +131,26 @@ class Append(Workspace):
         self.assertEqual(json.loads(lines[1])["scope"], "p/9")
         self.assertEqual(self.scopes(""), ["p/9"])
 
+    def test_caller_at_refused(self):
+        with self.assertRaises(TypeError):
+            records.append(self.ws, at="2026-12-20T12:00:00.000000+00:00", scope="p", kind="note", text="hi",
+                           affects=["p"], attrs={"k": 1}, registry=REGISTRY, now=NOW)
+        self.assertFalse(self.file.exists())
+
+    def test_compaction_failure_still_returns_at(self):
+        expired = json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00"))
+        self.file.write_text(expired + "\n")
+        err = io.StringIO()
+        with mock.patch.object(records.os, "replace", side_effect=OSError("disk")), contextlib.redirect_stderr(err):
+            at = self.add()
+        self.assertEqual(self.file.read_text().splitlines(),
+                         [expired, json.dumps({"at": at, **VALID, "scope": "p/001"})])
+        self.assertIn("compaction failed: disk", err.getvalue())
+
+    def test_unbumpable_at_skipped(self):
+        self.file.write_text(json.dumps(stored(at="9999-12-31T23:59:59.999999+00:00")) + "\n")
+        self.assertEqual(self.add(), "2026-12-20T12:00:00.000000+00:00")
+
     def test_refusals_write_nothing(self):
         self.add()
         before = (self.file.read_bytes(), (self.ws / "records.at").read_bytes())
@@ -156,6 +176,16 @@ class Read(Workspace):
         self.assertEqual(self.scopes("skunkworks/08"), ["skunkworks/08"])
         self.assertEqual(self.scopes(""), ["skunkworks/088/deliver/task-2", "skunkworks/08", "skunkworks/088",
                                            "other/1"])
+
+    def test_trailing_slash_in_prefix_ignored(self):
+        for scope in ("p", "p/1", "pq"):
+            self.add(scope=scope)
+        self.assertEqual(self.scopes("p/"), ["p", "p/1"])
+
+    def test_invalid_utf8_and_deeply_nested_lines(self):
+        self.file.write_bytes(b"\xff\xfe\n" + b"[" * 100000 + b"\n")
+        self.add()
+        self.assertEqual(self.scopes(""), ["p/001"])
 
     def test_skips_last_line_without_newline(self):
         self.add()
@@ -197,6 +227,19 @@ class Expiry(Workspace):
         east = datetime.timezone(datetime.timedelta(hours=5))
         self.assertEqual(self.scopes("", datetime.datetime(2026, 12, 21, 3, tzinfo=east)), ["today", "tomorrow"])
 
+    def test_retention_expires_before_a_later_until(self):
+        self.add(until="2027-06-01")
+        self.assertEqual(self.scopes("", NOW + 7 * self.DAY + self.MICRO), [])
+
+    def test_non_positive_or_infinite_retention_keeps(self):
+        for retention in ("0", "-1", "inf", "1e400"):
+            with self.subTest(retention=retention):
+                registry = self.ws / "kinds.md"
+                registry.write_text(REGISTRY.read_text().replace("| 7 |", f"| {retention} |"))
+                self.file.unlink(missing_ok=True)
+                self.add(registry=registry)
+                self.assertEqual(self.scopes("", NOW + 3650 * self.DAY, registry), ["p/001"])
+
     def test_bad_lines_skipped(self):
         missing_at = stored(scope="missing-at")
         del missing_at["at"]
@@ -209,6 +252,26 @@ class Expiry(Workspace):
                  json.dumps(stored(scope="kept"))]
         self.file.write_text("\n".join(lines) + "\n")
         self.assertEqual(self.scopes(""), ["kept"])
+
+
+class DefaultRegistry(Workspace):
+    def setUp(self):
+        super().setUp()
+        (self.ws / "docs").mkdir()
+        (self.ws / "docs/workspace.md").write_text(
+            REGISTRY.read_text().replace("`note`", "`live`").replace("| 7 |", "| 1 |"))
+        self.live = self.ws / "workspace"
+        self.live.mkdir()
+
+    def test_registry_comes_from_the_workspaces_repo(self):
+        records.append(self.live, scope="p", kind="live", text="hi", affects=["p"], attrs={"k": 1}, now=NOW)
+        self.assertEqual([r["kind"] for r in records.read(self.live, now=NOW)], ["live"])
+        self.assertEqual(records.read(self.live, registry=REGISTRY, now=NOW), [])
+        self.assertEqual(records.compact(self.live, now=NOW + 2 * Expiry.DAY), 1)
+
+    def test_falls_back_to_this_checkout(self):
+        self.assertEqual(records._registry(self.ws, None), records.REGISTRY)
+        self.assertEqual(records._registry(self.live, REGISTRY), REGISTRY)
 
 
 class Compaction(Workspace):
@@ -232,6 +295,12 @@ class Compaction(Workspace):
         self.file.write_text("\n".join(bad[:2] + [expired] + bad[2:]) + "\n" + '{"trunc')
         records.compact(self.ws, REGISTRY, NOW)
         self.assertEqual(self.file.read_text(), "\n".join(bad) + "\n" + '{"trunc')
+
+    def test_keeps_undecodable_and_deeply_nested_lines(self):
+        bad = b"\xff\xfe\n" + b"[" * 100000 + b"\n"
+        self.file.write_bytes(bad + json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00")).encode() + b"\n")
+        self.assertEqual(records.compact(self.ws, REGISTRY, NOW), 1)
+        self.assertEqual(self.file.read_bytes(), bad)
 
     def test_keeps_records_whose_retention_does_not_parse(self):
         registry = self.ws / "kinds.md"
@@ -267,21 +336,23 @@ class Compaction(Workspace):
 
 
 WORKER = """
-import json, pathlib, sys
+import datetime, json, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import records
 mode, ws, registry = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
+utc = datetime.timezone.utc
 if mode == "append":
     for i in range(int(sys.argv[6])):
         if i % 20 == 0:
             records.append(ws, scope="gone", kind="note", text="x", affects=["p"], attrs={"k": 1},
-                           until="2000-01-01", registry=registry)
+                           until=datetime.datetime.now(utc).date().isoformat(), registry=registry)
         records.append(ws, scope=f"p/{sys.argv[5]}/{i}", kind="note", text="x", affects=["p"], attrs={"k": 1},
                        registry=registry)
     sys.exit()
+dropped = 0
 while not (ws / "stop").exists():
     if mode == "compact":
-        records.compact(ws, registry)
+        dropped += records.compact(ws, registry, datetime.datetime.now(utc) + datetime.timedelta(days=2))
         continue
     records.read(ws, registry=registry)
     data = (ws / "records.jsonl").read_bytes() if (ws / "records.jsonl").exists() else b""
@@ -290,6 +361,8 @@ while not (ws / "stop").exists():
             assert "at" in json.loads(line)
         except (ValueError, AssertionError):
             sys.exit(f"partial line: {line!r}")
+if mode == "compact":
+    print(dropped)
 """
 
 
@@ -297,16 +370,24 @@ class Concurrency(Workspace):
     def test_concurrent_appends_keep_every_record_once_in_order(self):
         procs, count = 8, 200
         cmd = ["python3", "-I", "-c", WORKER, str(ROOT / "scripts")]
-        watchers = [subprocess.Popen([*cmd, mode, str(self.ws), str(REGISTRY)], stderr=subprocess.PIPE)
+        pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        watchers = [subprocess.Popen([*cmd, mode, str(self.ws), str(REGISTRY)], **pipes)
                     for mode in ("read", "compact")]
-        writers = [subprocess.Popen([*cmd, "append", str(self.ws), str(REGISTRY), str(n), str(count)],
-                                    stderr=subprocess.PIPE) for n in range(procs)]
+        writers = [subprocess.Popen([*cmd, "append", str(self.ws), str(REGISTRY), str(n), str(count)], **pipes)
+                   for n in range(procs)]
         try:
-            writes = [(w.communicate(timeout=300)[1], w.returncode) for w in writers]
+            writes = [w.communicate(timeout=300) + (w.returncode,) for w in writers]
+            (self.ws / "stop").touch()
+            watched = [w.communicate(timeout=60) + (w.returncode,) for w in watchers]
         finally:
             (self.ws / "stop").touch()
-            watched = [(w.communicate(timeout=60)[1], w.returncode) for w in watchers]
-        self.assertEqual(writes + watched, [(b"", 0)] * (procs + 2))
+            for proc in watchers + writers:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+        self.assertEqual(writes + watched[:1], [(b"", b"", 0)] * (procs + 1))
+        self.assertEqual((watched[1][1:], int(watched[1][0]) > 0), ((b"", 0), True))
+        records.compact(self.ws, REGISTRY, datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2))
         data = self.file.read_text()
         self.assertTrue(data.endswith("\n"))
         lines = [json.loads(line) for line in data.splitlines()]
@@ -324,7 +405,7 @@ class Cli(Workspace):
         return code, out.getvalue(), err.getvalue()
 
     def test_append_prints_at_and_read_prints_json_lines(self):
-        until = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        until = "9999-12-31"
         code, at, _ = self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi",
                                    "--affects", "p/2", "p/3", "--until", until, "--attrs", '{"k": 1}')
         self.assertEqual(code, 0)
@@ -338,6 +419,34 @@ class Cli(Workspace):
         at = self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi", "--affects", "p",
                           "--attrs", '{"k": 1}')[1].strip()
         self.assertEqual([json.loads(line)["at"] for line in self.run_cli("read")[1].splitlines()], [at])
+
+    def test_caller_at_is_a_usage_error(self):
+        with self.assertRaises(SystemExit) as exit, contextlib.redirect_stderr(io.StringIO()):
+            self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi", "--affects", "p",
+                         "--attrs", '{"k": 1}', "--at", "2026-12-20T12:00:00.000000+00:00")
+        self.assertEqual(exit.exception.code, 2)
+        self.assertFalse(self.file.exists())
+
+    def test_compaction_failure_after_append_still_prints_at(self):
+        self.file.write_text(json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00")) + "\n")
+        with mock.patch.object(records.os, "replace", side_effect=OSError("disk")):
+            code, at, err = self.run_cli("append", "--scope", "p/1", "--kind", "note", "--text", "hi",
+                                         "--affects", "p", "--attrs", '{"k": 1}')
+        self.assertEqual((code, len(self.file.read_text().splitlines())), (0, 2))
+        self.assertEqual(json.loads(self.file.read_text().splitlines()[1])["at"], at.strip())
+        self.assertIn("compaction failed: disk", err)
+
+    def test_compact(self):
+        self.file.write_text(json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00")) + "\n")
+        self.assertEqual(self.run_cli("compact"), (0, "", ""))
+        self.assertEqual(self.file.read_text(), "")
+
+    def test_default_workspace(self):
+        self.add()
+        out = io.StringIO()
+        with mock.patch.object(board, "find_workspace", return_value=self.ws), contextlib.redirect_stdout(out):
+            self.assertEqual(records.main(["read", "--registry", str(REGISTRY)]), 0)
+        self.assertEqual(json.loads(out.getvalue())["scope"], "p/001")
 
     def test_refusal_exits_1(self):
         code, out, err = self.run_cli("append", "--scope", "p/1", "--kind", "other", "--text", "hi")
@@ -427,6 +536,11 @@ class Lint(unittest.TestCase):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(":2: " + expected, problems[0])
 
+    def test_at_cannot_be_required(self):
+        problems = self.lint(HEAD + ROW.replace("`affects`", "`at`") + "\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("required fields must be from scope,", problems[0])
+
     def test_records_without_final_newline(self):
         self.lint(lines=[])
         path = self.dir / "fixture/records.jsonl"
@@ -458,7 +572,8 @@ class Lint(unittest.TestCase):
 
 class NoLiveWorkspace(unittest.TestCase):
     def test_module_passes_without_the_live_workspace(self):
-        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Compaction, Cli, Lint)
+        classes = (Kinds, Validate, Append, Read, Expiry, DefaultRegistry, Compaction, Cli, Lint)
+        tests = unittest.TestSuite(t for cls in classes
                                    for t in unittest.defaultTestLoader.loadTestsFromTestCase(cls))
         result = unittest.TestResult()
         with tempfile.TemporaryDirectory() as tmp, \

@@ -4,7 +4,7 @@ The record kinds live in docs/workspace.md#record-kinds.
 
 Usage:
     python3 -I scripts/records.py append --scope S --kind K --text T [--affects A ...] [--until DATE] [--attrs JSON]
-        prints the record's at
+        prints the record's at; a failed compaction after the write is reported on stderr and still exits 0
     python3 -I scripts/records.py read [--prefix P]
         prints one JSON line per record
     python3 -I scripts/records.py compact
@@ -12,7 +12,8 @@ Usage:
     python3 -I scripts/records.py lint
         checks the registry, and each records.jsonl under tests/fixtures against the kinds.md beside it,
         else the registry; exit 1 on problems
-Every command takes [--workspace PATH] [--registry PATH]. Errors exit 1.
+Every command takes [--workspace PATH] [--registry PATH]. The registry defaults to docs/workspace.md in the
+repo holding the workspace, else this checkout's. Errors exit 1; usage errors exit 2.
 """
 import argparse
 import datetime
@@ -37,6 +38,7 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 HEADER = "| Kind | Scope level | Required fields | Retention (days) | Pick-up point |"
 LEVELS = ("session", "action")
 FIELDS = ("at", "scope", "kind", "text", "affects", "until", "attrs")
+REQUIRABLE = FIELDS[1:]
 
 
 def _table(path):
@@ -55,6 +57,23 @@ def _entry(cells):
     return kind.strip("`"), {"level": level.strip("`"),
                              "required": [f.strip(" `") for f in required.split(",") if f.strip(" `")],
                              "retention": retention, "pickup": pickup}
+
+
+def _days(retention):
+    """A retention cell as a positive, finite number of days, or None."""
+    try:
+        days = float(retention)
+    except ValueError:
+        return None
+    return days if math.isfinite(days) and days > 0 else None
+
+
+def _registry(workspace, registry):
+    """The workspace's own repo registry, so a worktree's older kinds can't expire live records."""
+    if registry:
+        return registry
+    beside = pathlib.Path(workspace).resolve().parent / "docs/workspace.md"
+    return beside if beside.is_file() else REGISTRY
 
 
 def kinds(path=None):
@@ -119,23 +138,31 @@ def _lines(data):
     for line in data.split("\n")[:-1]:
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(rec, dict):
             out.append(rec)
     return out
 
 
+def _after(at):
+    try:
+        return at + MICRO
+    except OverflowError:
+        return None
+
+
 def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, registry=None, now=None):
-    """Append one record and return its at, strictly later than every earlier record's."""
+    """Append one record and return its at, strictly later than every earlier record's.
+    Once the record is written, a failed compaction is reported on stderr rather than raised."""
     record = {"scope": scope, "kind": kind, "text": text,
               "affects": list(affects) if isinstance(affects, tuple) else affects,
               "until": until, "attrs": {} if attrs is None else attrs}
-    known = kinds(registry)
+    workspace = pathlib.Path(workspace)
+    known = kinds(_registry(workspace, registry))
     error = validate(record, known)
     if error:
         raise ValueError(error)
-    workspace = pathlib.Path(workspace)
     if not workspace.is_dir():
         raise ValueError(f"no workspace: {workspace}")
     now = _utc(now)
@@ -145,12 +172,16 @@ def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, 
         earlier = [_at(r.get("at")) for r in _lines(data.decode(errors="replace"))]
         if mark.exists():
             earlier.append(_at(mark.read_text().strip()))
-        at = max([now] + [t + MICRO for t in earlier if t]).isoformat(timespec="microseconds")
+        later = [_after(t) for t in earlier if t]
+        at = max([now] + [t for t in later if t]).isoformat(timespec="microseconds")
         mark.write_text(at + "\n")
         line = json.dumps({"at": at, **record}, ensure_ascii=False) + "\n"
         with open(path, "ab") as f:
             f.write((b"\n" if data and not data.endswith(b"\n") else b"") + line.encode())
-        _compact_locked(workspace, known, now)
+        try:
+            _compact_locked(workspace, known, now)
+        except OSError as err:
+            sys.stderr.write(f"records: appended, but compaction failed: {err}\n")
     return at
 
 
@@ -162,16 +193,19 @@ def _expired(rec, known, now):
     """Past its kind's retention from at, or past the end of its until's UTC day."""
     if rec.get("until") and now.date() > datetime.date.fromisoformat(rec["until"]):
         return True
+    days = _days(known[rec["kind"]]["retention"])
+    if days is None:  # a bad retention is the registry lint's to report; keep the data meanwhile
+        return False
     try:
-        return now - _at(rec["at"]) > datetime.timedelta(days=float(known[rec["kind"]]["retention"]))
-    except (ValueError, OverflowError):  # a bad retention is the registry lint's to report; keep the data meanwhile
+        return now - _at(rec["at"]) > datetime.timedelta(days=days)
+    except OverflowError:
         return False
 
 
 def _droppable(line, known, now):
     try:
         rec = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     return isinstance(rec, dict) and _valid(rec, known) and _expired(rec, known, now)
 
@@ -203,7 +237,7 @@ def compact(workspace, registry=None, now=None):
     workspace = pathlib.Path(workspace)
     if not workspace.is_dir():
         raise ValueError(f"no workspace: {workspace}")
-    known = kinds(registry)
+    known = kinds(_registry(workspace, registry))
     with reserve_id.workspace_lock(workspace):
         return _compact_locked(workspace, known, _utc(now))
 
@@ -213,7 +247,7 @@ def read(workspace, prefix="", registry=None, now=None):
     path = pathlib.Path(workspace) / RECORDS
     if not path.is_file():
         return []
-    known, now = kinds(registry), _utc(now)
+    known, now, prefix = kinds(_registry(workspace, registry)), _utc(now), prefix.rstrip("/")
     return [r for r in _lines(path.read_text(errors="replace"))
             if _valid(r, known) and not _expired(r, known, now) and _under(r["scope"], prefix)]
 
@@ -243,16 +277,12 @@ def _lint_registry(path):
             continue
         kind, entry = _entry(cells)
         where = f"{_rel(path)}: kind {kind!r}: "
-        try:
-            retention = float(entry["retention"])
-        except ValueError:
-            retention = math.nan
         problems += [where + p for p, bad in (
             ("empty name", not kind),
             ("listed twice", kind in seen),
             (f"scope level must be one of {', '.join(LEVELS)}", entry["level"] not in LEVELS),
-            (f"required fields must be from {', '.join(FIELDS)}", not set(entry["required"]) <= set(FIELDS)),
-            ("retention must be a positive number of days", not (math.isfinite(retention) and retention > 0)),
+            (f"required fields must be from {', '.join(REQUIRABLE)}", not set(entry["required"]) <= set(REQUIRABLE)),
+            ("retention must be a positive number of days", _days(entry["retention"]) is None),
             ("empty pick-up point", not entry["pickup"])) if bad]
         seen.add(kind)
     return problems
@@ -265,7 +295,7 @@ def _lint_records(path, known):
         where = f"{_rel(path)}:{n}: "
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             problems.append(where + "not JSON")
             continue
         if not isinstance(rec, dict) or set(rec) != set(FIELDS):
