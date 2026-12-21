@@ -24,7 +24,7 @@ Numbers marked *(provisional)* are starting guesses that must be [calibrated](#c
   - it overrides more than half of its stack's [stage commands](ci.md#shared-workflows) *(provisional)*; setting one to empty counts, unless its default is already empty
   - it has its own maintainers who change CI on their own schedule: CODEOWNERS covers `.github/`
 
-  When a signal's evidence isn't in the repo, `/ci <repo> own` asks the user; adopt only names the signals it can see and never asks. Never automatic: `/ci` recommends it and the user approves per repo.
+  When a signal's evidence isn't in the repo, `/ci <repo> own` asks the user; adopt only names the signals it can see and never asks. Never automatic: `/ci` recommends it and the user approves per repo, also when no signal holds.
 - **Sensitive content:** never allowed in commit messages, PR text, branch names or code comments in a target repo:
   - secrets: keys, tokens, passwords, connection strings
   - personal data about anyone other than the author's own attribution

@@ -36,7 +36,7 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 |---|---|
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
-| **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's low-risk hand PRs when the merge rule allows; PRs an item delivers are left to its deliver |
+| **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's hand PRs as the [merge rule](criteria.md#merge-rule) allows; PRs an item delivers are left to its deliver |
 
 ## split
 
@@ -137,6 +137,6 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | **Use when** | An item is ready (see [readiness](criteria.md#phase-state)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
 | **Calls** | review, new-item |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule) with the repo's method, logged `merged <sha> (autonomous)`; a refused merge is logged `waiting on you: merge refused: <reason>`, never retried. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`; a refused merge is logged `waiting on you: merge refused: <reason>`. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).

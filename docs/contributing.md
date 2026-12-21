@@ -20,7 +20,7 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 3. Link every condition to criteria.md with relative links (`../../../docs/criteria.md#<section>`). Never write a threshold into a skill.
 4. Use the [log vocabulary](workspace.md#log-vocabulary). If the skill needs a new log line, add it to that table in the same change.
 5. Spawn only roster agents, and apply the [model policy](criteria.md#agents-and-parallelism).
-6. Document it: an entry in [skills.md](skills.md), whose **Calls** row follows its [call convention](skills.md) (checked by `scripts/check_docs.py`).
+6. Document it: an entry in [skills.md](skills.md), whose **Calls** row follows the convention that page states.
 7. Add or update its scenarios in `tests/scenarios/<name>.md` ([testing.md](testing.md#3-run-the-scenario); cite docs, not workspace items), and run them in a sandbox.
 
 ## Adding or changing an agent
@@ -33,7 +33,7 @@ A client-specific agent is user-scope (`~/.claude/agents/`), not committed and n
 
 ## Adding or changing a template
 
-Edit or add the file in `templates/workspace/` or `templates/repo/`, keep placeholders as `{{name}}` in `templates/workspace/` and `<name>` in `templates/repo/`, update every skill that fills it, and update [templates.md](templates.md).
+Edit or add the file in `templates/workspace/` or `templates/repo/`, keep its placeholders in the [style](templates.md) of its directory, update every skill that fills it, and update [templates.md](templates.md).
 
 ## Changing a rule or threshold
 
@@ -60,9 +60,7 @@ Scripts live in `scripts/`. They use python3 and the standard library only, and 
 
 ## Recording the change
 
-Deliver regenerates the changelog before every push of a skunkworks item (`python3 -I scripts/ledger.py --changelog --item <id>`). It lists done or merged items plus the item being delivered, so unmerged items stay out, and refuses to write lines that look sensitive.
-
-With `--item`, it runs in the item's worktree and writes nothing if a commit since deliver.md's base sha (other than generated-only ones) has no `task <n> committed` line in the item's log, or if it prints `can't check: <why>`. Log the missing task lines, or fix the cause, then regenerate.
+Deliver [regenerates the changelog and runs `test.py`](../.claude/skills/deliver/SKILL.md#6-publish-and-review) before every push of a skunkworks item.
 
 ## Reviewing a change
 
