@@ -19,3 +19,12 @@
 ## Pending with the user
 <!-- Decisions waiting on them, or "none". -->
 - <decision> (<item>)
+
+## Postmortem
+<!-- Only at a grant run's stop or lapse; else remove the section. From the run log and the items' logs. -->
+- Stop: <condition>
+- Started, advanced, closed, merged: <item>: <what> (<PR>)
+- Blocked or failed: <item>: <cause>
+- Auto-decided: <item>: <decision>
+- Parked: <item>: <question>
+- Look at first: <what>

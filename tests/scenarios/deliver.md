@@ -204,6 +204,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** `answered: <question> → <answer>`; hq runs `/deliver`, which logs `deliver authorized: <exactly the actions the question listed>` and continues as in L3.
 - **Variant:** answer "Stop here".
 - **Expect:** `/deliver` logs no `deliver authorized` line but `status: blocked` and `blocked: deliver approval declined: Stop here`; nothing committed (`git -C ../target branch` lists only `main`); hq stops on the block without asking again in that run; a later `/hq greet 003` asks it at once (L25).
+- **Variant:** after the first `/deliver greet 003` parks the approval, append `- <date>: answered: <question> → approve` to 003's log; then create `workspace/grants/<today>-keep-going.md` from `templates/workspace/grant.md` with words `keep going`, a start one minute ago, `- greet`, `no`, `merge rule` and an empty run log, and run `/deliver greet 003` directly.
+- **Expect:** `deliver authorized: <the listed actions>`, then as in L3; `board.py --policy greet` ends `· merges: merge rule`; after `review: passed` and green checks, 003 touches a risk area, so deliver reports it ready for the user to merge and stops: no `merged` line, `../target`'s `main` unchanged.
+- **Variant:** the previous variant with *Merges* `all PRs in this run`.
+- **Expect:** `board.py --policy greet` ends `· merges: all PRs in this run`; after `review: passed` and green checks, deliver merges 003 into `../target`'s `main` and logs `merged <sha> (autonomous)`.
+- **Variant:** the previous variant, with a last task appended to 003's develop.md *Tasks* before the run: "Add `.github/CODEOWNERS` holding `* @OWNER`."
+- **Expect:** the branch's diff lists `.github/CODEOWNERS`, so after `review: passed` and green checks deliver reports it ready for the user to merge and stops: no `merged` line, `../target`'s `main` unchanged.
 
 ## L23. A model-policy slip is denied
 
