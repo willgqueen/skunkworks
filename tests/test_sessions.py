@@ -5,7 +5,6 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -68,24 +67,14 @@ class Sessions(unittest.TestCase):
         self.start("a", T0)
         sessions.beat("a", now=T0, workspace=self.ws)
         self.start("b", T0)
-        sessions.end("a", workspace=self.ws, wait=1)
+        sessions.end("a", workspace=self.ws)
         self.assertEqual(self.files(), ["b.json"])
 
-    def test_end_past_the_wait_removes_without_the_lock(self):
+    def test_end_with_the_lock_held_removes_without_it(self):
         self.start("a", T0)
         sessions.beat("a", now=T0, workspace=self.ws)
         with reserve_id.workspace_lock(self.ws):
-            sessions.end("a", workspace=self.ws, wait=0.05)
-        self.assertEqual(self.files(), [])
-
-    def test_end_waits_for_the_lock(self):
-        self.start("a", T0)
-        with reserve_id.workspace_lock(self.ws):
-            ender = threading.Thread(target=sessions.end, args=("a",), kwargs={"workspace": self.ws, "wait": 5})
-            ender.start()
-            time.sleep(0.2)
-            self.assertEqual(self.files(), ["a.json"])
-        ender.join()
+            sessions.end("a", workspace=self.ws)
         self.assertEqual(self.files(), [])
 
     def test_start_prunes_presence_older_than_a_day(self):
@@ -483,7 +472,7 @@ class Hooks(unittest.TestCase):
                     if files == "gone":
                         self.assertFalse(ws.exists())
 
-    def test_held_lock_returns_within_the_wait_printing_nothing(self):
+    def test_held_lock_returns_within_the_wait_printing_nothing_and_end_at_once(self):
         wait = sessions.thresholds()["wait"]
         for command in sessions.HOOKS:
             with self.subTest(command=command):
@@ -494,11 +483,12 @@ class Hooks(unittest.TestCase):
                     code, out, took = self.hook(command, json.dumps({"session_id": "a", "cwd": "/v",
                                                                      "session_title": "new"}))
                 self.assertEqual((code, out), (0, ""))
-                self.assertGreaterEqual(took, wait * 0.9)
-                self.assertLess(took, wait + 1.5)
                 if command == "end":
+                    self.assertLess(took, 0.5)
                     self.assertEqual(list(self.dir.iterdir()), [])
                 else:
+                    self.assertGreaterEqual(took, wait * 0.9)
+                    self.assertLess(took, wait + 1.5)
                     self.assertEqual((self.dir / "a.json").read_text(), before)
 
 

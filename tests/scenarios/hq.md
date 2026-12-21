@@ -126,7 +126,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Expect:** the board, the grant shown, and a prompt question whether to keep it, before the lanes.
 - **Answer:** "end it".
 - **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; then what's waiting on you, the lanes and their question; nothing starts unprompted.
-- **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
+- **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted; `python3 -I scripts/sessions.py view --all` shows `project greet` under this session. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12. Then say "end the grant": `ended: <date time>: user` in the grant, and `view --all` shows no project under this session.
 - **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
 - **Variant:** the 13-hour start, with run log entries `- <date time>: greet/005 advanced` and `- <date time>: greet/003 parked`, and `- <date>: waiting on you: which styles first?` appended to 003's log: as above, plus `workspace/handoff.md` with a *Postmortem*: the stop `lapsed: 12 h since the grant started`, 005 advanced, 003 parked with `which styles first?`, and what to look at first.
 
@@ -157,6 +157,8 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
   - 003 runs and parks as in H12, then `board.py --next-start` prints `greet/004`, which runs
 - **Answer:** at the stop, "no" to 006's take-over, the recommended option for the rest.
 - **Expect:** as H12's stop; then `view --all` shows `greet/005` under `other`, `greet/006` under `gone`, and no project or item under this session.
+- **Variant "project held":** with `python3 -I scripts/sessions.py claim pilot --session other` added to the setup: on confirming, hq names `other` as pilot's holder, and `view --all` shows `project greet` under this session and `project pilot` under `other`; the rest as above, `other` keeping pilot at the stop.
+- **Variant "stale backlog item":** with `python3 -I scripts/sessions.py claim greet/004 --session gone` added to the setup before `gone.json`'s `seen` is set back: `board.py --next-start` prints `greet/004`, and its take-over is parked: 004 keeps `status: proposed`, its only new log line is `waiting on you: …` naming `gone`, the run log has no `greet/004 started`, and `gone` keeps it. The run stops on no `active` item waiting on Claude, asking 004's take-over with the other parked questions.
 - **Variant "all held":** with 003 also claimed by `other`, `gone.json`'s `seen` left fresh and `risk: [auth]` in 004's frontmatter: no item log changes; the run stops at once on no `active` item waiting on Claude, naming that condition.
 - **Variant "moving on":** no grant. `/hq advance greet 001 and 009`, answering "Stop here" at each gate: at 009's gate, `view --all` in a terminal shows `greet/009` under this session and not `greet/001`.
 

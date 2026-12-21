@@ -1763,6 +1763,23 @@ class BacklogStarts(unittest.TestCase):
         self.assertEqual(run("--session", "b", CLAUDE_CODE_SESSION_ID="a"), "")
         self.assertEqual(run(), "")
 
+    def test_next_start_cli_session_id(self):
+        self.item("001")
+        self.item("002")
+        (self.ws / "grants").mkdir()
+        start = board.datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n")
+        self.claim("b", "p/001", now=board.datetime.datetime.now())
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+
+        def run(*args, **extra):
+            return subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                                   "--next-start", *args], capture_output=True, text=True, env={**env, **extra}).stdout
+        self.assertEqual(run("--session", "a"), "p/002\n")
+        self.assertEqual(run(CLAUDE_CODE_SESSION_ID="a"), "p/002\n")
+        self.assertEqual(run("--session", "b", CLAUDE_CODE_SESSION_ID="a"), "p/001\n")
+        self.assertEqual(run(), "p/001\n")
+
     def test_claims_leave_item_rows_unchanged(self):
         self.item("001", status="active")
         self.item("002")

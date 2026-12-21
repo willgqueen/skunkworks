@@ -23,8 +23,8 @@ Usage (hook commands read the hook JSON on stdin):
         lists sessions, this one first, with their claims and the sessions owning them, within the view budget
         (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
-exit 0 and print nothing on any failure or past the hook lock wait (end then removes its files without the lock);
-other commands exit 2 on a missing or bad id or scope.
+exit 0 and print nothing on any failure or past the hook lock wait (end doesn't wait: with the lock busy it removes
+its files without it); other commands exit 2 on a missing or bad id or scope.
 """
 import argparse
 import datetime
@@ -181,12 +181,12 @@ def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limit
         _write(path, presence)
 
 
-def end(session_id, workspace=None, wait=None):
-    """Remove the presence and beat files under the lock; past the wait, without it."""
+def end(session_id, workspace=None):
+    """Remove the presence and beat files under the lock if it's free at once, else without it."""
     path = _path(workspace, session_id, ".json")
     files = (path, path.with_suffix(".beat"))
     try:
-        with reserve_id.workspace_lock(path.parent.parent, thresholds()["wait"] if wait is None else wait):
+        with reserve_id.workspace_lock(path.parent.parent, 0):
             _unlink(*files)
     except TimeoutError:
         _unlink(*files)
@@ -366,7 +366,7 @@ def hook(command, data, arg=None, workspace=None):
     """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
     sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
     if command == "end":
-        end(sid, workspace, limits["wait"])
+        end(sid, workspace)
         return ""
     cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
     if command == "prompt":
