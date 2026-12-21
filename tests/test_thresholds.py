@@ -1,5 +1,6 @@
 """Thresholds read from the real docs/criteria.md that no other module tests against it."""
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ CRITERIA = ROOT / "docs/criteria.md"
 
 
 def bullet(name):
-    return next(line for line in CRITERIA.read_text().splitlines() if line.startswith(f"- **{name}"))
+    return next(line for line in CRITERIA.read_text().splitlines() if line.lstrip().startswith(f"- **{name}"))
 
 
 class RealCriteria(unittest.TestCase):
@@ -38,6 +39,17 @@ class RealCriteria(unittest.TestCase):
     def test_run_caps(self):
         self.assertEqual([board.threshold(CRITERIA, pattern) for pattern, _ in board.RUN_CAPS], [3, 5])
         self.assertEqual(board.run_caps(CRITERIA), [3, 5])
+
+    def test_session_thresholds(self):
+        text = CRITERIA.read_text()
+        for label, value in {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "pruning": 1}.items():
+            with self.subTest(label=label):
+                m = re.search(rf"Sessions:\*\*.*?\*\*([\d,]+)\*\*[^*\n]*\({label}\)", text)
+                self.assertEqual(int(m.group(1).replace(",", "")) if m else None, value)
+        self.assertIn("*(provisional)*", bullet("Sessions"))
+
+    def test_carry_on_skips_claimed_items(self):
+        self.assertRegex(bullet("Carry-on"), r"skips an item another \[fresh\]\(#context\) session claims")
 
     def test_size_budgets(self):
         limits, unreadable, _ = lint_skills.budgets(ROOT)
