@@ -5,7 +5,10 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -17,6 +20,8 @@ T0 = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
 MIN = datetime.timedelta(minutes=1)
 DAY = datetime.timedelta(days=1)
 LIMITS = {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "prune": DAY}
+RACER = ("import sys, time; sys.path.insert(0, sys.argv[1]); import sessions; ws = sys.argv[3]; "
+         "time.sleep(max(0, float(sys.argv[2]) - time.time()))\n")
 
 
 class Sessions(unittest.TestCase):
@@ -69,6 +74,16 @@ class Sessions(unittest.TestCase):
         self.start("a", T0, name="n")
         with reserve_id.workspace_lock(self.ws):
             sessions.end("a", workspace=self.ws, wait=0.05)
+        self.assertEqual(self.files(), [])
+
+    def test_end_waits_for_the_lock(self):
+        self.start("a", T0)
+        with reserve_id.workspace_lock(self.ws):
+            ender = threading.Thread(target=sessions.end, args=("a",), kwargs={"workspace": self.ws, "wait": 5})
+            ender.start()
+            time.sleep(0.2)
+            self.assertEqual(self.files(), ["a.json"])
+        ender.join()
         self.assertEqual(self.files(), [])
 
     def test_start_prunes_presence_older_than_a_day(self):
@@ -128,6 +143,132 @@ class Sessions(unittest.TestCase):
         self.assertEqual(self.files(), [])
         self.assertEqual(run("start").returncode, 2)
 
+
+class Claims(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def claim(self, sid, scope, at, **kw):
+        return sessions.claim(sid, scope, now=at, workspace=self.ws, limits=LIMITS, **kw)
+
+    def held(self, sid):
+        data = json.loads((self.dir / f"{sid}.json").read_text())
+        return data["projects"], data["items"]
+
+    def cli(self, *args):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        out = subprocess.run(["python3", "-I", str(SCRIPT), *args, "--workspace", str(self.ws)],
+                             capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout
+
+    def race(self, *snippets):
+        at = str(time.time() + 0.5)
+        procs = [subprocess.Popen(["python3", "-I", "-c", RACER + code, str(ROOT / "scripts"), at, str(self.ws)],
+                                  stdout=subprocess.DEVNULL) for code in snippets]
+        return [p.wait() for p in procs]
+
+    def test_refused_stale_and_taken_over(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        for scope, item in (("p", []), ("p/001", [{"scope": "p/001", "phase": None}])):
+            with self.subTest(scope=scope):
+                self.assertEqual(self.claim("a", scope, T0), (0, []))
+                code, holders = self.claim("b", scope, T0 + 30 * MIN)
+                self.assertEqual((code, [h["name"] for h in holders]), (3, ["alice"]))
+                code, holders = self.claim("b", scope, T0 + 31 * MIN)
+                self.assertEqual((code, [h["id"] for h in holders]), (4, ["a"]))
+                self.assertTrue(sessions._holds(json.loads((self.dir / "a.json").read_text()), scope))
+                code, holders = self.claim("b", scope, T0 + 31 * MIN, take_over=True)
+                self.assertEqual((code, [h["id"] for h in holders]), (0, ["a"]))
+                self.assertEqual(self.held("a"), ([], []))
+                self.assertEqual(self.held("b"), ([scope] if not item else [], item))
+                sessions.release("b", scope, now=T0 + 31 * MIN, workspace=self.ws)
+
+    def test_project_claim_refuses_project_but_not_its_items(self):
+        self.claim("a", "p", T0)
+        self.assertEqual(self.claim("b", "p/001", T0, phase="develop"), (0, []))
+        self.assertEqual([h["id"] for h in self.claim("c", "p", T0)[1]], ["a"])
+        self.assertEqual(self.held("a"), (["p"], []))
+        self.assertEqual(self.held("b"), ([], [{"scope": "p/001", "phase": "develop"}]))
+
+    def test_reclaim_keeps_one_entry_and_updates_phase(self):
+        self.claim("a", "p/001", T0, phase="define")
+        self.assertEqual(self.claim("a", "p/001", T0), (0, []))
+        self.assertEqual(self.held("a")[1], [{"scope": "p/001", "phase": "define"}])
+        self.claim("a", "p/001", T0, phase="develop")
+        self.assertEqual(self.held("a")[1], [{"scope": "p/001", "phase": "develop"}])
+
+    def test_release_drops_only_its_scope(self):
+        self.claim("a", "p", T0)
+        self.claim("a", "p/001", T0)
+        sessions.release("a", "p/001", now=T0, workspace=self.ws)
+        sessions.release("a", "p/002", now=T0, workspace=self.ws)
+        self.assertEqual(self.held("a"), (["p"], []))
+        self.assertEqual(self.claim("b", "p/001", T0), (0, []))
+
+    def test_claim_and_release_set_seen(self):
+        self.claim("a", "p/001", T0)
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual((data["id"], data["started"], data["seen"]), ("a", T0.isoformat(), T0.isoformat()))
+        self.claim("b", "p/001", T0 + 5 * MIN)
+        self.assertEqual(json.loads((self.dir / "b.json").read_text())["seen"], (T0 + 5 * MIN).isoformat())
+        self.claim("a", "p/002", T0 + 6 * MIN)
+        self.assertEqual(json.loads((self.dir / "a.json").read_text())["seen"], (T0 + 6 * MIN).isoformat())
+        sessions.release("a", "p/002", now=T0 + 7 * MIN, workspace=self.ws)
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual((data["started"], data["seen"]), (T0.isoformat(), (T0 + 7 * MIN).isoformat()))
+
+    def test_take_over_never_recreates_an_ended_holder(self):
+        self.claim("a", "p/001", T0)
+        real = sessions.read
+
+        def read_then_end(*args, **kw):
+            got = real(*args, **kw)
+            (self.dir / "a.json").unlink()
+            return got
+
+        with mock.patch.object(sessions, "read", read_then_end):
+            self.assertEqual(self.claim("b", "p/001", T0 + 31 * MIN, take_over=True)[0], 0)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["b.json"])
+
+    def test_cli_exit_codes(self):
+        past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
+        sessions.claim("old", "q/001", now=past, workspace=self.ws)
+        self.assertEqual(self.cli("claim", "p/001", "--session", "a"), (0, "claimed p/001\n/rename p-001 <context>\n"))
+        self.assertEqual(self.cli("claim", "p/001", "--session", "b"), (3, "p/001 is held by a\n"))
+        self.assertEqual(self.cli("claim", "q/001", "--session", "b"),
+                         (4, "q/001 is held by old, stale: --take-over takes it\n"))
+        self.assertEqual(self.cli("claim", "q/001", "--session", "b", "--take-over", "--phase", "develop"),
+                         (0, "claimed q/001, taken over from old\n/rename q-001 <context>\n"))
+        self.assertEqual(self.held("b"), ([], [{"scope": "q/001", "phase": "develop"}]))
+        self.assertEqual(self.cli("release", "q/001", "--session", "b"), (0, ""))
+        self.assertEqual(self.held("b"), ([], []))
+        for args in (("claim",), ("claim", "p/1"), ("claim", "../p"), ("release",), ("start", "p")):
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*args, "--session", "c")[0], 2)
+
+    def test_rename_suggested_only_for_an_unnamed_item_claim(self):
+        sessions.beat("named", name="skunkworks-073 board", workspace=self.ws)
+        self.assertEqual(self.cli("claim", "p/001", "--session", "named"), (0, "claimed p/001\n"))
+        self.assertEqual(self.cli("claim", "p", "--session", "unnamed"), (0, "claimed p\n"))
+        self.assertEqual(self.cli("claim", "p/002", "--session", "unnamed"),
+                         (0, "claimed p/002\n/rename p-002 <context>\n"))
+
+    def test_five_processes_claim_one_item(self):
+        codes = self.race(*(f"sys.exit(sessions.main(['claim', 'p/001', '--session', 's{n}', '--workspace', ws]))"
+                            for n in range(5)))
+        self.assertEqual(sorted(codes), [0, 3, 3, 3, 3])
+        holders = [s["id"] for s in sessions.read(self.ws) if sessions._holds(s, "p/001")]
+        self.assertEqual(holders, [f"s{codes.index(0)}"])
+
+    def test_beat_racing_claims_keeps_every_claim(self):
+        codes = self.race("end = time.time() + 0.5\nwhile time.time() < end: sessions.beat('a', 'n', workspace=ws)",
+                          "for n in range(1, 21): sessions.claim('a', f'p/{n:03}', workspace=ws)")
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual([i["scope"] for i in self.held("a")[1]], [f"p/{n:03}" for n in range(1, 21)])
+        self.assertEqual(json.loads((self.dir / "a.beat").read_text())["name"], "n")
 
 class Thresholds(unittest.TestCase):
     def test_reads_criteria(self):
