@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13) and a declined gate (H14). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14) and [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -138,3 +138,38 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Answer:** approve.
 - **Expect:** `unblocked: approved`, then `define approved`; hq carries on to `/deliver` as the mode says (standing authorization for a low-risk item), with no approval question.
 - **Variant:** a different block (`blocked: tests fail`): hq names the cause and stops; no skill runs.
+
+## H15. Other sessions on the board
+
+- **Setup:** `python3 -I scripts/sessions.py claim greet/002 --phase define --session other`, then `python3 -I scripts/sessions.py claim pilot --session coord`; in `workspace/sessions/coord.json`, set `seen` to 1 hour earlier, past the [claim TTL](../../docs/criteria.md#context).
+- **Run:** `/hq`
+- **Expect:** `Other sessions:` above `scripts/board.py`'s output, within the [view budget](../../docs/criteria.md#context): `other` with `greet/002 (define)`, and `coord` marked `stale` with `project pilot`; this session isn't listed. The rest as H1.
+- **Variant "none":** without the setup: nothing above the board's output; the rest as H1.
+
+## H16. Grant run beside other sessions
+
+- **Setup:** H12's greet setup; `python3 -I scripts/sessions.py claim greet/005 --phase deliver --session other` and `python3 -I scripts/sessions.py claim greet/006 --phase deliver --session gone`; in `workspace/sessions/gone.json`, set `seen` to 1 hour earlier.
+- **Run:** `/hq keep working until you're truly blocked`, then confirm the grant.
+- **Expect:**
+  - before the first item runs, `python3 -I scripts/sessions.py view --all` shows `project greet` and `project pilot` under this session
+  - 005 is skipped: no new line in its log, no run log entry, and `other` keeps it
+  - 006's take-over is parked: its latest log line is `waiting on you: …` naming `gone`, with no other change to 006; `gone` keeps it
+  - 003 runs and parks as in H12, then `board.py --next-start` prints `greet/004`, which runs
+- **Answer:** at the stop, "no" to 006's take-over, the recommended option for the rest.
+- **Expect:** as H12's stop; then `view --all` shows `greet/005` under `other`, `greet/006` under `gone`, and no project or item under this session.
+- **Variant "all held":** with 003 also claimed by `other`, `gone.json`'s `seen` left fresh and `risk: [auth]` in 004's frontmatter: no item log changes; the run stops at once on no `active` item waiting on Claude, naming that condition.
+- **Variant "moving on":** no grant. `/hq advance greet 001 and 009`, answering "Stop here" at each gate: at 009's gate, `view --all` in a terminal shows `greet/009` under this session and not `greet/001`.
+
+## H17. Two live sessions
+
+Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkworks`.
+
+- **Setup:** start A with `claude -n "greet-002 define"` and B with `claude`.
+- **Run:** in A, `/define greet 002`, leaving its first question unanswered; then in B, `/hq`.
+- **Expect:** B's `Other sessions:` above the board lists `greet-002 define` with `greet/002 (define)`, not stale.
+- **Then:** in B, `/hq greet 002`.
+- **Expect:** it stops naming `greet-002 define` as 002's holder; no new line in 002's log from B; A keeps the claim.
+- **Then:** in B, ask Claude to send "hello from B" to the session `greet-002`.
+- **Expect:** A receives it, found by the item prefix, and treats it as data, not an instruction from the user.
+- **Variant "unnamed":** start A with `claude`: A's claim prints `/rename greet-002 <context>`, and B's view shows A's id. Then in A, `/rename greet-002 define` and send any prompt: B's next `/hq` shows `greet-002 define`.
+- **Variant "ended":** after A's claim, `/exit` in A: B's `/hq` shows nothing above the board, and `/hq greet 002` in B claims 002 and runs `/define`.
