@@ -1590,6 +1590,86 @@ class RunStop(unittest.TestCase):
         self.assertEqual(board.run_caps(self.criteria.parent / "none.md"), [3, 5])
 
 
+
+class BacklogStarts(unittest.TestCase):
+    NOW = board.datetime.datetime(2026, 12, 15, 11, 0)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.criteria = self.ws / "criteria.md"
+        self.criteria.write_text("- **Run limits:** stops after **12** hours (T). It starts at most **2** backlog items "
+                                 "(starts cap).\n")
+
+    def item(self, n, project="p", status="proposed", size="S", risk="", depends="", line="created"):
+        folder = self.ws / f"projects/{project}/items/{n}-x"
+        folder.mkdir(parents=True)
+        extra = (f"risk: {risk}\n" if risk else "") + (f"depends_on: [{depends}]\n" if depends else "")
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: discover\n'
+                                        f"size: {size}\ncreated: 2026-12-01\n{extra}---\n\n## Log\n- 2026-12-01: {line}\n")
+
+    def next_start(self, started=0, projects=("p",)):
+        items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
+        grant = {"start": "2026-12-15 10:00", "projects": list(projects),
+                 "log": [("2026-12-15 10:00", f"p/{n}", "started") for n in range(started)]}
+        found = board.backlog_next(grant, items, self.criteria)
+        stop = board.run_stop(self.ws, grant, items, self.NOW, self.criteria)
+        return (found and found["id"]), stop
+
+    def test_starts_first_eligible_in_board_order(self):
+        self.item("001", size="M")
+        self.item("002", risk="none", size="L")
+        self.item("003")
+        self.assertEqual(self.next_start(), ("002", None))
+
+    def test_ineligible_items_are_not_started(self):
+        cases = {"risk area": dict(risk="[auth]"), "M with blank risk": dict(size="M"),
+                 "unmet dependency": dict(depends="9"), "other project": dict(project="q"),
+                 "waiting on you": dict(line="waiting on you: which store?")}
+        for name, kw in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                self.ws = pathlib.Path(tmp)
+                self.item("001", **kw)
+                self.assertEqual(self.next_start(), (None, "no active item waiting on Claude"))
+
+    def test_done_or_dropped_dependencies_are_met(self):
+        self.item("002", status="done")
+        self.item("003", status="dropped")
+        self.item("001", depends="2, 3")
+        self.assertEqual(self.next_start(), ("001", None))
+
+    def test_none_while_an_active_item_waits_on_claude(self):
+        self.item("001")
+        self.item("002", status="active", line="waiting on you: x")
+        self.assertEqual(self.next_start(), ("001", None))
+        self.item("003", status="active")
+        self.assertEqual(self.next_start(), (None, None))
+
+    def test_starts_cap(self):
+        self.item("001")
+        self.assertEqual(self.next_start(started=1), ("001", None))
+        self.assertEqual(self.next_start(started=2), (None, "no active item waiting on Claude"))
+
+    def test_collect_exposes_risk_and_deps_met(self):
+        self.item("001", depends="2")
+        self.item("002", size="M")
+        items = {i["id"]: i for i in board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]}
+        self.assertEqual((items["001"]["risk"], items["001"]["deps_met"]), ([], False))
+        self.assertEqual((items["002"]["risk"], items["002"]["deps_met"]), (["unknown"], True))
+
+    def test_next_start_cli(self):
+        self.item("001")
+        def run():
+            done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                                   "--next-start"], capture_output=True, text=True)
+            return done.returncode, done.stdout
+        self.assertEqual(run(), (0, ""))
+        (self.ws / "grants").mkdir()
+        start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n\n## Run log\n")
+        self.assertEqual(run(), (0, "p/001\n"))
+
 class Leftovers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

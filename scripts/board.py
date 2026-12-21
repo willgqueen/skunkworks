@@ -11,6 +11,7 @@ Usage:
     python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
+    python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any
     python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
@@ -495,12 +496,22 @@ def run_caps(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
 
 
+def backlog_next(grant, items, criteria_path=ROOT / "docs/criteria.md"):
+    """The `proposed` item the grant run starts next (docs/criteria.md#operating-modes), or None while an `active`
+    item in its projects waits on Claude, the starts cap is reached, or none is eligible."""
+    mine = [i for i in items if i["project"] in grant["projects"] and i["waiting_on"] == "claude"]
+    started = [e for _, _, e in grant["log"]].count("started")
+    if any(i["status"] == "active" for i in mine) or started >= run_caps(criteria_path)[1]:
+        return None
+    return next((i for i in mine if i["status"] == "proposed" and i.get("risk") == [] and i.get("deps_met")), None)
+
+
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
     """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
     k, n, _ = run_limits(criteria_path)
     parks = run_caps(criteria_path)[0]
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
-               for i in items):
+               for i in items) and backlog_next(grant, items, criteria_path) is None:
         return "no active item waiting on Claude"
     progress = ("advanced", "closed", "blocked", "failed")
     events = [event for _, _, event in grant["log"]]
@@ -565,6 +576,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
                       "next": action, "waiting_on": waiting, "group": group,
                       "parent": (ids(meta.get("parent")) or [None])[0], "depends_on": ids(meta.get("depends_on")),
                       "tickets": linked, "stale": stale, "review_rounds": review_rounds(log),
+                      "risk": item_risk(meta), "deps_met": not pending,
                       "path": str(path.parent.relative_to(workspace.parent))})
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
@@ -906,6 +918,7 @@ def main():
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
     parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
     parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
+    parser.add_argument("--next-start", action="store_true", help="print the backlog item the grant run starts next")
     parser.add_argument("--pr", metavar="URL", help="print the item whose log opened this PR")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
@@ -927,6 +940,11 @@ def main():
         fired = active and run_stop(workspace, active[0], items, datetime.datetime.now())
         if fired:
             print(fired)
+        return 0
+    if args.next_start:
+        active = grants(workspace)
+        if active and not lapsed(active[0]) and (found := backlog_next(active[0], items)):
+            print(f"{found['project']}/{found['id']}")
         return 0
     if args.item:
         project, _, item_id = args.item.partition("/")

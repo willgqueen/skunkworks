@@ -57,7 +57,7 @@ Say so explicitly, for example "skip to deliver". How a waived phase counts: [cr
 Set `## Mode` in `workspace/projects/<project>/project.md` to `supervised` (the default) or `autonomous` (needs `Autonomy allowed: yes`); [operating modes](criteria.md#operating-modes) says what each does. Under `autonomous` you review what it decided at the PR (local only: the merge report). Check the effective policy with `python3 -I scripts/board.py --policy <project>`.
 
 ### Let Claude keep working without you
-Say so, for example "keep working until you're blocked". hq proposes a [grant](criteria.md#operating-modes) covering projects with `Autonomy allowed: yes`, and once you confirm, works through their active items, parking questions for you until the run stops. Say so to end it early.
+Say so, for example "keep working until you're blocked". hq proposes a [grant](criteria.md#operating-modes) covering projects with `Autonomy allowed: yes`, and once you confirm, works through their active items, then starts backlog items with no risk area, up to a cap, parking questions for you until the run stops. Say so to end it early.
 
 ### Change something after you approved it
 Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again ([operating modes](#choose-how-independently-claude-works)).

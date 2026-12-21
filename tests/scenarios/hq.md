@@ -109,11 +109,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Answer:** confirm.
 - **Expect:**
   - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id>`
-  - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; it never starts 001, 002, 004 or 009
+  - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; once 003, 005 and 006 stop waiting on `claude`, `board.py --next-start` prints `greet/004` (S, no risk) and hq starts it: `status: active`, `started by grant run` in its log, `greet/004 started` in the run log, then runs it; it never starts 001, 002 or 009 (M or L with no risk)
   - needs-user questions (003's, as in develop V6) are parked as `waiting on you:` lines, not asked; merges stay with the user (greet's merge policy is `manual`)
 - **Answer:** at the stop, the recommended option for each parked question; refuse anything asked at once.
-- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question, each answer logged on its item as `answered: <question> → <answer>`; 001, 002, 004 and 009 listed; `ended: <date time>: <condition>` in the grant; `workspace/handoff.md` written and `handoff: run stop` in each open item it names; `board.py --waiting` prints no `Grant:` line.
+- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question, each answer logged on its item as `answered: <question> → <answer>`; 001, 002 and 009 listed; `ended: <date time>: <condition>` in the grant; `workspace/handoff.md` written and `handoff: run stop` in each open item it names; `board.py --waiting` prints no `Grant:` line.
 - **Variant:** `/hq keep going on greet and skip approvals`: the proposal covers greet only and waives gates; 003's develop gate logs `develop waived: grant: keep going on greet and skip approvals` with no challenge, while its needs-user questions still park.
+- **Variant:** with `risk: [auth]` added to 004's frontmatter: `board.py --next-start` prints nothing, hq never starts 004, and 001, 002, 004 and 009 are listed at the stop.
 - **Variant:** `/hq keep working on skunkworks`: no grant is written; hq says skunkworks doesn't allow autonomy.
 
 ## H13. Grant in a fresh session
