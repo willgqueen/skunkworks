@@ -98,10 +98,7 @@ Under each review round's heading in deliver.md *Review*, review writes `review 
 | `split: <choice>` / `split: child of <id>` / `re-kinded <old>→initiative: <signal>` | split; hq, on `tidy backlog` grouping (`child of`) |
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
-| `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's; `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question |
-| `waiting on you: review status not posted: <reason>` | deliver, when the status check or post fails; nothing merges |
-| `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` | deliver, when a `failed` round reaches the [review round cap](criteria.md#agents-and-parallelism); that round's Non-blocking findings go to the inbox |
-| `waiting on you: merge refused: <reason>` | deliver, when GitHub refuses its merge (the [merge rule](criteria.md#merge-rule)'s method) |
+| `waiting on you: <what>` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's, including `waiting on you: review status not posted: <reason>` (the status check or post failed; nothing merges), `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (a `failed` round reached the [review round cap](criteria.md#agents-and-parallelism); its Non-blocking findings go to the inbox) and `waiting on you: merge refused: <reason>` (GitHub refused the [merge rule](criteria.md#merge-rule)'s merge); `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question |
 | `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec` or `fill` |

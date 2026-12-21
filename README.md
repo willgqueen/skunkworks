@@ -2,6 +2,8 @@
 
 A control center for people who use Claude Code to run software work, from idea to merged PR, across their repos in a repeatable, tracked way. Each piece of work is an item: a numbered record that moves through discover, define, develop and deliver, stops for your approval at each step, and is documented as it goes.
 
+It follows the double-diamond method from ideation to completion, while still weighing other methods, and is built bottom-up, from the simplest blocks to complex workflows. Its first completion point is a standard way to orchestrate routine engineering tasks. It is its own repo, used mostly on repos in `~/repos` but not limited to them.
+
 Named for Lockheed's Skunk Works, which was famous for keeping paperwork to a minimum. This one writes everything down.
 
 ## Requirements
@@ -34,7 +36,7 @@ Later sessions start with `cd ~/repos/skunkworks && claude`. Skills, agents and 
 ## Where next
 
 - Using it: [getting-started](docs/getting-started.md), [how-to](docs/how-to.md) recipes, [skills](docs/skills.md) (every command), [integrations](docs/integrations.md), [ci](docs/ci.md)
-- Reference: [process](docs/process.md), [criteria](docs/criteria.md) (every rule, including [when it asks for approval](docs/criteria.md#operating-modes)), [workspace](docs/workspace.md), [agents](docs/agents.md), [templates](docs/templates.md), [architecture](docs/architecture/), [vision](docs/vision.md)
+- Reference: [process](docs/process.md), [criteria](docs/criteria.md) (every rule, including [when it asks for approval](docs/criteria.md#operating-modes)), [workspace](docs/workspace.md), [agents](docs/agents.md), [templates](docs/templates.md), [architecture](docs/architecture/)
 - Contributing: [contributing](docs/contributing.md), [testing](docs/testing.md)
 
 ## License
