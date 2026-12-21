@@ -1655,13 +1655,20 @@ class BacklogStarts(unittest.TestCase):
         (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: discover\n'
                                         f"size: {size}\ncreated: 2026-12-01\n{extra}---\n\n## Log\n- 2026-12-01: {line}\n")
 
-    def next_start(self, started=0, projects=("p",)):
+    def next_start(self, started=0, projects=("p",), me=None):
         items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
         grant = {"start": "2026-12-15 10:00", "projects": list(projects),
                  "log": [("2026-12-15 10:00", f"p/{n}", "started") for n in range(started)]}
-        found = board.backlog_next(self.ws, grant, items, self.criteria)
-        stop = board.run_stop(self.ws, grant, items, self.NOW, self.criteria)
+        found = board.backlog_next(self.ws, grant, items, self.criteria, me=me, now=self.NOW)
+        stop = board.run_stop(self.ws, grant, items, self.NOW, self.criteria, me=me)
         return (found and found["id"]), stop
+
+    def claim(self, sid, *scopes, minutes_ago=5, now=None):
+        seen = ((now or self.NOW) - board.datetime.timedelta(minutes=minutes_ago)).astimezone(
+            board.datetime.timezone.utc).isoformat()
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        (self.ws / f"sessions/{sid}.json").write_text(json.dumps(
+            {"id": sid, "started": seen, "seen": seen, "projects": [], "items": [{"scope": s} for s in scopes]}))
 
     def test_starts_first_eligible_in_board_order(self):
         self.item("001", size="M")
@@ -1700,6 +1707,76 @@ class BacklogStarts(unittest.TestCase):
         self.item("001")
         self.assertEqual(self.next_start(started=1), ("001", None))
         self.assertEqual(self.next_start(started=2), (None, "no active item waiting on Claude"))
+
+    def test_active_items_claimed_elsewhere_stop_the_run(self):
+        self.item("001", status="active")
+        self.item("002", status="active")
+        self.claim("b", "p/001", "p/002")
+        self.assertEqual(self.next_start(me="a"), (None, "no active item waiting on Claude"))
+
+    def test_stale_claims_do_not_count(self):
+        self.item("001", status="active")
+        self.claim("b", "p/001", minutes_ago=31)
+        self.assertEqual(self.next_start(me="a"), (None, None))
+
+    def test_backlog_skips_a_proposed_item_claimed_elsewhere(self):
+        self.item("001")
+        self.item("002")
+        self.claim("b", "p/001")
+        self.assertEqual(self.next_start(me="a"), ("002", None))
+
+    def test_own_claims_do_not_hide_items(self):
+        self.item("001")
+        self.claim("a", "p/001")
+        self.assertEqual(self.next_start(me="a"), ("001", None))
+        self.item("002", status="active")
+        self.claim("a", "p/001", "p/002")
+        self.assertEqual(self.next_start(me="a"), (None, None))
+
+    def test_no_session_id_filters_nothing(self):
+        self.item("001", status="active")
+        self.claim("b", "p/001")
+        self.assertEqual(self.next_start(), (None, None))
+
+    def test_missing_or_corrupt_session_files_filter_nothing(self):
+        self.item("001", status="active")
+        self.assertEqual(self.next_start(me="a"), (None, None))
+        (self.ws / "sessions").mkdir()
+        (self.ws / "sessions/b.json").write_text("{not json")
+        (self.ws / "sessions/c.json").write_text(json.dumps({"id": "c", "items": "p/001", "seen": "soon"}))
+        self.assertEqual(self.next_start(me="a"), (None, None))
+
+    def test_run_stop_cli_session_id(self):
+        self.item("001", status="active")
+        (self.ws / "grants").mkdir()
+        start = board.datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n")
+        self.claim("b", "p/001", now=board.datetime.datetime.now())
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+
+        def run(*args, **extra):
+            return subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                                   "--run-stop", *args], capture_output=True, text=True, env={**env, **extra}).stdout
+        stop = "no active item waiting on Claude\n"
+        self.assertEqual(run("--session", "a"), stop)
+        self.assertEqual(run(CLAUDE_CODE_SESSION_ID="a"), stop)
+        self.assertEqual(run("--session", "b", CLAUDE_CODE_SESSION_ID="a"), "")
+        self.assertEqual(run(), "")
+
+    def test_claims_leave_item_rows_unchanged(self):
+        self.item("001", status="active")
+        self.item("002")
+
+        def rows(*args):
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.ws), "--session", "a", *args]), \
+                    contextlib.redirect_stdout(out):
+                board.main()
+            return out.getvalue()
+        before = rows(), json.loads(rows("--json"))["items"]
+        self.claim("b", "p/001", "p/002", now=board.datetime.datetime.now())
+        self.assertEqual((rows(), json.loads(rows("--json"))["items"]), before)
+        self.assertIn("| 002 | t |", before[0])
 
     def test_collect_exposes_risk_and_deps_met(self):
         self.item("001", depends="2")

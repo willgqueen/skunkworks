@@ -295,6 +295,13 @@ def _items(session):
     return [i for i in _list(session, "items") if isinstance(i, dict) and isinstance(i.get("scope"), str)]
 
 
+def claimed_elsewhere(workspace, me, now=None):
+    """The item scopes claimed by fresh sessions other than me; empty when me is None."""
+    if not me:
+        return set()
+    return {i["scope"] for s in read(workspace, now) if s["id"] != me and not s["stale"] for i in _items(s)}
+
+
 def _label(item):
     return f"{item['scope']} ({item['phase']})" if item.get("phase") else item["scope"]
 
