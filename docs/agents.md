@@ -51,7 +51,7 @@ Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --wai
 
 A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when neither notice applies, or on any failure, it prints nothing. It also says when the installed Claude Code differs from the version on the `Deny tested interactively:` line [below](#reminders-on-agent-launches), joined with the behind-origin notice in one message.
 
-Three hooks run [`sessions.py`](../scripts/sessions.py) for the session board; each exits 0 and prints nothing on any failure or past the hook lock wait ([criteria.md](criteria.md#context)):
+Three hooks run [`sessions.py`](../scripts/sessions.py) for the [session board](process.md#parallel-sessions), whose claims skills take and release; each exits 0 and prints nothing on any failure or past the hook lock wait ([criteria.md](criteria.md#context)):
 - SessionStart on `startup|resume|clear|compact`, `start`: registers the session, prunes old ones and adds the board to Claude's context.
 - UserPromptSubmit, `prompt`: refreshes the session's last-seen time and custom name.
 - SessionEnd, `end`: removes the session's files, releasing its claims.
