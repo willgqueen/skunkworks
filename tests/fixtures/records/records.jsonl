@@ -1,0 +1,2 @@
+{"at": "2026-12-20T12:00:00.000000+00:00", "scope": "p/001", "kind": "note", "text": "picked up", "affects": ["p/002"], "until": null, "attrs": {"k": 1}}
+{"at": "2026-12-20T12:00:00.000001+00:00", "scope": "p/001/deliver", "kind": "note", "text": "done", "affects": ["p"], "until": "2026-12-21", "attrs": {"k": 2}}

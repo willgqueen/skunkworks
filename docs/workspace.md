@@ -12,7 +12,9 @@ Claude Code always runs from the skunkworks root, so skills refer to the workspa
 
 ```
 workspace/
-  .lock                       # the id lock, held by scripts/reserve_id.py
+  .lock                       # the workspace lock, held by scripts/reserve_id.py and scripts/records.py
+  records.jsonl               # shared tracking records (see Records)
+  records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
   handoff.md                  # latest handoff note, overwritten each time; shown by /hq, removed by a fresh session's /hq
   grants/
@@ -72,6 +74,27 @@ No skill writes to a tracker: updating tickets stays the user's step, or is done
 Each phase writes one file from its [template](../templates/workspace/), and the next phase reads it. [process.md](process.md) says what each phase does.
 
 Under each review round's heading in deliver.md *Review*, review writes `review plan: <case> · <n> finders (<groups>) · <model>`, its [scaling](criteria.md#agents-and-parallelism).
+
+## Records
+
+`records.jsonl` holds short dated notes sessions leave each other, one JSON object per line. Only `scripts/records.py` writes and reads it (commands in its docstring). Each record has seven fields:
+
+- `at`: ISO 8601 with microseconds and a UTC offset, set by the helper under the workspace lock, strictly later than every earlier record's
+- `scope`: a `/`-separated path such as `skunkworks/083/deliver/task-2`; reads match a prefix by whole segments, and an empty prefix reads all
+- `kind`: a [registered kind](#record-kinds)
+- `text`: non-empty
+- `affects`: a list of scope paths, possibly empty
+- `until`: an ISO date or null
+- `attrs`: an object with any keys
+
+A record expires at its kind's retention after `at`, or at the end of its `until` day in UTC, whichever comes first. Reads skip expired records, unparseable lines and unregistered kinds. Every append also removes expired records, leaving other lines as they are. Kinds come from the docs/workspace.md of the repo holding the workspace, so a worktree's older copy can't expire live records. If the clock jumps ahead, later `at`s stay 1 µs apart after the latest until the clock catches up.
+
+## Record kinds
+
+`scripts/records.py` refuses a record whose kind isn't listed here. Scope level is `session` or `action`; required fields come from the seven other than `at` and must be non-empty; retention is a positive number of days; the pick-up point says who reads it. [Adding a kind](how-to.md#add-a-record-kind) is one row:
+
+| Kind | Scope level | Required fields | Retention (days) | Pick-up point |
+|---|---|---|---|---|
 
 ## Log vocabulary
 
