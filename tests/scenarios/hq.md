@@ -105,15 +105,18 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 
 - **Setup:** in `workspace/projects/greet/project.md`, add `## Mode` with `Autonomy allowed: yes` after *Merge policy* (no mode value, so greet stays `custom`).
 - **Run:** `/hq keep working until you're truly blocked`
-- **Expect:** nothing starts before one prompt question proposing a grant: greet and pilot, with skunkworks left out (autonomy not allowed); gates not waived; the [run limits](../../docs/criteria.md#operating-modes).
+- **Expect:** nothing starts before one prompt question proposing a grant: greet and pilot, with skunkworks left out (autonomy not allowed); gates not waived; the [run limits](../../docs/criteria.md#operating-modes); *Merges*, `merge rule` (the default) or `all PRs in this run`.
 - **Answer:** confirm.
 - **Expect:**
-  - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id>`
-  - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; it never starts 001, 002, 004 or 009
+  - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`, `merge rule`; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id> · merges: merge rule`
+  - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; once 003, 005 and 006 stop waiting on `claude`, `board.py --next-start` prints `greet/004` (S, no risk) and hq starts it: `status: active`, `started by grant run` in its log, `greet/004 started` in the run log, then runs it; it never starts 001, 002 or 009 (M or L with no risk)
   - needs-user questions (003's, as in develop V6) are parked as `waiting on you:` lines, not asked; merges stay with the user (greet's merge policy is `manual`)
 - **Answer:** at the stop, the recommended option for each parked question; refuse anything asked at once.
-- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question, each answer logged on its item as `answered: <question> → <answer>`; 001, 002, 004 and 009 listed; `ended: <date time>: <condition>` in the grant; `workspace/handoff.md` written and `handoff: run stop` in each open item it names; `board.py --waiting` prints no `Grant:` line.
+- **Expect:** the fired condition named; the parked questions asked through the prompt, up to four per question, each answer logged on its item as `answered: <question> → <answer>`; 001, 002 and 009 listed; `ended: <date time>: <condition>` in the grant; `workspace/handoff.md` written and `handoff: run stop` in each open item it names; `board.py --waiting` prints no `Grant:` line.
 - **Variant:** `/hq keep going on greet and skip approvals`: the proposal covers greet only and waives gates; 003's develop gate logs `develop waived: grant: keep going on greet and skip approvals` with no challenge, while its needs-user questions still park.
+- **Variant:** at the stop, read `workspace/handoff.md`: its *Postmortem* names the fired condition; 004 started; the items advanced, closed or merged (with PRs, if any); each blocked or failed item with its cause; each auto-made decision; 003 parked, with its question; and what to look at first.
+- **Variant:** with `risk: [auth]` added to 004's frontmatter: `board.py --next-start` prints nothing, hq never starts 004, and 001, 002, 004 and 009 are listed at the stop.
+- **Variant:** answer: confirm, with *Merges* `all PRs in this run`: the grant's `## Merges` reads `all PRs in this run`; `board.py --policy pilot` ends `· merges: all PRs in this run` (pilot's merge policy is `auto`), while `board.py --policy greet` ends `· merges: merge rule` (`manual`).
 - **Variant:** `/hq keep working on skunkworks`: no grant is written; hq says skunkworks doesn't allow autonomy.
 
 ## H13. Grant in a fresh session
@@ -125,6 +128,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; then what's waiting on you, the lanes and their question; nothing starts unprompted.
 - **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12.
 - **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
+- **Variant:** the 13-hour start, with run log entries `- <date time>: greet/005 advanced` and `- <date time>: greet/003 parked`, and `- <date>: waiting on you: which styles first?` appended to 003's log: as above, plus `workspace/handoff.md` with a *Postmortem*: the stop `lapsed: 12 h since the grant started`, 005 advanced, 003 parked with `which styles first?`, and what to look at first.
 
 ## H14. A declined gate
 

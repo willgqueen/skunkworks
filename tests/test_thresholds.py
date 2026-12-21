@@ -35,6 +35,10 @@ class RealCriteria(unittest.TestCase):
             self.assertIn(f"**{value}**", bullet("Run limits"))
             self.assertIn(f"({name})", bullet("Run limits"))
 
+    def test_run_caps(self):
+        self.assertEqual([board.threshold(CRITERIA, pattern) for pattern, _ in board.RUN_CAPS], [3, 5])
+        self.assertEqual(board.run_caps(CRITERIA), [3, 5])
+
     def test_size_budgets(self):
         limits, unreadable, _ = lint_skills.budgets(ROOT)
         self.assertEqual((unreadable, set(limits)), ([], set(lint_skills.BUDGETS)))

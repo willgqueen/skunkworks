@@ -108,6 +108,18 @@ class NextActionTable(unittest.TestCase):
         self.assertEqual(board.next_action(meta, parked + [("2026-10-23", "answered: approve the plan → authorize")]),
                          ("Run /deliver: plan, then one approval", "claude"))
 
+    def test_parked_item_stays_parked_until_unparked(self):
+        meta = {"status": "active", "phase": "define", "kind": "feature", "size": "M"}
+        parked = [("2026-10-23", "define drafted"), ("2026-10-23", "waiting on you: which store?")]
+        answered = ("2026-10-24", "answered: which store? → A")
+        self.assertEqual(board.next_action(meta, parked), ("which store?", "you"))
+        self.assertEqual(board.next_action(meta, parked + [answered]), ("Apply the answers (/define)", "claude"))
+        meta = {**meta, "phase": "deliver"}
+        parked = [("2026-10-23", "deliver authorized: plan"), ("2026-10-23", "waiting on you: which store?")]
+        self.assertEqual(board.next_action(meta, parked), ("which store?", "you"))
+        self.assertEqual(board.next_action(meta, parked + [answered]), ("Resume /deliver", "claude"))
+        self.assertEqual(board.next_action(meta, parked + [("2026-10-24", "note: x")]), ("which store?", "you"))
+
     def test_grant_waiver_flags_auto_decisions(self):
         meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
         log = [("2026-10-23", "deliver authorized: x"), ("2026-10-23", "review: passed @abc1234")]
@@ -1284,11 +1296,12 @@ class ProjectPolicy(unittest.TestCase):
         (self.ws / f"projects/{name}").mkdir(parents=True)
         (self.ws / f"projects/{name}/project.md").write_text(f"# {name}\n\n{body}\n## Conventions learned\n")
 
-    def grant(self, stem, start, projects, ended=False, words="keep going", waives="no", log=""):
+    def grant(self, stem, start, projects, ended=False, words="keep going", waives="no", log="", merges=None):
         (self.ws / "grants").mkdir(exist_ok=True)
         (self.ws / f"grants/{stem}.md").write_text(
             f"# Grant\n\n## Words\n{words}\n\n## Start\n{start}\n\n## Projects\n"
-            + "".join(f"- {p}\n" for p in projects) + f"\n## Waives gates\n{waives}\n\n## Run log\n{log}\n"
+            + "".join(f"- {p}\n" for p in projects) + f"\n## Waives gates\n{waives}\n\n"
+            + (f"## Merges\n{merges}\n\n" if merges is not None else "") + f"## Run log\n{log}\n"
             + "## Ended\n<!-- ended: <date time>: <reason> -->\n" + ("ended: 2026-12-15 12:00: user\n" if ended else ""))
 
     def policy(self):
@@ -1298,10 +1311,11 @@ class ProjectPolicy(unittest.TestCase):
     def collect_problems(self):
         return board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[1]
 
-    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False):
+    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False, merges="merge rule"):
         policy, found = self.policy()
         self.assertEqual(policy, {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto",
-                                  "autonomy_allowed": allowed, "grant": grant, "waives": waives})
+                                  "autonomy_allowed": allowed, "grant": grant, "waives": waives}
+                         | ({"merges": merges} if grant else {}))
         self.assertEqual(len(found), problems, found)
         return found
 
@@ -1354,6 +1368,37 @@ class ProjectPolicy(unittest.TestCase):
                 self.grant("2026-12-15-run", start, ["p"], waives="yes")
                 self.expect("supervised", "manual", "manual", allowed=True)
                 self.assertEqual(self.collect_problems(), [f"grants: 2026-12-15-run has lapsed ({why}); end it"])
+
+    def test_grant_merges(self):
+        self.project("## Mode\nautonomous\nAutonomy allowed: yes\n")
+        for text, merges in (("all PRs in this run", "all PRs in this run"),
+                             ("All prs IN this run, once review passes", "all PRs in this run"),
+                             ("MERGE RULE", "merge rule"), (None, "merge rule"),
+                             ("every PR", "merge rule (unrecognized: every PR)")):
+            with self.subTest(text=text):
+                self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"], merges=text)
+                self.expect("autonomous", "auto", "auto", allowed=True, grant="2026-12-15-run", merges=merges)
+
+    def test_grant_merges_need_an_auto_merge_policy(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"], merges="all PRs in this run")
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run", merges="merge rule")
+
+    def test_grant_merges_only_while_it_applies(self):
+        self.project("## Mode\nautonomous\nAutonomy allowed: yes\n")
+        for start, projects in (("2026-12-15 09:00", ["p"]), ("2026-12-15 10:00", ["q"])):
+            with self.subTest(start=start, projects=projects):
+                self.grant("2026-12-15-run", start, projects, merges="all PRs in this run")
+                self.assertNotIn("merges", self.policy()[0])
+
+    def test_grants_read_merges(self):
+        for text, merges, odd in (("all PRs in this run", "all PRs in this run", None), ("merge rule", "merge rule", None),
+                                  (None, "merge rule", None), ("", "merge rule", None), ("maybe", "merge rule", "maybe"),
+                                  ("`all PRs in this run`", "all PRs in this run", None)):
+            with self.subTest(text=text):
+                self.grant("a", "2026-12-15 10:00", ["p"], merges=text)
+                grant = board.grants(self.ws)[0]
+                self.assertEqual((grant["merges"], grant["merges_unrecognized"]), (merges, odd))
 
     def test_waiver_needs_an_applying_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1438,14 +1483,19 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-run", self.recent(), ["p"])
         self.assertEqual(self.run_main("--policy", "p")[1],
                          "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
-                         " · grant: 2026-12-15-run\n")
+                         " · grant: 2026-12-15-run · merges: merge rule\n")
         self.assertEqual(json.loads(self.run_main("--json")[1])["policy"], {"p": {
             "mode": "custom", "gate": "auto", "merge": "manual", "standing": True, "autonomy_allowed": True,
-            "grant": "2026-12-15-run", "waives": False}})
+            "grant": "2026-12-15-run", "waives": False, "merges": "merge rule"}})
         self.grant("2026-12-15-run", self.recent(), ["p"], waives="yes")
         self.assertEqual(self.run_main("--policy", "p")[1],
                          "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
-                         " · grant: 2026-12-15-run · waives gates: yes\n")
+                         " · grant: 2026-12-15-run · waives gates: yes · merges: merge rule\n")
+        self.project("## Mode\nautonomous\nAutonomy allowed: yes\n", name="q")
+        self.grant("2026-12-15-run", self.recent(), ["q"], merges="All PRs in this run")
+        self.assertEqual(self.run_main("--policy", "q")[1],
+                         "mode: autonomous · gate: auto · merge: auto · standing: yes · autonomy allowed: yes"
+                         " · grant: 2026-12-15-run · merges: all PRs in this run\n")
 
     def test_unknown_project(self):
         self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))
@@ -1519,13 +1569,41 @@ class RunStop(unittest.TestCase):
                          "3 blocked or failed in a row")
         self.assertIsNone(self.stop("p/1 failed", "p/1 parked", "p/2 parked", "p/2 blocked"))
 
+    def test_starts_do_not_count_toward_k(self):
+        self.assertEqual(self.stop("p/1 failed", "p/2 started", "p/2 failed", "p/3 blocked"),
+                         "3 blocked or failed in a row")
+
     def test_fewer_than_k_or_broken_run(self):
         self.assertIsNone(self.stop("p/1 failed", "p/2 blocked"))
         self.assertIsNone(self.stop("p/1 failed", "p/2 advanced", "p/2 blocked", "p/2 failed"))
 
     def test_item_cap(self):
         self.assertIsNone(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "p/1 closed"))
-        self.assertEqual(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced"), "4 items in the run")
+        self.assertIsNone(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced"))
+        self.assertEqual(self.stop("p/1 advanced", "p/2 closed", "q/1 parked", "q/2 advanced", "q/1 blocked"),
+                         "4 items in the run")
+
+    def test_item_cap_counts_only_progress(self):
+        missing = self.criteria.parent / "none.md"
+        progressed = [f"p/{n} advanced" for n in range(1, 15)]
+        for n in range(5):
+            progressed.insert(n * 2, f"q/{n} parked")
+        self.assertIsNone(self.stop(*progressed, "q/9 started", criteria=missing))
+        self.assertEqual(self.stop(*progressed, "p/15 closed", criteria=missing), "15 items in the run")
+
+    def test_park_breaker(self):
+        self.assertEqual(self.stop("p/1 parked", "p/2 parked", "p/3 parked"),
+                         "3 parked since the last advanced or closed")
+        self.assertEqual(self.stop("p/1 advanced", "p/1 parked", "p/2 failed", "p/2 parked", "p/3 parked"),
+                         "3 parked since the last advanced or closed")
+        self.assertIsNone(self.stop("p/1 parked", "p/2 parked", "p/3 advanced", "p/3 parked", "p/4 parked",
+                                    "p/4 closed", "p/5 parked"))
+
+    def test_park_breaker_read_from_criteria(self):
+        self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **2** parks (park breaker), "
+                                 "**4** items (N) or **2** hours (T) *(provisional)*.\n")
+        self.assertIsNone(self.stop("p/1 parked"))
+        self.assertEqual(self.stop("p/1 parked", "p/2 parked"), "2 parked since the last advanced or closed")
 
     def test_time_limit(self):
         self.assertIsNone(self.stop(hours=1.99))
@@ -1545,6 +1623,112 @@ class RunStop(unittest.TestCase):
         missing = self.criteria.parent / "none.md"
         self.assertEqual(board.run_limits(missing), [3, 15, 12])
         self.assertEqual(self.stop(hours=12, criteria=missing), "12 h since the grant started")
+
+    def test_lapse_counts_only_from_start(self):
+        grant = {"start": "2026-12-15 10:00", "log": [("2026-12-15 10:00", "p/1 advanced")]}
+        hours = lambda h: self.START + board.datetime.timedelta(hours=h)
+        self.assertIsNone(board.lapse(grant, hours(11)))
+        self.assertEqual(board.lapse(grant, hours(13)), "12 h since the grant started")
+
+    def test_caps_default_when_missing(self):
+        self.assertEqual(board.run_caps(self.criteria.parent / "none.md"), [3, 5])
+
+
+
+class BacklogStarts(unittest.TestCase):
+    NOW = board.datetime.datetime(2026, 12, 15, 11, 0)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.criteria = self.ws / "criteria.md"
+        self.criteria.write_text("- **Run limits:** stops after **12** hours (T). It starts at most **2** backlog items "
+                                 "(starts cap).\n")
+
+    def item(self, n, project="p", status="proposed", size="S", risk="", depends="", line="created", allowed="yes"):
+        folder = self.ws / f"projects/{project}/items/{n}-x"
+        folder.mkdir(parents=True)
+        if not (folder.parents[1] / "project.md").exists():
+            (folder.parents[1] / "project.md").write_text(f"# {project}\n\n## Mode\nAutonomy allowed: {allowed}\n")
+        extra = (f"risk: {risk}\n" if risk else "") + (f"depends_on: [{depends}]\n" if depends else "")
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: discover\n'
+                                        f"size: {size}\ncreated: 2026-12-01\n{extra}---\n\n## Log\n- 2026-12-01: {line}\n")
+
+    def next_start(self, started=0, projects=("p",)):
+        items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
+        grant = {"start": "2026-12-15 10:00", "projects": list(projects),
+                 "log": [("2026-12-15 10:00", f"p/{n}", "started") for n in range(started)]}
+        found = board.backlog_next(self.ws, grant, items, self.criteria)
+        stop = board.run_stop(self.ws, grant, items, self.NOW, self.criteria)
+        return (found and found["id"]), stop
+
+    def test_starts_first_eligible_in_board_order(self):
+        self.item("001", size="M")
+        self.item("002", risk="none", size="L")
+        self.item("003")
+        self.assertEqual(self.next_start(), ("002", None))
+
+    def test_ineligible_items_are_not_started(self):
+        cases = {"risk area": dict(risk="[auth]"), "M with blank risk": dict(size="M"),
+                 "unmet dependency": dict(depends="9"), "other project": dict(project="q"),
+                 "waiting on you": dict(line="waiting on you: which store?")}
+        for name, kw in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                self.ws = pathlib.Path(tmp)
+                self.item("001", **kw)
+                self.assertEqual(self.next_start(), (None, "no active item waiting on Claude"))
+
+    def test_project_must_allow_autonomy(self):
+        self.item("001", allowed="no")
+        self.assertEqual(self.next_start(), (None, "no active item waiting on Claude"))
+
+    def test_done_or_dropped_dependencies_are_met(self):
+        self.item("002", status="done")
+        self.item("003", status="dropped")
+        self.item("001", depends="2, 3")
+        self.assertEqual(self.next_start(), ("001", None))
+
+    def test_none_while_an_active_item_waits_on_claude(self):
+        self.item("001")
+        self.item("002", status="active", line="waiting on you: x")
+        self.assertEqual(self.next_start(), ("001", None))
+        self.item("003", status="active")
+        self.assertEqual(self.next_start(), (None, None))
+
+    def test_starts_cap(self):
+        self.item("001")
+        self.assertEqual(self.next_start(started=1), ("001", None))
+        self.assertEqual(self.next_start(started=2), (None, "no active item waiting on Claude"))
+
+    def test_collect_exposes_risk_and_deps_met(self):
+        self.item("001", depends="2")
+        self.item("002", size="M")
+        items = {i["id"]: i for i in board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]}
+        self.assertEqual((items["001"]["risk"], items["001"]["deps_met"]), ([], False))
+        self.assertEqual((items["002"]["risk"], items["002"]["deps_met"]), (["unknown"], True))
+
+    def test_next_start_cli(self):
+        self.item("001")
+        def run():
+            done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                                   "--next-start"], capture_output=True, text=True)
+            return done.returncode, done.stdout
+        self.assertEqual(run(), (0, ""))
+        (self.ws / "grants").mkdir()
+
+        def grant(hours_ago, starts=0):
+            start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours_ago)).strftime("%Y-%m-%d %H:%M")
+            log = "".join(f"- {start}: p/{n} started\n" for n in range(starts))
+            (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n\n## Run log\n{log}")
+        grant(1)
+        self.assertEqual(run(), (0, "p/001\n"))
+        grant(1, starts=4)
+        self.assertEqual(run(), (0, "p/001\n"))
+        grant(1, starts=5)
+        self.assertEqual(run(), (0, ""))
+        grant(13)
+        self.assertEqual(run(), (0, ""))
 
 
 class Leftovers(unittest.TestCase):
