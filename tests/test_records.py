@@ -2,7 +2,9 @@ import contextlib
 import datetime
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -209,6 +211,111 @@ class Expiry(Workspace):
         self.assertEqual(self.scopes(""), ["kept"])
 
 
+class Compaction(Workspace):
+    def test_removes_exactly_the_expired_records_in_order(self):
+        registry = self.loose_registry()
+        self.add(scope="loose-old", kind="loose", registry=registry)
+        self.add(scope="kept-1", registry=registry)
+        self.add(scope="until-old", until="2026-12-20", registry=registry)
+        self.add(scope="kept-2", until="2026-12-21", registry=registry)
+        later = NOW + datetime.timedelta(days=1, hours=1)
+        before = self.file.read_text().splitlines()
+        self.assertEqual(records.compact(self.ws, registry, later), 2)
+        self.assertEqual(self.file.read_text().splitlines(), [before[1], before[3]])
+        self.assertEqual(self.scopes("", later, registry), ["kept-1", "kept-2"])
+
+    def test_keeps_bad_lines_unchanged(self):
+        bad = ["not json", "[1]", json.dumps(stored(at="2000-01-01T00:00:00")),
+               json.dumps(stored(kind="other", at="2000-01-01T00:00:00.000000+00:00")),
+               json.dumps(stored(text="", at="2000-01-01T00:00:00.000000+00:00"))]
+        expired = json.dumps(stored(at="2000-01-01T00:00:00.000000+00:00"))
+        self.file.write_text("\n".join(bad[:2] + [expired] + bad[2:]) + "\n" + '{"trunc')
+        records.compact(self.ws, REGISTRY, NOW)
+        self.assertEqual(self.file.read_text(), "\n".join(bad) + "\n" + '{"trunc')
+
+    def test_keeps_records_whose_retention_does_not_parse(self):
+        registry = self.ws / "kinds.md"
+        registry.write_text(REGISTRY.read_text().replace("| 7 |", "| a week |"))
+        self.add(registry=registry)
+        before = self.file.read_bytes()
+        self.assertEqual(records.compact(self.ws, registry, NOW + datetime.timedelta(days=3650)), 0)
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_append_compacts(self):
+        self.add(scope="old")
+        self.add(scope="new", now=NOW + datetime.timedelta(days=8))
+        self.assertEqual([json.loads(line)["scope"] for line in self.file.read_text().splitlines()], ["new"])
+
+    def test_at_still_increases_after_compaction_empties_the_file(self):
+        first = self.add()
+        records.compact(self.ws, REGISTRY, NOW + datetime.timedelta(days=8))
+        self.assertEqual(self.file.read_text(), "")
+        self.assertEqual(self.add(now=NOW - datetime.timedelta(days=1)), "2026-12-20T12:00:00.000001+00:00")
+        self.assertGreater(self.add(now=NOW - datetime.timedelta(days=1)), first)
+
+    def test_failed_replace_leaves_the_file_intact(self):
+        self.add()
+        before = self.file.read_bytes()
+        with mock.patch.object(records.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
+            records.compact(self.ws, REGISTRY, NOW + datetime.timedelta(days=8))
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in self.ws.iterdir()), [".lock", "records.at", "records.jsonl"])
+
+    def test_missing_workspace(self):
+        with self.assertRaisesRegex(ValueError, "no workspace"):
+            records.compact(self.ws / "missing", REGISTRY, NOW)
+
+
+WORKER = """
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import records
+mode, ws, registry = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
+if mode == "append":
+    for i in range(int(sys.argv[6])):
+        if i % 20 == 0:
+            records.append(ws, scope="gone", kind="note", text="x", affects=["p"], attrs={"k": 1},
+                           until="2000-01-01", registry=registry)
+        records.append(ws, scope=f"p/{sys.argv[5]}/{i}", kind="note", text="x", affects=["p"], attrs={"k": 1},
+                       registry=registry)
+    sys.exit()
+while not (ws / "stop").exists():
+    if mode == "compact":
+        records.compact(ws, registry)
+        continue
+    records.read(ws, registry=registry)
+    data = (ws / "records.jsonl").read_bytes() if (ws / "records.jsonl").exists() else b""
+    for line in data.split(b"\\n")[:-1]:
+        try:
+            assert "at" in json.loads(line)
+        except (ValueError, AssertionError):
+            sys.exit(f"partial line: {line!r}")
+"""
+
+
+class Concurrency(Workspace):
+    def test_concurrent_appends_keep_every_record_once_in_order(self):
+        procs, count = 8, 200
+        cmd = ["python3", "-I", "-c", WORKER, str(ROOT / "scripts")]
+        watchers = [subprocess.Popen([*cmd, mode, str(self.ws), str(REGISTRY)], stderr=subprocess.PIPE)
+                    for mode in ("read", "compact")]
+        writers = [subprocess.Popen([*cmd, "append", str(self.ws), str(REGISTRY), str(n), str(count)],
+                                    stderr=subprocess.PIPE) for n in range(procs)]
+        try:
+            writes = [(w.communicate(timeout=300)[1], w.returncode) for w in writers]
+        finally:
+            (self.ws / "stop").touch()
+            watched = [(w.communicate(timeout=60)[1], w.returncode) for w in watchers]
+        self.assertEqual(writes + watched, [(b"", 0)] * (procs + 2))
+        data = self.file.read_text()
+        self.assertTrue(data.endswith("\n"))
+        lines = [json.loads(line) for line in data.splitlines()]
+        self.assertEqual(sorted(r["scope"] for r in lines),
+                         sorted(f"p/{n}/{i}" for n in range(procs) for i in range(count)))
+        ats = [records._at(r["at"]) for r in lines]
+        self.assertTrue(all(a < b for a, b in zip(ats, ats[1:])))
+
+
 class Cli(Workspace):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -247,7 +354,7 @@ class Cli(Workspace):
 
 class NoLiveWorkspace(unittest.TestCase):
     def test_module_passes_without_the_live_workspace(self):
-        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Cli)
+        tests = unittest.TestSuite(t for cls in (Kinds, Validate, Append, Read, Expiry, Compaction, Cli)
                                    for t in unittest.defaultTestLoader.loadTestsFromTestCase(cls))
         result = unittest.TestResult()
         with tempfile.TemporaryDirectory() as tmp, \

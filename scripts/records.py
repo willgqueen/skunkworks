@@ -7,14 +7,18 @@ Usage:
         prints the record's at
     python3 -I scripts/records.py read [--prefix P]
         prints one JSON line per record
+    python3 -I scripts/records.py compact
+        removes expired records; append also does this
 Every command takes [--workspace PATH] [--registry PATH]. Errors exit 1.
 """
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
@@ -106,16 +110,13 @@ def _lines(data):
     return out
 
 
-def _compact_locked(workspace, now):
-    pass
-
-
 def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, registry=None, now=None):
     """Append one record and return its at, strictly later than every earlier record's."""
     record = {"scope": scope, "kind": kind, "text": text,
               "affects": list(affects) if isinstance(affects, tuple) else affects,
               "until": until, "attrs": {} if attrs is None else attrs}
-    error = validate(record, kinds(registry))
+    known = kinds(registry)
+    error = validate(record, known)
     if error:
         raise ValueError(error)
     workspace = pathlib.Path(workspace)
@@ -133,21 +134,62 @@ def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, 
         line = json.dumps({"at": at, **record}, ensure_ascii=False) + "\n"
         with open(path, "ab") as f:
             f.write((b"\n" if data and not data.endswith(b"\n") else b"") + line.encode())
-        _compact_locked(workspace, now)
+        _compact_locked(workspace, known, now)
     return at
 
 
-def _live(rec, known, now):
-    """Valid, registered and unexpired: past neither its kind's retention from at nor the end of its until's UTC day."""
-    at = _at(rec.get("at"))
-    if at is None or validate({k: v for k, v in rec.items() if k != "at"}, known):
-        return False
+def _valid(rec, known):
+    return _at(rec.get("at")) is not None and not validate({k: v for k, v in rec.items() if k != "at"}, known)
+
+
+def _expired(rec, known, now):
+    """Past its kind's retention from at, or past the end of its until's UTC day."""
     if rec.get("until") and now.date() > datetime.date.fromisoformat(rec["until"]):
-        return False
-    try:
-        return now - at <= datetime.timedelta(days=float(known[rec["kind"]]["retention"]))
-    except (ValueError, OverflowError):  # a bad retention is the registry lint's to report; keep the data meanwhile
         return True
+    try:
+        return now - _at(rec["at"]) > datetime.timedelta(days=float(known[rec["kind"]]["retention"]))
+    except (ValueError, OverflowError):  # a bad retention is the registry lint's to report; keep the data meanwhile
+        return False
+
+
+def _droppable(line, known, now):
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(rec, dict) and _valid(rec, known) and _expired(rec, known, now)
+
+
+def _compact_locked(workspace, known, now):
+    """Remove expired records, keeping every other line byte for byte; the caller holds the lock."""
+    path = workspace / RECORDS
+    if not path.exists():
+        return 0
+    *lines, tail = path.read_bytes().split(b"\n")
+    kept = [line for line in lines if not _droppable(line, known, now)]
+    if len(kept) == len(lines):
+        return 0
+    tmp = tempfile.NamedTemporaryFile(dir=workspace, prefix=".records.", delete=False)
+    try:
+        with tmp:
+            tmp.write(b"".join(line + b"\n" for line in kept) + tail)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp.name, path)
+    except BaseException:
+        os.unlink(tmp.name)
+        raise
+    return len(lines) - len(kept)
+
+
+def compact(workspace, registry=None, now=None):
+    """Remove expired records under the workspace lock; returns how many."""
+    workspace = pathlib.Path(workspace)
+    if not workspace.is_dir():
+        raise ValueError(f"no workspace: {workspace}")
+    known = kinds(registry)
+    with reserve_id.workspace_lock(workspace):
+        return _compact_locked(workspace, known, _utc(now))
 
 
 def read(workspace, prefix="", registry=None, now=None):
@@ -156,7 +198,8 @@ def read(workspace, prefix="", registry=None, now=None):
     if not path.is_file():
         return []
     known, now = kinds(registry), _utc(now)
-    return [r for r in _lines(path.read_text(errors="replace")) if _live(r, known, now) and _under(r["scope"], prefix)]
+    return [r for r in _lines(path.read_text(errors="replace"))
+            if _valid(r, known) and not _expired(r, known, now) and _under(r["scope"], prefix)]
 
 
 def _under(scope, prefix):
@@ -178,12 +221,15 @@ def main(argv=None):
     a.add_argument("--attrs", type=json.loads)
     r = sub.add_parser("read", parents=[common])
     r.add_argument("--prefix", default="")
+    sub.add_parser("compact", parents=[common])
     args = p.parse_args(argv)
     workspace = args.workspace or board.find_workspace()
     try:
         if args.command == "append":
             print(append(workspace, scope=args.scope, kind=args.kind, text=args.text, affects=args.affects,
                          until=args.until, attrs=args.attrs, registry=args.registry))
+        elif args.command == "compact":
+            compact(workspace, args.registry)
         else:
             for rec in read(workspace, args.prefix, registry=args.registry):
                 print(json.dumps(rec, ensure_ascii=False))
