@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -18,7 +19,7 @@ SCRIPT = ROOT / "scripts/sessions.py"
 T0 = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
 MIN = datetime.timedelta(minutes=1)
 DAY = datetime.timedelta(days=1)
-LIMITS = {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "prune": DAY}
+LIMITS = {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "end_wait": 0.25, "prune": DAY}
 RACER = ("import sys, time; sys.path.insert(0, sys.argv[1]); import sessions; ws = sys.argv[3]; "
          "time.sleep(max(0, float(sys.argv[2]) - time.time()))\n")
 
@@ -74,7 +75,39 @@ class Sessions(unittest.TestCase):
         self.start("a", T0)
         sessions.beat("a", now=T0, workspace=self.ws)
         with reserve_id.workspace_lock(self.ws):
+            sessions.end("a", workspace=self.ws, wait=0.05)
+        self.assertEqual(self.files(), [])
+
+    def test_end_takes_the_lock_released_within_the_end_lock_wait(self):
+        self.start("a", T0)
+        sessions.beat("a", now=T0, workspace=self.ws)
+        held, locked = threading.Event(), []
+
+        def hold():
+            with reserve_id.workspace_lock(self.ws):
+                held.set()
+                time.sleep(0.05)
+
+        def unlink(*paths):
+            try:
+                with reserve_id.workspace_lock(self.ws, 0):
+                    locked.append(False)
+            except TimeoutError:
+                locked.append(True)
+            for path in paths:
+                path.unlink()
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        held.wait()
+        began = time.monotonic()
+        with mock.patch.object(sessions, "_unlink", unlink):
             sessions.end("a", workspace=self.ws)
+        took = time.monotonic() - began
+        holder.join()
+        self.assertEqual(locked, [True])
+        self.assertGreaterEqual(took, 0.03)
+        self.assertLess(took, sessions.thresholds()["end_wait"])
         self.assertEqual(self.files(), [])
 
     def test_start_prunes_presence_older_than_a_day(self):
@@ -472,8 +505,8 @@ class Hooks(unittest.TestCase):
                     if files == "gone":
                         self.assertFalse(ws.exists())
 
-    def test_held_lock_returns_within_the_wait_printing_nothing_and_end_at_once(self):
-        wait = sessions.thresholds()["wait"]
+    def test_held_lock_returns_within_the_wait_printing_nothing_and_end_after_the_end_lock_wait(self):
+        limits = sessions.thresholds()
         for command in sessions.HOOKS:
             with self.subTest(command=command):
                 sessions.start("a", "/w", workspace=self.ws)
@@ -484,11 +517,12 @@ class Hooks(unittest.TestCase):
                                                                      "session_title": "new"}))
                 self.assertEqual((code, out), (0, ""))
                 if command == "end":
-                    self.assertLess(took, 0.5)
+                    self.assertGreaterEqual(took, limits["end_wait"] * 0.9)
+                    self.assertLess(took, 1.0)
                     self.assertEqual(list(self.dir.iterdir()), [])
                 else:
-                    self.assertGreaterEqual(took, wait * 0.9)
-                    self.assertLess(took, wait + 1.5)
+                    self.assertGreaterEqual(took, limits["wait"] * 0.9)
+                    self.assertLess(took, limits["wait"] + 1.5)
                     self.assertEqual((self.dir / "a.json").read_text(), before)
 
 
@@ -508,16 +542,15 @@ class Registered(unittest.TestCase):
 
 class Thresholds(unittest.TestCase):
     def test_reads_criteria(self):
-        self.assertEqual(sessions.thresholds(), {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "prune": DAY})
+        self.assertEqual(sessions.thresholds(), LIMITS)
 
     def test_reads_other_values_and_defaults_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "criteria.md"
             path.write_text("- **Sessions:** stale after **45** minutes (claim TTL); views fit in **3,500** "
-                            "characters (view budget).\n")
-            self.assertEqual(sessions.thresholds(path), {"ttl": 45 * MIN, "budget": 3500, "wait": 1, "prune": DAY})
-            self.assertEqual(sessions.thresholds(pathlib.Path(tmp) / "missing.md"),
-                             {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "prune": DAY})
+                            "characters (view budget); end waits **0.5** seconds (end lock wait).\n")
+            self.assertEqual(sessions.thresholds(path), {**LIMITS, "ttl": 45 * MIN, "budget": 3500, "end_wait": 0.5})
+            self.assertEqual(sessions.thresholds(pathlib.Path(tmp) / "missing.md"), LIMITS)
 
 
 if __name__ == "__main__":

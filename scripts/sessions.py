@@ -23,8 +23,8 @@ Usage (hook commands read the hook JSON on stdin):
         lists sessions, this one first, with their claims and the sessions owning them, within the view budget
         (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
-exit 0 and print nothing on any failure or past the hook lock wait (end doesn't wait: with the lock busy it removes
-its files without it); other commands exit 2 on a missing or bad id or scope.
+exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
+without the lock); other commands exit 2 on a missing or bad id or scope.
 """
 import argparse
 import datetime
@@ -41,7 +41,7 @@ import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRITERIA = ROOT / "docs/criteria.md"
-DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "pruning": 1}
+DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25, "pruning": 1}
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
 TITLE = "session_title"
@@ -49,17 +49,20 @@ HOOKS = ("start", "prompt", "end")
 
 
 def thresholds(criteria=CRITERIA):
-    """ttl and prune as timedeltas, wait in seconds, budget in characters; each unreadable value takes its default."""
+    """ttl and prune as timedeltas, wait and end_wait in seconds, budget in characters; each unreadable value takes its
+    default."""
     try:
         text = pathlib.Path(criteria).read_text()
     except (OSError, UnicodeDecodeError):
         text = ""
     got = {}
     for label, default in DEFAULTS.items():
-        m = re.search(rf"Sessions:\*\*.*?\*\*([\d,]+)\*\*[^*\n]*\({label}\)", text)
-        got[label] = int(m.group(1).replace(",", "")) if m else default
+        m = re.search(rf"Sessions:\*\*.*?\*\*(\d[\d,]*(?:\.\d+)?)\*\*[^*\n]*\({label}\)", text)
+        value = m and m[1].replace(",", "")
+        got[label] = default if not m else float(value) if "." in value else int(value)
     return {"ttl": datetime.timedelta(minutes=got["claim TTL"]), "budget": got["view budget"],
-            "wait": got["hook lock wait"], "prune": datetime.timedelta(days=got["pruning"])}
+            "wait": got["hook lock wait"], "end_wait": got["end lock wait"],
+            "prune": datetime.timedelta(days=got["pruning"])}
 
 
 def session_id(hook=None, arg=None, env=os.environ):
@@ -181,12 +184,13 @@ def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limit
         _write(path, presence)
 
 
-def end(session_id, workspace=None):
-    """Remove the presence and beat files under the lock if it's free at once, else without it."""
+def end(session_id, workspace=None, wait=None):
+    """Remove the presence and beat files under the lock if it comes free within wait (default the end lock wait),
+    else without it."""
     path = _path(workspace, session_id, ".json")
     files = (path, path.with_suffix(".beat"))
     try:
-        with reserve_id.workspace_lock(path.parent.parent, 0):
+        with reserve_id.workspace_lock(path.parent.parent, thresholds()["end_wait"] if wait is None else wait):
             _unlink(*files)
     except TimeoutError:
         _unlink(*files)
@@ -366,7 +370,7 @@ def hook(command, data, arg=None, workspace=None):
     """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
     sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
     if command == "end":
-        end(sid, workspace)
+        end(sid, workspace, limits["end_wait"])
         return ""
     cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
     if command == "prompt":

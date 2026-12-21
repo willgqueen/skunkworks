@@ -42,10 +42,11 @@ class RealCriteria(unittest.TestCase):
 
     def test_session_thresholds(self):
         text = CRITERIA.read_text()
-        for label, value in {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "pruning": 1}.items():
+        for label, value in {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25,
+                             "pruning": 1}.items():
             with self.subTest(label=label):
-                m = re.search(rf"Sessions:\*\*.*?\*\*([\d,]+)\*\*[^*\n]*\({label}\)", text)
-                self.assertEqual(int(m.group(1).replace(",", "")) if m else None, value)
+                m = re.search(rf"Sessions:\*\*.*?\*\*([\d,.]+)\*\*[^*\n]*\({label}\)", text)
+                self.assertEqual(float(m.group(1).replace(",", "")) if m else None, value)
         self.assertIn("*(provisional)*", bullet("Sessions"))
 
     def test_carry_on_skips_claimed_items(self):
