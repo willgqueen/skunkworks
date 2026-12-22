@@ -12,6 +12,9 @@ Usage:
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
     python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any
+    python3 -I scripts/board.py --session <id>       with --run-stop or --next-start: this session's id, else
+                                                     $CLAUDE_CODE_SESSION_ID; items another fresh session claims
+                                                     don't wait on Claude
     python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
@@ -505,11 +508,24 @@ def run_caps(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
 
 
-def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md"):
+def unclaimed(workspace, items, me=None, now=None):
+    """Items less the active and proposed ones another fresh session claims (scripts/sessions.py); all with no me."""
+    if not me:
+        return items
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import sessions  # here, not at the top: sessions imports board
+    taken = sessions.claimed_elsewhere(workspace, me, now)
+    return [i for i in items
+            if i["status"] not in ("active", "proposed") or f"{i['project']}/{i['id'].zfill(3)}" not in taken]
+
+
+def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md", me=None, now=None):
     """The `proposed` item the grant run starts next (docs/criteria.md#operating-modes), or None while an `active`
     item in its projects waits on Claude, the starts cap is reached, or none is eligible. Its project must still
-    allow autonomy."""
-    mine = [i for i in items if i["project"] in grant["projects"] and i["waiting_on"] == "claude"]
+    allow autonomy. Items another fresh session claims are left out."""
+    mine = [i for i in unclaimed(workspace, items, me, now)
+            if i["project"] in grant["projects"] and i["waiting_on"] == "claude"]
     started = [e for _, _, e in grant["log"]].count("started")
     if any(i["status"] == "active" for i in mine) or started >= run_caps(criteria_path)[1]:
         return None
@@ -517,8 +533,10 @@ def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md
                  and project_policy(workspace, i["project"], active=[grant])["autonomy_allowed"]), None)
 
 
-def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md"):
-    """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None."""
+def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md", me=None):
+    """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None. Items another fresh
+    session claims don't wait on Claude."""
+    items = unclaimed(workspace, items, me, now)
     k, n, _ = run_limits(criteria_path)
     parks = run_caps(criteria_path)[0]
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
@@ -932,8 +950,10 @@ def main():
     parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
     parser.add_argument("--next-start", action="store_true", help="print the backlog item the grant run starts next")
     parser.add_argument("--pr", metavar="URL", help="print the item whose log opened this PR")
+    parser.add_argument("--session", metavar="ID", help="this session's id, for --run-stop and --next-start")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
+    me = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
     if args.pr is not None:
         if not args.pr.strip():
             parser.error("--pr needs a url")
@@ -949,13 +969,13 @@ def main():
     items, problems = collect(workspace)
     if args.run_stop:
         active = grants(workspace)
-        fired = active and run_stop(workspace, active[0], items, datetime.datetime.now())
+        fired = active and run_stop(workspace, active[0], items, datetime.datetime.now(), me=me)
         if fired:
             print(fired)
         return 0
     if args.next_start:
         active = grants(workspace)
-        if active and not lapsed(active[0]) and (found := backlog_next(workspace, active[0], items)):
+        if active and not lapsed(active[0]) and (found := backlog_next(workspace, active[0], items, me=me)):
             print(f"{found['project']}/{found['id']}")
         return 0
     if args.item:

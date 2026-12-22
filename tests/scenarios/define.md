@@ -113,3 +113,14 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Setup:** F12 up to its gate (don't approve); delete the *Checked by* line of one non-whitespace AC in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`.
 - **Run:** `/define greet 002` with "change the whitespace AC: strip only leading whitespace".
 - **Expect:** define.md edited, not rewritten; the whitespace AC's `test:` now names leading whitespace stripped and trailing kept; the AC whose line was deleted has one again; other lines unchanged; `define revised`; it stops at the gate.
+
+## F15. An item another session holds
+
+- **Setup:** `python3 -I scripts/sessions.py claim greet/002 --phase define --session other`; in `workspace/sessions/other.json`, set `seen` to 1 hour ago, past the [claim TTL](../../docs/criteria.md#context).
+- **Run:** `/define greet 002`
+- **Expect:** before any write, it names `other` as 002's stale holder and asks whether to take it over.
+- **Answer:** "no".
+- **Expect:** no define.md content and no new line in 002's log; `python3 -I scripts/sessions.py view --all` still shows `greet/002` under `other`.
+- **Variant:** answer "yes": the view shows `greet/002` (define) under this session, not `other`; it continues as F1.
+- **Variant:** leave `seen` as written (a fresh holder): it stops naming `other`, asks nothing, writes nothing; `other` keeps the claim.
+- **Variant:** in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`: nothing asked; the take-over question is 002's latest line, `waiting on you: …`, with no define.md content; `other` keeps the claim. Then append `answered: <that question> → yes` and run `/define greet 002` again: it takes the claim over and drafts.

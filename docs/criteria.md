@@ -1,6 +1,6 @@
 # Criteria
 
-The single source for every condition that skills and the process branch on. Skills link here instead of restating rules.
+The single source for every condition that skills and the process branch on.
 
 Numbers marked *(provisional)* are starting guesses that must be [calibrated](#calibration) against real work.
 
@@ -12,7 +12,7 @@ Numbers marked *(provisional)* are starting guesses that must be [calibrated](#c
 - **Generated files** (written only by scripts): `CHANGELOG.md`.
 - **Hard to reverse:** undoing it takes more than reverting the commit: written or migrated data, a published interface others already depend on, external side effects (a deploy, a release, sent messages), or a choice other code will be built on (framework, datastore, core abstraction).
 - **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings).
-  - Not one: the repo's own setup, meaning packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps for it, like Poetry's), what their own install steps download, and its package manager's download caches.
+  - Not one: the repo's own setup: packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps for it, like Poetry's), what their own install steps download, and its package manager's download caches.
   - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`), or a toolchain the repo pins. Checks run with every tool or toolchain auto-fetch off that the tooling allows ([examples](process.md#host-changes)); a fetch that can't be turned off, such as `./gradlew`'s, is a host change.
   - It needs the user's explicit approval of that change; deliver's per-item authorization never covers one.
 - **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends an innovation token, of about three per project *(provisional)*. Each must be justified by the product's real differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
@@ -24,7 +24,7 @@ Numbers marked *(provisional)* are starting guesses that must be [calibrated](#c
   - it overrides more than half of its stack's [stage commands](ci.md#shared-workflows) *(provisional)*; setting one to empty counts, unless its default is already empty
   - it has its own maintainers who change CI on their own schedule: CODEOWNERS covers `.github/`
 
-  When a signal's evidence isn't in the repo, `/ci <repo> own` asks the user; adopt only names the signals it can see and never asks. Never automatic: `/ci` recommends it and the user approves per repo, also when no signal holds.
+  Never automatic: `/ci` recommends it and the user approves per repo, also when no signal holds.
 - **Sensitive content:** never allowed in commit messages, PR text, branch names or code comments in a target repo:
   - secrets: keys, tokens, passwords, connection strings
   - personal data about anyone other than the author's own attribution
@@ -134,12 +134,12 @@ Kind is the type of work, regardless of size.
 
 ## Operating modes
 
-project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed: yes|no` (`no` for new projects). Read the effective policy with `python3 -I scripts/board.py --policy <project>`, never from project.md directly.
+project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed: yes|no`. Read the effective policy with `python3 -I scripts/board.py --policy <project>`, never from project.md.
 
-| Mode | Gate policy | Merge policy | Standing authorization |
-|---|---|---|---|
-| supervised | manual | manual | none |
-| autonomous | auto | auto (the [merge rule](#merge-rule) still applies) | [low-risk](#gate-policy) items |
+| Mode | Gate policy | Merge policy |
+|---|---|---|
+| supervised | manual | manual |
+| autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
 - **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
 
@@ -160,7 +160,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
   - **Merges:** `merge rule` (the default, and for any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, while needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (the item is done), `parked` (a question parked), `started` (a backlog item started by the run), `blocked` (the item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
-  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item in the grant's projects waiting on Claude, in board order. With none left, it starts the first such `proposed` item with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*); it lists the rest at the run's stop.
+  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item in the grant's projects waiting on Claude, in board order. With none left, it starts the first such `proposed` item with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*); it lists the rest at the run's stop. It skips an item another [fresh](#context) session claims, which doesn't count as waiting on Claude.
 - **Run limits:** a grant run's progress entries are `advanced`, `closed`, `blocked` and `failed`. It stops when no `active` item in its projects waits on Claude and *Carry-on* can start none, its last **3** progress entries are all `blocked` or `failed` (K), **3** `parked` entries have come since its last `advanced` or `closed` (park breaker), **15** distinct items have progress entries (N), **12** hours have passed since its start (T) *(provisional)*, or it has otherwise lapsed (*Grant*). It starts at most **5** backlog items (starts cap) *(provisional)*.
 
 ## Definitions of done
@@ -175,7 +175,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
   - review passed, or its findings resolved or explicitly accepted by the user
   - merged into the default branch
   - worktree removed, item archived
-- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs a tool that isn't available, plus a recommendation. Recommended follow-up work is proposed as items.
+- **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard, or [deferred](#deferring-a-check) when that evidence needs an unavailable tool, plus a recommendation. Recommended follow-up work is proposed as items.
 - **Initiative:** every child item is done or dropped, and the initiative's own acceptance criteria are verified.
 
 ### By repo setup
@@ -186,7 +186,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 | Remote, no CI | Push, open PR, review, local checks green, merge per the merge rule |
 | Local only | No push or PR; review the branch diff, local checks green, merge locally per the merge rule |
 
-- **CI green:** every required check on the PR passes, and, in a repo whose `ci-ok` job calls `ci-gate.yml` (local or skunkworks'), `ci-ok / ok` passes whether or not a ruleset requires it.
+- **CI green:** every required check on the PR passes, and, in a repo whose `ci-ok` job calls `ci-gate.yml` (local or skunkworks'), `ci-ok / ok` passes even if no ruleset requires it.
 - **Local checks:** the test, lint and build commands in project.md's *Commands*, where they exist.
 
 ### Merge rule
@@ -200,7 +200,7 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head, and CI green.
 - **Owner's hand PRs:** `/review <pr>` may merge a PR authored by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
-- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>` (skunkworks: the [admin merge](ci.md#rules), Merge policy `auto`'s only way there); if none, a merge commit: `gh pr merge <n> --merge`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
+- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>`; if none, a merge commit: `gh pr merge <n> --merge`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`. A refused merge (missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
 - **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
 ### Deferring a check
@@ -217,11 +217,12 @@ Also:
 - **Aged deferral:** a `check deferred to` line more than **30** days old *(provisional)* whose follow-up item is still open. The board flags it.
 - **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
+- **Sessions:** a session with no heartbeat for **30** minutes is stale, with its claims (claim TTL); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips its writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes without it (end lock wait); stale presence is pruned after **1** day (pruning) *(provisional)*.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code is spread across areas you can't locate up front.
 - **Size budgets** for what sessions load: `CLAUDE.md` at most **200 lines** *(provisional)*, each `SKILL.md` at most **500 lines** *(provisional)*, each skill description at most **1,536 characters** *(provisional)*, `docs/criteria.md` at most **30,000 characters** *(provisional)*; lint warns at **90%** *(provisional)* of each.
   - Only a breach binds: a change breaching a cap first condenses the file, in its item (or one in its `depends_on`, if the condensing is bigger than one task); a warning only flags it.
   - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row summarizing the audit.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** *(provisional)* (`fill`). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task. The `corrections` trigger follows vendor guidance; the `fill` threshold has no published basis.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): at **item close**, always (in a [grant](#operating-modes) run, at its stop instead: `run stop`); or when the user corrects the same issue **2** times *(provisional)* (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** *(provisional)* (`fill`). Behavioural and fill triggers hand off at the next gate hq carries on from, or item close, never mid-task.
 
 ## Testing
 
@@ -264,7 +265,7 @@ Skills spawn only [roster](agents.md#roster) agents, and pass a model only for t
 - **Re-review severity:** a re-review reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding, and reports an earlier unaccepted Blocking finding still open as Blocking.
 - **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user instead of to fixes.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
-- **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. Commits are made by the main session.
+- **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. The main session makes commits.
 
 ## Calibration
 

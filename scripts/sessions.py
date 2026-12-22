@@ -1,0 +1,439 @@
+"""The session board: one presence file per Claude Code session in <workspace>/sessions/.
+
+<id>.json (id, cwd, started, seen, name, projects, items) changes only under the workspace lock; <id>.beat (seen,
+name) is written lock-free, each write whole and built from its own input. A session's freshness is the newer of the
+two `seen` values; its name is the presence name (a custom name), else the beat name, else its id. Thresholds come
+from docs/criteria.md's Sessions bullet.
+
+Usage (hook commands read the hook JSON on stdin):
+    python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
+        SessionStart: registers or refreshes this session, prunes presence past the pruning age and prints the view
+        as additionalContext
+    python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
+        UserPromptSubmit: refreshes this session's seen and custom name
+    python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
+        SessionEnd: removes this session's presence and beat files
+    python3 -I scripts/sessions.py claim <project>[/<id>] [--phase P] [--take-over] [--session ID] [--workspace PATH]
+        claims a project or item: exit 0 claimed (with a /rename suggestion for an item when this session has no
+        custom name), 3 held by another fresh session, 4 held by a stale one unless --take-over moves it; prints the
+        holder
+    python3 -I scripts/sessions.py release <project>[/<id>] [--session ID] [--workspace PATH]
+        drops the scope from this session's claims, if held
+    python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
+        lists sessions, this one first, with their claims and the sessions owning them, within the view budget
+        (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
+The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
+exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
+without the lock); other commands exit 2 on a missing or bad id or scope.
+"""
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import board  # noqa: E402
+import reserve_id  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CRITERIA = ROOT / "docs/criteria.md"
+DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25, "pruning": 1}
+SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
+TITLE = "session_title"
+HOOKS = ("start", "prompt", "end")
+
+
+def thresholds(criteria=CRITERIA):
+    """ttl and prune as timedeltas, wait and end_wait in seconds, budget in characters; each unreadable value takes its
+    default."""
+    try:
+        text = pathlib.Path(criteria).read_text()
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    got = {}
+    for label, default in DEFAULTS.items():
+        m = re.search(rf"Sessions:\*\*.*?\*\*(\d[\d,]*(?:\.\d+)?)\*\*[^*\n]*\({label}\)", text)
+        value = m and m[1].replace(",", "")
+        got[label] = default if not m else float(value) if "." in value else int(value)
+    return {"ttl": datetime.timedelta(minutes=got["claim TTL"]), "budget": got["view budget"],
+            "wait": got["hook lock wait"], "end_wait": got["end lock wait"],
+            "prune": datetime.timedelta(days=got["pruning"])}
+
+
+def session_id(hook=None, arg=None, env=os.environ):
+    return (hook or {}).get("session_id") or arg or env.get("CLAUDE_CODE_SESSION_ID")
+
+
+def _text(value):
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def title(hook):
+    """The session's name from hook or status line input, or None."""
+    return _text((hook or {}).get(TITLE))
+
+
+def _utc(now):
+    return (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+
+
+def _folder(workspace):
+    return pathlib.Path(workspace or board.find_workspace()) / "sessions"
+
+
+def _path(workspace, sid, ext):
+    if not isinstance(sid, str) or not SESSION_ID.match(sid):
+        raise ValueError(f"bad session id {sid!r}")
+    return _folder(workspace) / f"{sid}{ext}"
+
+
+def _read(path):
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
+    try:
+        with tmp:
+            json.dump(data, tmp)
+        os.replace(tmp.name, path)
+    except BaseException:
+        os.unlink(tmp.name)
+        raise
+
+
+def _seen(data):
+    try:
+        at = datetime.datetime.fromisoformat(data["seen"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def freshness(presence, beat):
+    """The newer `seen` of a presence and its beat (either may be None), or None when neither has one."""
+    stamps = [s for s in (_seen(presence), _seen(beat)) if s]
+    return max(stamps) if stamps else None
+
+
+def stale(fresh, now=None, ttl=None):
+    return fresh is None or _utc(now) - fresh > (ttl or thresholds()["ttl"])
+
+
+def beat(session_id, name=None, now=None, workspace=None):
+    """Write the beat file whole and without the lock: never read back, so a concurrent writer can't restore older
+    values."""
+    path = _path(workspace, session_id, ".beat")
+    if path.parent.parent.is_dir():
+        _write(path, {"seen": _utc(now).isoformat(), "name": name})
+
+
+def _stamp(path, data):
+    seen = _seen(data)
+    if seen:
+        return seen
+    try:
+        return datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.timezone.utc)
+    except OSError:
+        return None
+
+
+def _unlink(*paths):
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def prune(workspace, now, age):
+    """Remove presence whose freshness is older than age, with its beat, and beat files with no presence older than
+    age. The caller holds the lock."""
+    folder = _folder(workspace)
+    if not folder.is_dir():
+        return
+    for path in folder.glob("*.json"):
+        beat_path = path.with_suffix(".beat")
+        fresh = freshness(_read(path), _read(beat_path)) or _stamp(path, None)
+        if fresh and now - fresh > age:
+            _unlink(path, beat_path)
+    for path in folder.glob("*.beat"):
+        if not path.with_suffix(".json").exists():
+            fresh = _stamp(path, _read(path))
+            if fresh and now - fresh > age:
+                _unlink(path)
+
+
+def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limits=None):
+    """Register or refresh the session, keeping its claims, after pruning; a name, when given, is its custom name."""
+    now, limits = _utc(now), limits or thresholds()
+    path = _path(workspace, session_id, ".json")
+    with reserve_id.workspace_lock(path.parent.parent, wait):
+        prune(workspace, now, limits["prune"])
+        presence = _read(path) or {"id": session_id, "started": now.isoformat(), "projects": [], "items": []}
+        presence.update(cwd=str(cwd), seen=now.isoformat())
+        if name:
+            presence["name"] = name
+        _write(path, presence)
+
+
+def end(session_id, workspace=None, wait=None):
+    """Remove the presence and beat files under the lock if it comes free within wait (default the end lock wait),
+    else without it."""
+    path = _path(workspace, session_id, ".json")
+    files = (path, path.with_suffix(".beat"))
+    try:
+        with reserve_id.workspace_lock(path.parent.parent, thresholds()["end_wait"] if wait is None else wait):
+            _unlink(*files)
+    except TimeoutError:
+        _unlink(*files)
+
+
+def _list(presence, key):
+    value = presence.get(key)
+    return value if isinstance(value, list) else []
+
+
+def _item(presence, scope):
+    return next((i for i in _list(presence, "items") if isinstance(i, dict) and i.get("scope") == scope), None)
+
+
+def _holds(presence, scope):
+    return bool(_item(presence, scope)) if "/" in scope else scope in _list(presence, "projects")
+
+
+def _drop(presence, scope):
+    presence["projects"] = [p for p in _list(presence, "projects") if p != scope]
+    presence["items"] = [i for i in _list(presence, "items") if not (isinstance(i, dict) and i.get("scope") == scope)]
+
+
+def _own(path, session_id, cwd, now):
+    presence = _read(path) or {"id": session_id, "started": now.isoformat(), "cwd": str(cwd), "projects": [],
+                               "items": []}
+    presence["seen"] = now.isoformat()
+    return presence
+
+
+def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, workspace=None, wait=None, limits=None):
+    """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome. Returns
+    (0, holders taken over), (3, fresh holders) or (4, stale holders); take_over moves the claim from stale holders,
+    never recreating a holder's removed file."""
+    if not SCOPE.match(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    now, limits = _utc(now), limits or thresholds()
+    path = _path(workspace, session_id, ".json")
+    with reserve_id.workspace_lock(path.parent.parent, wait):
+        holders = [s for s in read(workspace, now, limits) if s["id"] != session_id and _holds(s, scope)]
+        fresh = [h for h in holders if not h["stale"]]
+        code = 3 if fresh else 4 if holders and not take_over else 0
+        presence = _own(path, session_id, cwd, now)
+        if not code:
+            for h in holders:
+                other = path.with_name(f"{h['id']}.json")
+                data = _read(other)
+                if data:
+                    _drop(data, scope)
+                    _write(other, data)
+            phase = phase or (_item(presence, scope) or {}).get("phase")
+            _drop(presence, scope)
+            if "/" in scope:
+                presence["items"].append({"scope": scope, "phase": phase})
+            else:
+                presence["projects"].append(scope)
+        _write(path, presence)
+    return code, fresh or holders
+
+
+def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):
+    """Refresh `seen` and, when given, the custom name under the lock."""
+    now, path = _utc(now), _path(workspace, session_id, ".json")
+    with reserve_id.workspace_lock(path.parent.parent, wait):
+        presence = _own(path, session_id, cwd, now)
+        if name:
+            presence["name"] = name
+        _write(path, presence)
+
+
+def release(session_id, scope, cwd=".", now=None, workspace=None, wait=None):
+    """Drop a scope from this session's claims under the lock; a scope it doesn't hold is a no-op."""
+    now, path = _utc(now), _path(workspace, session_id, ".json")
+    with reserve_id.workspace_lock(path.parent.parent, wait):
+        presence = _own(path, session_id, cwd, now)
+        _drop(presence, scope)
+        _write(path, presence)
+
+
+def named(session_id, workspace=None):
+    """Whether the session has a custom name: its presence `name`."""
+    return bool(_text((_read(_path(workspace, session_id, ".json")) or {}).get("name")))
+
+
+def suggestion(scope):
+    return f"/rename {scope.replace('/', '-')} <context>"
+
+
+def read(workspace=None, now=None, limits=None):
+    """Every readable presence, by start time, with `seen` its freshness, `name` the presence name, else the beat's,
+    else the id, and `stale` past the claim TTL."""
+    now, limits, folder = _utc(now), limits or thresholds(), _folder(workspace)
+    out = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+        presence, b = _read(path), _read(path.with_suffix(".beat"))
+        if not presence or presence.get("id") != path.stem:
+            continue
+        fresh = freshness(presence, b)
+        out.append({**presence, "seen": fresh.isoformat() if fresh else None,
+                    "name": _text(presence.get("name")) or _text((b or {}).get("name")) or presence["id"],
+                    "stale": stale(fresh, now, limits["ttl"])})
+    return sorted(out, key=lambda s: str(s.get("started")))
+
+
+def _items(session):
+    return [i for i in _list(session, "items") if isinstance(i, dict) and isinstance(i.get("scope"), str)]
+
+
+def claimed_elsewhere(workspace, me, now=None):
+    """The item scopes claimed by fresh sessions other than me; empty when me is None."""
+    if not me:
+        return set()
+    return {i["scope"] for s in read(workspace, now) if s["id"] != me and not s["stale"] for i in _items(s)}
+
+
+def _label(item):
+    return f"{item['scope']} ({item['phase']})" if item.get("phase") else item["scope"]
+
+
+def _when(session):
+    return datetime.datetime.fromisoformat(session["seen"]) if session["seen"] else datetime.datetime.min.replace(
+        tzinfo=datetime.timezone.utc)
+
+
+def _block(session, me, shown, now):
+    minutes = max(0, int((now - _when(session)).total_seconds() // 60))
+    age = f"seen {minutes}m ago" if minutes < 60 else f"seen {minutes // 60}h ago"
+    age = age if session["seen"] else "never seen"
+    lines = [f"- {session['name']}" + (" (this session)" if session["id"] == me else "") + f", {age}"
+             + (", stale" if session["stale"] else "")]
+    for project in (p for p in _list(session, "projects") if isinstance(p, str)):
+        lines.append(f"  - project {project}")
+        lines += [f"    - {_label(i)} by {o['name']}" for o in shown if o is not session for i in _items(o)
+                  if i["scope"].split("/")[0] == project]
+    return "\n".join(lines + [f"  - {_label(i)}" for i in _items(session)])
+
+
+def render(workspace, me, now=None, limits=None, others=False, full=False):
+    """The board as text: this session first unless `others`, then the rest by most recent, each with its claims and
+    the items other sessions hold inside its projects; cut to the view budget unless `full`. Without a custom name,
+    the view ends with a /rename suggestion for this session's first claimed item. Empty when no session is listed."""
+    now, limits = _utc(now), limits or thresholds()
+    everyone = read(workspace, now, limits)
+    mine = [s for s in everyone if s["id"] == me]
+    shown = ([] if others else mine) + sorted((s for s in everyone if s["id"] != me), key=_when, reverse=True)
+    if not shown:
+        return ""
+    blocks = [_block(s, me, shown, now) for s in shown]
+    items = _items(mine[0]) if mine and not others and not named(me, workspace) else []
+    tail = [suggestion(items[0]["scope"])] if items else []
+
+    def text(k):
+        more = [f"+{len(blocks) - k} more: python3 -I scripts/sessions.py view --all"] if k < len(blocks) else []
+        return "\n".join(["Other sessions:" if others else "Sessions:", *blocks[:k], *more, *tail])
+
+    if full:
+        return text(len(blocks))
+    for k in range(len(blocks), -1, -1):
+        out = text(k)
+        if len(out) <= limits["budget"]:
+            return out
+    return out[:limits["budget"]]
+
+
+def hook_input(stream):
+    """The hook JSON object from stream, or {} when it isn't one."""
+    if stream is None or stream.isatty():
+        return {}
+    try:
+        data = json.loads(stream.read())
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def hook(command, data, arg=None, workspace=None):
+    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
+    sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
+    if command == "end":
+        end(sid, workspace, limits["end_wait"])
+        return ""
+    cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
+    if command == "prompt":
+        prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
+        return ""
+    start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
+    view = render(workspace, sid, limits=limits)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": view}}) if view \
+        else ""
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("command", choices=("start", "prompt", "end", "claim", "release", "view"))
+    p.add_argument("scope", nargs="?")
+    p.add_argument("--phase")
+    p.add_argument("--take-over", action="store_true")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--others", action="store_true")
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] and argv[0] in HOOKS:
+        # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
+        try:
+            a = p.parse_args(argv)
+            if a.scope:
+                raise ValueError(f"unexpected scope {a.scope!r}")
+            out = hook(a.command, hook_input(sys.stdin), a.session, a.workspace)
+        except (Exception, SystemExit):
+            return 0
+        if out:
+            print(out)
+        return 0
+    a = p.parse_args(argv)
+    sid = session_id(arg=a.session)
+    if not sid or not SESSION_ID.match(sid):
+        sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
+        return 2
+    if (a.command in ("claim", "release")) != bool(a.scope) or (a.scope and not SCOPE.match(a.scope)):
+        sys.stderr.write(f"sessions: bad or missing scope {a.scope!r}\n")
+        return 2
+    workspace = a.workspace or board.find_workspace()
+    if a.command == "claim":
+        code, holders = claim(sid, a.scope, a.phase, a.take_over, os.getcwd(), workspace=workspace)
+        names = ", ".join(h["name"] for h in holders)
+        if code == 3:
+            print(f"{a.scope} is held by {names}")
+        elif code == 4:
+            print(f"{a.scope} is held by {names}, stale: --take-over takes it")
+        else:
+            print(f"claimed {a.scope}" + (f", taken over from {names}" if holders else ""))
+            if "/" in a.scope and not named(sid, workspace):
+                print(suggestion(a.scope))
+        return code
+    if a.command == "view":
+        out = render(workspace, sid, others=a.others, full=a.all)
+        if out:
+            print(out)
+        return 0
+    release(sid, a.scope, os.getcwd(), workspace=workspace)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

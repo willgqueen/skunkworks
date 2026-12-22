@@ -203,7 +203,8 @@ class Registered(unittest.TestCase):
         commands = {h["matcher"]: [c["command"] for c in h["hooks"]] for h in hooks}
         self.assertEqual(commands, {
             "compact": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/board.py --waiting'],
-            "startup|resume|clear": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/session_check.py']})
+            "startup|resume|clear": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/session_check.py'],
+            "startup|resume|clear|compact": ['python3 -I "$CLAUDE_PROJECT_DIR"/scripts/sessions.py start']})
 
 
 if __name__ == "__main__":

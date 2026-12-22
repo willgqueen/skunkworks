@@ -1,5 +1,5 @@
 """Claude Code status line: context fill, the skunkworks project's mode (plus `grant` while the newest grant is active
-and not lapsed), and a hand-off nudge at the fill threshold.
+and not lapsed), and a hand-off nudge at the fill threshold. Each run is the session board's heartbeat (sessions.beat).
 
 The threshold is the fill trigger in docs/criteria.md (Context, Hand off bullet).
 Never fails: unknown or malformed input still prints a line and exits 0.
@@ -56,6 +56,17 @@ def mode(workspace=None):
         return ""
 
 
+def heartbeat(raw, workspace=None):
+    """Write this session's beat from the status line JSON; any failure is ignored."""
+    try:
+        import sessions
+        data = json.loads(raw)
+        name = data.get("session_name")
+        sessions.beat(data["session_id"], name if isinstance(name, str) else None, workspace=workspace)
+    except Exception:
+        pass
+
+
 def render(percent, threshold, suffix=""):
     if percent is None:
         return "context -" + suffix
@@ -70,6 +81,7 @@ def main():
         raw = sys.stdin.read()
     except (OSError, UnicodeDecodeError):
         raw = ""
+    heartbeat(raw)
     print(render(used_percentage(raw), fill_threshold(), mode()))
 
 
