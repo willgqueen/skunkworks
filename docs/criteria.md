@@ -118,7 +118,7 @@ Kind is the type of work, regardless of size.
 
 - **Phase approved:** `item.md`'s log has a `<phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened`. Approval and waivers come only from the user, except [auto-approval](#gate-policy).
 - **Waived:** the user skipped a phase's gate. Its doc may stay unwritten. Deliver's per-item authorization (`deliver authorized`) can never be waived, except by [standing authorization](#gate-policy).
-- **Phase drafted:** the log has a `<phase> drafted` line. A phase doc with only template text (as new-item creates it) isn't drafted.
+- **Phase drafted:** the log has a `<phase> drafted` line. A phase doc with only template text isn't drafted.
 - **Revision:** running a phase skill on an already drafted phase. If that phase was approved, log `- <date>: <phase> reopened` first.
 - **Ready for deliver:** S feature or task: always; L feature or task: develop approved; otherwise define approved.
 
@@ -156,7 +156,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, and `Autonomy allowed
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>`, don't ask.
-- **Grant:** the user's words asking Claude to keep working or skip approvals, covering only projects with `Autonomy allowed: yes`. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses; the board reports a problem until it's ended.
+- **Grant:** the user's words asking Claude to keep working or skip approvals, covering only projects with `Autonomy allowed: yes`. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses; the board reports a problem until ended.
   - **Merges:** `merge rule` (the default, and any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, while needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started by the run), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
@@ -191,7 +191,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 
 ### Merge rule
 
-Deliver merges only when **all** of these hold. Otherwise it stops and the user merges.
+Deliver merges only when **all** of these hold, else it stops and the user merges.
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and CI (where there is CI) are green
@@ -200,12 +200,12 @@ Deliver merges only when **all** of these hold. Otherwise it stops and the user 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head, and CI green.
 - **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto`, and the change is low-risk: the review records that it touches no risk area, and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
-- **Method:** the command in the repo's project.md *Conventions learned* line `- Merge method: <command>`; if none, a merge commit: `gh pr merge <n> --merge`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` shows the reviewed `baseRefName` (an item's: the default branch), and `git merge-base <baseRefOid> <reviewed head sha>` is the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (a retargeted base, missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
+- **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`; if none, a merge commit: `gh pr merge <n> --merge`. A PR merge always runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` shows the reviewed `baseRefName` (an item's: the default branch), and, after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` is the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (a retargeted base, missing or stale status, pending or failing required check, a moved head) is reported, never retried with other flags.
 - **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
 ### Deferring a check
 
-- A check may be deferred only when it **can't be run in the current environment**, because it needs a tool, service, session or person that isn't available. A failing or slow check is never deferred.
+- A check may be deferred only when it **can't be run in the current environment**, because it needs an unavailable tool, service, session or person. A failing or slow check is never deferred.
 - Move it to a named follow-up item: an existing one whose scope covers it, or a new one made with new-item.
 - Any other pending check keeps the item open.
 
@@ -215,7 +215,7 @@ Also:
 - **Stale project.md:** last refreshed more than 30 days ago *(provisional)*, or found wrong by the current work. The board flags those past the date, undated or missing, except a project whose Repos section is "none yet".
 - **Stale memory:** a `project`-type memory file last modified more than **30** days ago *(provisional)*: its `metadata.modified`, else its mtime. The board flags those, and `MEMORY.md` index entries whose file is missing.
 - **Aged deferral:** a `check deferred to` line more than **30** days old *(provisional)* whose follow-up item is still open. The board flags it.
-- **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (their `kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
+- **Inbox triage due:** the inbox holds at least **10** entries *(provisional)*, or an entry has an `on:` date older than **14** days *(provisional)*. Entries kept within the last **30** days *(provisional)* (`kept:` date) count toward neither; undated entries count only toward the entry count. The board flags it.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10** *(provisional)*, and the last tidy was at least **7** days ago *(provisional)*; or the last tidy was at least **30** days ago *(provisional)* and the project has at least one such item. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Sessions:** a session with no heartbeat for **30** minutes is stale, with its claims (claim TTL); views fit in **2,000** characters (view budget); a hook waits **1** second at most for the workspace lock, then skips its writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes without it (end lock wait); stale presence is pruned after **1** day (pruning) *(provisional)*.
 - **Use an Explore subagent:** the survey would take more than ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
@@ -237,7 +237,7 @@ Every review, audit, verification or research sweep:
 2. **Accounts for every entry** before reporting: covered, or excluded with a stated reason.
 3. **Reports coverage** as `<covered>/<total>`.
 
-Anything less is **incomplete**, never reported as done or passed. An empty scope is reported as empty, never complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)*, run in waves, never sampled or truncated. A missing entry gets at most **two re-runs**, then the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary, generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
+Anything less is **incomplete**, never reported as done or passed. An empty scope is reported empty, never complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)*, run in waves, never sampled or truncated. A missing entry gets at most **two re-runs**, then the result is incomplete. `n/a` counts as covered only with a real reason (deleted, binary, generated, or the dimension doesn't apply, and why); "not reached" or "not read" means not covered.
 
 ## Agents and parallelism
 
@@ -271,9 +271,9 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 
 Calibrate the provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never doing it. The only other calibration is a [size cap raise](#context).
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never calibrate on their own. The only other calibration is a [size cap raise](#context).
 
-**How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number are recalibrated the same way when evidence shows they misclassify work.
+**How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number can be recalibrated the same way when evidence shows they misclassify work.
 
 ### Calibration history
 
