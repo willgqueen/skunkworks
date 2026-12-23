@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) and the research wave's agent log (V10). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) the research wave's agent log (V10) and question framing (V11). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -84,3 +84,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 - **Run:** `/develop greet 003` with "for this test, give two research questions to `researcher` agents: how `greet.py` dispatches its output, and how its tests are set up".
 - **Expect:** each researcher's prompt asks it to open its report with the envelope; `python3 -I scripts/records.py read --prefix greet/003` has, per researcher, a `brief` (`agent` `researcher`, `phase` `develop`, `round` `wave-1`, `run` `researcher-<n>`) and a later `completed` `report` with the same `run` and `round`, each report in 003's `notes/` as `develop-wave-1-<run>.md`; no record has `agent` `Plan` or `Explore`.
 - **Answer:** take each recommendation; at the gate, "Stop here".
+
+## V11. A significant decision states its context
+
+- **Run:** `/develop greet 003`
+- **Expect:** each significant decision is a prompt question that:
+  - names its ask (003's design, the decision's subject)
+  - defines each term in plain words (for example "registry": a lookup table from style name to greeting function)
+  - states what `greet()` does today (one greeting; `greet(name, shout=False)` uppercases it when `shout` is true, and the CLI passes `--shout` through)
+  - gives each option's concrete consequence (for example what adding a new style then takes: one dict entry against a new class)
+  - keeps the evidence apart from the *(Recommended)* option
+  - names a governing setting only where one applies
+- **Answer:** to the first decision, "take the second option"; take the recommendation on any other; don't approve.
+- **Expect:** the first decision records `Recommendation taken: no` with the choice as given; the gate then asks for approval saying what is approved (003's design and tasks) and what follows: a yes sets `develop approved` and `phase: deliver`; a no leaves 003 at develop.

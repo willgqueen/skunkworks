@@ -22,7 +22,7 @@ For items with repos, read the code the work will touch (read-only): the current
 ## 3. Close the gaps
 
 List what's ambiguous, then sort it:
-- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user ([Park or ask](../../../docs/process.md#park-or-ask)). Ask all of these at once, as [questions](../../../docs/criteria.md#gaps). Under gate policy `auto`, [Close the gate](../../../docs/process.md#close-the-gate) says which are asked.
+- **[Scope-changing gap](../../../docs/criteria.md#gaps):** ask the user ([Park or ask](../../../docs/process.md#park-or-ask)). Ask all of these at once, as [questions](../../../docs/criteria.md#questions). Under gate policy `auto`, [Close the gate](../../../docs/process.md#close-the-gate) says which are asked.
 - **[Minor gap](../../../docs/criteria.md#gaps):** take the default and record it under *Assumptions*.
 
 Never invent requirements the user didn't ask for. If something would be nice to have, put it under *Out of scope*, or mention it in your report.
