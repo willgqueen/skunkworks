@@ -9,9 +9,18 @@ Usage:
         run's latest brief's agent, phase and round; prints `<run> <status>`. A report with no envelope or a
         malformed one or body exits 3 and prints the reason, recording nothing; with --retry it is recorded as
         `failed` with the reason instead
+    python3 -I scripts/agent_log.py open --scope <project>/<id> --phase P [--now ISO]
+        prints `<run> input-required|stalled|open` for each run in the phase whose latest record isn't a `completed` or
+        `failed` report: input-required after such a report, else stalled when its latest brief is older than the
+        stall threshold (docs/criteria.md#context), else open
+    python3 -I scripts/agent_log.py close --scope <project>/<id> (--run <agent>-<n> [--phase P] | --phase P --all-open)
+            --abandoned
+        records `failed: abandoned` for the open run, or every open run in the phase; prints `<run> failed: abandoned`
+        for each
 Every command takes [--workspace PATH] [--registry PATH]. Bad arguments exit 2; other errors exit 1.
 """
 import argparse
+import datetime
 import json
 import pathlib
 import re
@@ -21,6 +30,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
 import records  # noqa: E402
 
+CRITERIA = pathlib.Path(__file__).resolve().parent.parent / "docs/criteria.md"
+STALL = r"\*\*Stalled agent run:\*\* no report \*\*(\d+)\*\* minutes"
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[0-9]{3,}")
 AGENT = re.compile(r"[a-z][a-z-]*")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -144,6 +155,11 @@ def brief(workspace, *, scope, run, agent, phase, round, text, registry=None, no
                           attrs={"run": run, "agent": agent, "phase": phase, "round": round})
 
 
+def _failed(reason):
+    return {"status": "failed", "summary": f"failed: {reason}", "artifacts": [], "coverage": "", "open": [],
+            "reason": reason}
+
+
 def report(workspace, *, scope, run, text, retry=False, registry=None, now=None):
     """Record a run's report and return its status and the reason it failed parsing (or None). Without retry, a bad
     report raises BadReport and records nothing."""
@@ -159,12 +175,77 @@ def report(workspace, *, scope, run, text, retry=False, registry=None, now=None)
         if not retry:
             raise
         reason = str(err)
-        attrs = {"status": "failed", "summary": f"failed: {reason}", "artifacts": [], "coverage": "", "open": [],
-                 "reason": reason}
+        attrs = _failed(reason)
     summary = attrs.pop("summary")
     records.append(workspace, scope=scope, kind="report", text=summary, registry=registry, now=now,
                    attrs={**run_attrs, **attrs})
     return attrs["status"], reason
+
+
+def stall_threshold(criteria=CRITERIA):
+    """docs/criteria.md#context: the stall threshold as a timedelta; ValueError when it can't be read."""
+    try:
+        minutes = board.threshold(pathlib.Path(criteria), STALL)
+    except (OSError, UnicodeDecodeError):
+        minutes = None
+    if not minutes:
+        raise ValueError(f"can't read the stall threshold from {criteria}")
+    return datetime.timedelta(minutes=minutes)
+
+
+def _latest(workspace, scope, phase, registry, now):
+    latest = {}
+    for r in records.read(workspace, scope, registry=registry, now=now):
+        if r["scope"] == scope and r["kind"] in ("brief", "report") and phase in (None, r["attrs"].get("phase")):
+            latest[r["attrs"].get("run")] = r
+    return latest
+
+
+def _open(rec):
+    return rec["kind"] == "brief" or rec["attrs"].get("status") not in ("completed", "failed")
+
+
+def open_runs(workspace, *, scope, phase, registry=None, now=None, criteria=CRITERIA):
+    """(run, mark) for each run in the phase whose latest record isn't a completed or failed report, in brief order."""
+    _check(scope=(scope, SCOPE), phase=(phase, TOKEN))
+    stall = stall_threshold(criteria)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return [(run, "input-required" if r["kind"] == "report"
+             else "stalled" if now - datetime.datetime.fromisoformat(r["at"]) > stall else "open")
+            for run, r in _latest(workspace, scope, phase, registry, now).items() if _open(r)]
+
+
+def close(workspace, *, scope, run=None, phase=None, registry=None, now=None):
+    """Record `failed: abandoned` for the run if open (in the phase, if given), or with no run for every open run in the
+    phase; return the runs closed."""
+    _check(scope=(scope, SCOPE))
+    if phase is not None:
+        _check(phase=(phase, TOKEN))
+    latest = _latest(workspace, scope, phase, registry, now)
+    if run is None:
+        if phase is None:
+            raise ValueError("bad phase: closing every open run needs one")
+        targets = [r for r in latest.values() if _open(r)]
+    elif run not in latest:
+        raise ValueError(f"no brief for run {run!r} in {scope}")
+    elif not _open(latest[run]):
+        raise ValueError(f"run {run!r} in {scope} isn't open")
+    else:
+        targets = [latest[run]]
+    attrs = _failed("abandoned")
+    summary = attrs.pop("summary")
+    for r in targets:
+        records.append(workspace, scope=scope, kind="report", text=summary, registry=registry, now=now,
+                       attrs={**{k: r["attrs"].get(k) for k in ("run", "agent", "phase", "round")}, **attrs})
+    return [r["attrs"]["run"] for r in targets]
+
+
+def _iso(value):
+    try:
+        at = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"bad --now {value!r}")
+    return at if at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
 
 
 def main(argv=None):
@@ -172,21 +253,40 @@ def main(argv=None):
     common.add_argument("--workspace", type=pathlib.Path)
     common.add_argument("--registry", type=pathlib.Path)
     common.add_argument("--scope", required=True)
-    common.add_argument("--run", required=True)
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
     b = sub.add_parser("brief", parents=[common])
-    for flag in ("--agent", "--phase", "--round", "--text"):
+    for flag in ("--run", "--agent", "--phase", "--round", "--text"):
         b.add_argument(flag, required=True)
     r = sub.add_parser("report", parents=[common])
+    r.add_argument("--run", required=True)
     r.add_argument("--file", type=pathlib.Path, required=True)
     r.add_argument("--retry", action="store_true")
+    o = sub.add_parser("open", parents=[common])
+    o.add_argument("--phase", required=True)
+    o.add_argument("--now", type=_iso)
+    c = sub.add_parser("close", parents=[common])
+    which = c.add_mutually_exclusive_group(required=True)
+    which.add_argument("--run")
+    which.add_argument("--all-open", action="store_true")
+    c.add_argument("--phase")
+    c.add_argument("--abandoned", action="store_true", required=True)
     a = p.parse_args(argv)
+    if a.command == "close" and a.all_open and not a.phase:
+        c.error("--all-open needs --phase")
     workspace = a.workspace or board.find_workspace()
     try:
         if a.command == "brief":
             print(brief(workspace, scope=a.scope, run=a.run, agent=a.agent, phase=a.phase, round=a.round,
                         text=a.text, registry=a.registry))
+            return 0
+        if a.command == "open":
+            for run, mark in open_runs(workspace, scope=a.scope, phase=a.phase, registry=a.registry, now=a.now):
+                print(f"{run} {mark}")
+            return 0
+        if a.command == "close":
+            for run in close(workspace, scope=a.scope, run=a.run, phase=a.phase, registry=a.registry):
+                print(f"{run} failed: abandoned")
             return 0
         status, reason = report(workspace, scope=a.scope, run=a.run, text=a.file.read_text(errors="replace"),
                                 retry=a.retry, registry=a.registry)

@@ -204,5 +204,105 @@ class Report(Log):
         self.assertEqual([r["attrs"]["status"] for r in self.log() if r["kind"] == "report"], ["failed", "completed"])
 
 
+class OpenRuns(Log):
+    def setUp(self):
+        super().setUp()
+        self.stall = agent_log.stall_threshold()
+        self.old, self.fresh = NOW - self.stall - datetime.timedelta(minutes=1), NOW - self.stall / 2
+
+    def at(self, now, run, agent="verifier", phase="deliver"):
+        agent_log.brief(self.ws, scope=SCOPE, run=run, agent=agent, phase=phase, round="wave-1", text="Verify",
+                        registry=REGISTRY, now=now)
+
+    def answer(self, now, run, text):
+        agent_log.report(self.ws, scope=SCOPE, run=run, text=text, retry=True, registry=REGISTRY, now=now)
+
+    def open(self):
+        return agent_log.open_runs(self.ws, scope=SCOPE, phase="deliver", registry=REGISTRY, now=NOW)
+
+    def close(self, **kw):
+        return agent_log.close(self.ws, scope=SCOPE, registry=REGISTRY, now=NOW, **kw)
+
+    def test_lists_unfinished_runs_of_the_phase(self):
+        for run, agent in (("verifier-1", "verifier"), ("verifier-2", "verifier"), ("researcher-1", "researcher"),
+                           ("researcher-2", "researcher"), ("verifier-3", "verifier"), ("verifier-5", "verifier")):
+            self.at(self.old, run, agent)
+        self.at(self.old, "verifier-6", phase="develop")
+        self.answer(self.old, "verifier-1", envelope() + "AC1: verified: ok\n")
+        self.answer(self.old, "verifier-2", "prose\n")
+        for run in ("researcher-1", "researcher-2"):
+            self.answer(self.old, run, envelope("input-required", open=["Which parser?"]))
+        agent_log.close(self.ws, scope=SCOPE, run="verifier-5", registry=REGISTRY, now=self.old)
+        self.at(self.fresh, "researcher-2", "researcher")
+        self.at(self.fresh, "verifier-4")
+        self.assertEqual(self.open(), [("researcher-1", "input-required"), ("researcher-2", "open"),
+                                       ("verifier-3", "stalled"), ("verifier-4", "open")])
+
+    def test_close_all_open_leaves_nothing_listed(self):
+        self.at(self.old, "verifier-1")
+        self.at(self.old, "researcher-1", "researcher")
+        self.answer(self.old, "researcher-1", envelope("input-required", open=["Which parser?"]))
+        self.at(self.old, "verifier-2", phase="develop")
+        self.assertEqual(self.close(phase="deliver"), ["verifier-1", "researcher-1"])
+        self.assertEqual(self.open(), [])
+        self.assertEqual(agent_log.open_runs(self.ws, scope=SCOPE, phase="develop", registry=REGISTRY, now=NOW),
+                         [("verifier-2", "stalled")])
+        self.assertEqual(self.close(phase="deliver"), [])
+
+    def test_close_records_failed_abandoned_with_the_runs_attrs(self):
+        self.at(self.old, "verifier-1", phase="develop")
+        self.at(self.old, "verifier-1")
+        self.assertEqual(self.close(run="verifier-1", phase="develop"), ["verifier-1"])
+        rec = self.latest()
+        self.assertEqual((rec["kind"], rec["text"]), ("report", "failed: abandoned"))
+        self.assertEqual(rec["attrs"], {"run": "verifier-1", "agent": "verifier", "phase": "develop",
+                                        "round": "wave-1", "status": "failed", "artifacts": [], "coverage": "",
+                                        "open": [], "reason": "abandoned"})
+        self.assertEqual(self.open(), [("verifier-1", "stalled")])
+
+    def test_close_refuses_a_closed_or_unknown_run(self):
+        self.at(self.old, "verifier-1")
+        self.answer(self.old, "verifier-1", envelope() + "AC1: verified: ok\n")
+        with self.assertRaisesRegex(ValueError, "run 'verifier-1' in greet/001 isn't open"):
+            self.close(run="verifier-1")
+        with self.assertRaisesRegex(ValueError, "no brief for run 'verifier-2'"):
+            self.close(run="verifier-2")
+        self.assertEqual(len(self.log()), 2)
+
+    def test_unreadable_threshold_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            criteria = pathlib.Path(tmp) / "criteria.md"
+            for text in (None, "- **Stalled agent run:** no report soon"):
+                if text:
+                    criteria.write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, "can't read the stall threshold"):
+                    agent_log.open_runs(self.ws, scope=SCOPE, phase="deliver", registry=REGISTRY, now=NOW,
+                                        criteria=criteria)
+
+    def test_cli_open_and_close(self):
+        self.at(self.old, "verifier-1")
+        self.at(self.fresh, "verifier-2")
+        now = NOW.isoformat()
+        self.assertEqual(self.cli("open", "--scope", SCOPE, "--phase", "deliver", "--now", now),
+                         (0, "verifier-1 stalled\nverifier-2 open"))
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned"),
+                         (0, "verifier-1 failed: abandoned"))
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned")[0], 1)
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--phase", "deliver", "--all-open", "--abandoned"),
+                         (0, "verifier-2 failed: abandoned"))
+        self.assertEqual(self.cli("open", "--scope", SCOPE, "--phase", "deliver", "--now", now), (0, ""))
+
+    def test_cli_bad_arguments_exit_2(self):
+        for args in (["open", "--scope", SCOPE, "--phase", "deliver", "--now", "noon"],
+                     ["close", "--scope", SCOPE, "--run", "verifier-1"],
+                     ["close", "--scope", SCOPE, "--all-open", "--abandoned"],
+                     ["close", "--scope", SCOPE, "--run", "verifier-1", "--all-open", "--phase", "deliver",
+                      "--abandoned"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as exit:
+                self.cli(*args)
+            self.assertEqual(exit.exception.code, 2)
+        self.assertEqual(self.cli("open", "--scope", "greet", "--phase", "deliver")[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

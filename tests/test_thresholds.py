@@ -7,6 +7,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import agent_log  # noqa: E402
 import board  # noqa: E402
 import lint_skills  # noqa: E402
 
@@ -48,6 +49,12 @@ class RealCriteria(unittest.TestCase):
                 m = re.search(rf"Sessions:\*\*.*?\*\*([\d,.]+)\*\*[^*\n]*\({label}\)", text)
                 self.assertEqual(float(m.group(1).replace(",", "")) if m else None, value)
         self.assertIn("*(provisional)*", bullet("Sessions"))
+
+    def test_stall_threshold(self):
+        minutes = agent_log.stall_threshold(CRITERIA).total_seconds() / 60
+        self.assertGreater(minutes, 0)
+        self.assertIn(f"**{minutes:.0f}** minutes", bullet("Stalled agent run"))
+        self.assertIn("*(provisional)*", bullet("Stalled agent run"))
 
     def test_carry_on_skips_claimed_items(self):
         self.assertRegex(bullet("Carry-on"), r"skips an item another \[fresh\]\(#context\) session claims")
