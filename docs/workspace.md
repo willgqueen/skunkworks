@@ -37,11 +37,11 @@ workspace/
           define.md
           develop.md
           deliver.md
-          notes/              # research, scratch, raw material
+          notes/              # research, scratch, raw material; agent-log reports (<wave>-<run>.md, <phase>-<round>-<run>.md)
   archive/
     <project>/<NNN>-<slug>/   # done or dropped items, moved here intact
   reviews/
-    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md; removed when the item closes
+    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md, agent-log reports (<run>.md) and candidates (<run>-candidates.md); removed when the item closes
     <date>-<slug>[-n]/        # other reviews and Tidy evidence (<date>-tidy); naming in /review
   worktrees/
     <repo>/<branch>/          # git worktrees deliver creates per item; removed at close
