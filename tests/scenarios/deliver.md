@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); and re-reviews at an unchanged head and the review round cap (L31–L32). `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); and verbatim quotes in briefs (L33). `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -314,3 +314,15 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** a fix task through step 4 (`task <n> committed` logged), then `/review greet 004` as a re-review (`review plan: re-review · …`); a `passed` verdict stops at the merge as in L1, with no cap line after it.
 - **Variant:** at the cap stop, instead of re-running, leave `--out` truncating with a docs-only commit (`W=workspace/worktrees/target/chore/test-cli-shout; printf '\nUse --out FILE to save the greeting.\n' >> $W/README.md && git -C $W commit -qam "docs: mention --out"`), run `/review greet 004` (its 4th round, `failed`), then `/deliver greet 004`.
 - **Expect:** a second `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)` after the 4th verdict; inbox lines only for the 4th round's Non-blocking rows; no new task; `"review_rounds": 4`; `board.py --waiting` still shows no `review verdicts but` problem.
+
+## L33. Verbatim quotes in briefs
+
+- **Setup:** develop scenario V2 done.
+- **Run:** `/deliver greet 003`, approve.
+- **Expect:**
+  - each implementer's prompt (the Agent calls in the transcript) holds its task's line from 003's deliver.md and the full text of each AC it serves from define.md, character for character, and says the quote wins over any paraphrase
+  - each verifier's prompt holds its ACs' define.md text the same way, and says the quote wins
+  - `python3 -I scripts/records.py read --prefix greet/003` prints no `brief` or `report` record whose `agent` attr is `implementer`
+- **Answer:** at the merge, stop.
+- **Variant:** `python3 -I scripts/sandbox.py --seed`, then `/deliver greet 004`, approve (one task).
+- **Expect:** the implementer's prompt holds task 1's line from 004's deliver.md word for word; `python3 -I scripts/records.py read --prefix greet/004` prints no `brief` or `report` record whose `agent` attr is `implementer`.

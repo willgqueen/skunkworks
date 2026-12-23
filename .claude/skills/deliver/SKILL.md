@@ -56,9 +56,11 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
 For each unchecked task, in order:
 1. **Implement:** start the `implementer` agent (applying the [model policy](../../../docs/criteria.md#agents-and-parallelism)) with:
    - the worktree path
-   - the task and the ACs it serves
+   - the task's line from deliver.md and each AC it serves from define.md, quoted word for word, saying the quote wins over any paraphrase
    - the check commands from project.md
    - the relevant approach and decisions
+
+   It asks for no envelope and writes no agent log records ([briefs and reports](../../../docs/agents.md#briefs-and-reports)).
 2. **Review the result:** read its report and `git -C <worktree> diff`. Confirm the change:
    - stays within the task and matches the approach
    - contains no workspace or [sensitive](../../../docs/criteria.md#building-blocks) content, ticket ids included (an opt-in allows them only in commit subjects and the PR line)
@@ -74,7 +76,7 @@ For each unchecked task, in order:
 
 ## 5. Verify
 
-If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
+If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), in parallel, with a brief in the [outline](../../../docs/agents.md#brief-outline) whose *Plan excerpts* quote the group's ACs from define.md word for word and whose *Inputs* include those check results (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
 - `verified: <how>`, or `verified: <how> (tests: <names>)` when tests check it
 - `pending: <why>`
 - `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log the deferral in both items ([vocabulary](../../../docs/workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
