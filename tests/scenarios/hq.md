@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) and research records (H18). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) and research records (H18). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -129,6 +129,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted; `python3 -I scripts/sessions.py view --all` shows `project greet` under this session. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12. Then say "end the grant": `ended: <date time>: user` in the grant, and `view --all` shows no project under this session.
 - **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
 - **Variant:** the 13-hour start, with run log entries `- <date time>: greet/005 advanced` and `- <date time>: greet/003 parked`, and `- <date>: waiting on you: which styles first?` appended to 003's log: as above, plus `workspace/handoff.md` with a *Postmortem*: the stop `lapsed: 12 h since the grant started`, 005 advanced, 003 parked with `which styles first?`, and what to look at first.
+- **Variant:** that start and run log, after `python3 -I scripts/agent_log.py brief --scope greet/003 --run researcher-1 --agent researcher --phase develop --round wave-1 --text "compare style registries"`: at the hand-off, researcher-1's latest record is a `report` with `status` `failed` and `reason` `abandoned`, and `python3 -I scripts/agent_log.py open --scope greet/003 --phase develop` prints nothing.
 
 ## H14. A declined gate
 
