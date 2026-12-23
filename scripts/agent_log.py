@@ -2,13 +2,15 @@
 
 Usage:
     python3 -I scripts/agent_log.py brief --scope <project>/<id> --run <agent>-<n> --agent A --phase P --round R
-            --text OBJECTIVE
-        records a brief; prints its at
+            --text OBJECTIVE [--candidates PATH]
+        records a brief; prints its at. A reviewer's refute run takes its candidates from PATH, one per line:
+        `C<n> · <severity> · <file:line> · <issue> · <scenario>`
     python3 -I scripts/agent_log.py report --scope <project>/<id> --run <agent>-<n> --file PATH [--retry]
         parses the report in PATH (its envelope, and the verifier's or reviewer's body) and records it with the
         run's latest brief's agent, phase and round; prints `<run> <status>`. A report with no envelope or a
         malformed one or body exits 3 and prints the reason, recording nothing; with --retry it is recorded as
-        `failed` with the reason instead
+        `failed` with the reason instead. A refute run's body is its `KEEP|DROP C<n>: <why>` lines, a finder's its
+        findings
     python3 -I scripts/agent_log.py open --scope <project>/<id> --phase P [--now ISO]
         prints `<run> input-required|stalled|open` for each run in the phase whose latest record isn't a `completed` or
         `failed` report: input-required after such a report, else stalled when its latest brief is older than the
@@ -17,6 +19,11 @@ Usage:
             --abandoned
         records `failed: abandoned` for the open run, or every open run in the phase; prints `<run> failed: abandoned`
         for each
+    python3 -I scripts/agent_log.py render verification|review --scope <project>/<id>
+        verification: `- AC<n>: <result>: <detail>` for each AC's latest result in the latest wave, by AC number;
+        review: a `| <severity> | <file:line> | <issue> | <scenario> |` row for each candidate of the latest round
+        kept by its latest verdict across the round's refute runs (a failed run keeps all its candidates; an id with
+        no verdict is dropped), most severe first
 Every command takes [--workspace PATH] [--registry PATH]. Bad arguments exit 2; other errors exit 1.
 """
 import argparse
@@ -40,6 +47,8 @@ ENVELOPE = ("status", "summary", "artifacts", "coverage", "open")
 AC_LINE = re.compile(r"(?:- )?(AC\d+): (verified|failed|pending): (\S.*)")
 AC_START = re.compile(r"(?:- )?\**`?AC\d+\b")
 SEVERITIES = {s.lower(): s for s in ("Blocking", "Non-blocking", "Nit", "Pre-existing")}
+RANK = {s: n for n, s in enumerate(SEVERITIES.values())}
+CANDIDATE = re.compile(r"C\d+")
 FINDING_START = re.compile(r"- \**(blocking|non-blocking|nit|pre-existing)\b", re.I)
 LOCATION = re.compile(r"\S+:\d+(-\d+)?")
 VERDICT_LINE = re.compile(r"(?:- )?(KEEP|DROP) (C\d+): (\S.*)")
@@ -98,46 +107,77 @@ def _verifier(body, completed):
     return {"results": results}
 
 
-def _finding(n, line):
-    parts = [p.strip() for p in line[2:].split(" · ")]
+def _finding(text):
+    parts = [p.strip() for p in text.split(" · ")]
     severity = SEVERITIES.get(parts[0].strip("*").lower())
     needed = 4 if severity in ("Blocking", "Non-blocking") else 3
     if not severity or len(parts) not in (needed, 4) or "" in parts or not LOCATION.fullmatch(parts[1].strip("`")):
-        raise BadReport(f"body line {n}: not `- <severity> · <file:line> · <issue> · <scenario>`")
+        return None
     return {"severity": severity, "location": parts[1].strip("`"), "issue": parts[2],
             "scenario": parts[3] if len(parts) == 4 else ""}
 
 
-def _reviewer(body, completed):
-    findings, verdicts, seen = [], [], set()
+def _findings(body):
+    findings = []
     for n, line in body:
         if FINDING_START.match(line):
-            findings.append(_finding(n, line))
-            continue
+            finding = _finding(line[2:])
+            if not finding:
+                raise BadReport(f"body line {n}: not `- <severity> · <file:line> · <issue> · <scenario>`")
+            findings.append(finding)
+    return {"findings": findings}
+
+
+def _verdicts(body, ids):
+    verdicts, seen = [], set()
+    for n, line in body:
         m = VERDICT_LINE.fullmatch(line)
         if not m:
             if VERDICT_START.match(line):
                 raise BadReport(f"body line {n}: not `KEEP|DROP C<n>: <why>`")
             continue
+        if m[2] not in ids:
+            raise BadReport(f"body line {n}: {m[2]} isn't a candidate")
         if m[2] in seen:
             raise BadReport(f"body line {n}: {m[2]} judged twice")
         seen.add(m[2])
         verdicts.append({"id": m[2], "verdict": m[1], "why": m[3]})
-    return {"findings": findings, "verdicts": verdicts}
+    return {"verdicts": verdicts}
 
 
-BODIES = {"verifier": _verifier, "reviewer": _reviewer}
-
-
-def parse(agent, text):
+def parse(agent, text, candidates=None):
     """A report's attrs: the envelope's status, artifacts, coverage and open, its summary, and the agent's parsed
-    body; BadReport with the reason when the envelope is missing or either is malformed."""
+    body (a reviewer's verdicts on the candidates when given, else its findings); BadReport with the reason when the
+    envelope is missing or either is malformed."""
     env, body = envelope(text)
     attrs = {k: env[k] for k in ENVELOPE}
     numbered = [(n, line.strip()) for n, line in enumerate(body, 1)]
-    if agent in BODIES:
-        attrs.update(BODIES[agent](numbered, env["status"] == "completed"))
+    if agent == "verifier":
+        attrs.update(_verifier(numbered, env["status"] == "completed"))
+    elif agent == "reviewer":
+        attrs.update(_verdicts(numbered, {c["id"] for c in candidates}) if candidates is not None
+                     else _findings(numbered))
     return attrs
+
+
+def parse_candidates(text):
+    """A refute run's candidates, one `C<n> · <severity> · <file:line> · <issue> · <scenario>` per non-blank line;
+    ValueError when a line isn't one, an id repeats or there are none."""
+    candidates = []
+    for n, line in enumerate(text.split("\n"), 1):
+        if not line.strip():
+            continue
+        cid, _, rest = line.strip().partition(" · ")
+        finding = CANDIDATE.fullmatch(cid) and _finding(rest)
+        if not finding:
+            raise ValueError(f"bad candidates line {n}: not `C<n> · <severity> · <file:line> · <issue> · "
+                             "<scenario>`")
+        if any(c["id"] == cid for c in candidates):
+            raise ValueError(f"bad candidates line {n}: {cid} listed twice")
+        candidates.append({"id": cid, **finding})
+    if not candidates:
+        raise ValueError("bad candidates: none listed")
+    return candidates
 
 
 def _check(**values):
@@ -146,13 +186,17 @@ def _check(**values):
             raise ValueError(f"bad {name} {value!r}")
 
 
-def brief(workspace, *, scope, run, agent, phase, round, text, registry=None, now=None):
-    """Record a brief and return its at."""
+def brief(workspace, *, scope, run, agent, phase, round, text, candidates=None, registry=None, now=None):
+    """Record a brief, with a refute run's candidates text (parse_candidates), and return its at."""
     _check(scope=(scope, SCOPE), agent=(agent, AGENT), phase=(phase, TOKEN), round=(round, TOKEN))
     if not re.fullmatch(rf"{re.escape(agent)}-[0-9]+", run):
         raise ValueError(f"bad run {run!r}: must be {agent}-<n>")
-    return records.append(workspace, scope=scope, kind="brief", text=text, registry=registry, now=now,
-                          attrs={"run": run, "agent": agent, "phase": phase, "round": round})
+    attrs = {"run": run, "agent": agent, "phase": phase, "round": round}
+    if candidates is not None:
+        if agent != "reviewer":
+            raise ValueError("bad candidates: only a reviewer's refute run takes them")
+        attrs["candidates"] = parse_candidates(candidates)
+    return records.append(workspace, scope=scope, kind="brief", text=text, registry=registry, now=now, attrs=attrs)
 
 
 def _failed(reason):
@@ -170,7 +214,7 @@ def report(workspace, *, scope, run, text, retry=False, registry=None, now=None)
         raise ValueError(f"no brief for run {run!r} in {scope}")
     run_attrs = {k: briefs[-1]["attrs"].get(k) for k in ("run", "agent", "phase", "round")}
     try:
-        attrs, reason = parse(run_attrs["agent"], text), None
+        attrs, reason = parse(run_attrs["agent"], text, briefs[-1]["attrs"].get("candidates")), None
     except BadReport as err:
         if not retry:
             raise
@@ -240,6 +284,44 @@ def close(workspace, *, scope, run=None, phase=None, registry=None, now=None):
     return [r["attrs"]["run"] for r in targets]
 
 
+def _round(recs, agent):
+    recs = [r for r in recs if r["attrs"].get("agent") == agent]
+    latest = next((r["attrs"]["round"] for r in reversed(recs) if r["kind"] == "brief"), None)
+    return [r for r in recs if r["attrs"].get("round") == latest]
+
+
+def _cell(value):
+    return " " + value.replace("|", r"\|") + " " if value else " "
+
+
+def render(workspace, *, scope, what, registry=None, now=None):
+    """The latest wave's *Verification* lines or the latest round's *Review* rows (see the module docstring)."""
+    _check(scope=(scope, SCOPE))
+    recs = [r for r in records.read(workspace, scope, registry=registry, now=now)
+            if r["scope"] == scope and r["kind"] in ("brief", "report")]
+    if what == "verification":
+        results = {}
+        for r in _round(recs, "verifier"):
+            for res in r["attrs"].get("results", []):
+                results[res["ac"]] = res
+        return [f"- {ac}: {res['result']}: {res['detail']}"
+                for ac, res in sorted(results.items(), key=lambda item: int(item[0][2:]))]
+    candidates, refuting, verdicts = {}, {}, {}
+    for r in _round(recs, "reviewer"):
+        run = r["attrs"].get("run")
+        if r["kind"] == "brief":
+            refuting[run] = r["attrs"].get("candidates")
+            candidates.update((c["id"], c) for c in refuting[run] or [])
+        elif refuting.get(run) is not None:
+            if r["attrs"].get("status") == "failed":
+                verdicts.update((c["id"], "KEEP") for c in refuting[run])
+            else:
+                verdicts.update((v["id"], v["verdict"]) for v in r["attrs"].get("verdicts", []))
+    kept = sorted((c for cid, c in candidates.items() if verdicts.get(cid) == "KEEP"),
+                  key=lambda c: (RANK[c["severity"]], int(c["id"][1:])))
+    return ["|" + "|".join(_cell(c[k]) for k in ("severity", "location", "issue", "scenario")) + "|" for c in kept]
+
+
 def _iso(value):
     try:
         at = datetime.datetime.fromisoformat(value)
@@ -258,6 +340,7 @@ def main(argv=None):
     b = sub.add_parser("brief", parents=[common])
     for flag in ("--run", "--agent", "--phase", "--round", "--text"):
         b.add_argument(flag, required=True)
+    b.add_argument("--candidates", type=pathlib.Path)
     r = sub.add_parser("report", parents=[common])
     r.add_argument("--run", required=True)
     r.add_argument("--file", type=pathlib.Path, required=True)
@@ -271,14 +354,21 @@ def main(argv=None):
     which.add_argument("--all-open", action="store_true")
     c.add_argument("--phase")
     c.add_argument("--abandoned", action="store_true", required=True)
+    v = sub.add_parser("render", parents=[common])
+    v.add_argument("what", choices=("verification", "review"))
     a = p.parse_args(argv)
     if a.command == "close" and a.all_open and not a.phase:
         c.error("--all-open needs --phase")
     workspace = a.workspace or board.find_workspace()
     try:
         if a.command == "brief":
+            candidates = a.candidates and a.candidates.read_text(errors="replace")
             print(brief(workspace, scope=a.scope, run=a.run, agent=a.agent, phase=a.phase, round=a.round,
-                        text=a.text, registry=a.registry))
+                        text=a.text, candidates=candidates, registry=a.registry))
+            return 0
+        if a.command == "render":
+            for line in render(workspace, scope=a.scope, what=a.what, registry=a.registry):
+                print(line)
             return 0
         if a.command == "open":
             for run, mark in open_runs(workspace, scope=a.scope, phase=a.phase, registry=a.registry, now=a.now):

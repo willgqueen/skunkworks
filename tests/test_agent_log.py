@@ -14,8 +14,11 @@ import records  # noqa: E402
 
 REGISTRY = ROOT / "docs/workspace.md"
 FIXTURE = ROOT / "tests/fixtures/agent-log/records.jsonl"
+RENDER = ROOT / "tests/fixtures/agent-log/render"
 NOW = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
 SCOPE = "greet/001"
+CANDIDATES = "C1 · Blocking · src/greet.py:12 · crashes on None · greet(None) raises\n" \
+             "C2 · Nit · `src/greet.py:3` · vague\n"
 
 
 def envelope(status="completed", summary="done", **fields):
@@ -89,6 +92,28 @@ class Brief(Log):
                            "--round", "wave-1", "--text", "Verify")
         self.assertEqual(code, 2)
 
+    def test_refute_brief_records_its_candidates(self):
+        path = self.ws / "candidates.txt"
+        path.write_text("\n" + CANDIDATES)
+        code, _ = self.cli("brief", "--scope", SCOPE, "--run", "reviewer-2", "--agent", "reviewer", "--phase",
+                           "deliver", "--round", "2026-12-20", "--text", "Refute", "--candidates", str(path))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.latest()["attrs"]["candidates"], [
+            {"id": "C1", "severity": "Blocking", "location": "src/greet.py:12", "issue": "crashes on None",
+             "scenario": "greet(None) raises"},
+            {"id": "C2", "severity": "Nit", "location": "src/greet.py:3", "issue": "vague", "scenario": ""}])
+
+    def test_bad_candidates_refused(self):
+        for agent, text, reason in (
+                ("verifier", CANDIDATES, "bad candidates: only a reviewer's refute run"),
+                ("reviewer", "\n \n", "bad candidates: none listed"),
+                ("reviewer", "- Blocking · src/greet.py:12 · crashes · boom\n", "bad candidates line 1: not `C<n>"),
+                ("reviewer", "C1 · Blocking · src/greet.py:12 · crashes\n", "bad candidates line 1: not `C<n>"),
+                ("reviewer", CANDIDATES + "C1 · Nit · a.py:1 · x\n", "bad candidates line 3: C1 listed twice")):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "^" + reason):
+                self.brief(f"{agent}-1", agent, candidates=text)
+        self.assertEqual(self.log(), [])
+
 
 class Report(Log):
     def test_verifier_report_records_status_and_results(self):
@@ -108,23 +133,25 @@ class Report(Log):
     def test_reviewer_findings_parsed(self):
         self.brief("reviewer-1", "reviewer", "2026-12-20")
         body = "- Blocking · src/greet.py:12 · crashes on None · greet(None) raises\n" \
-               "- Nit · `src/greet.py:3-4` · misleading name\n\nCOVERAGE\n- src/greet.py: correctness read\n"
+               "- Nit · `src/greet.py:3-4` · misleading name\n\nCOVERAGE\n- src/greet.py: correctness read\n" \
+               "KEEP it short\n"
         self.assertEqual(self.report(envelope() + body, "reviewer-1"), ("completed", None))
         attrs = self.latest()["attrs"]
         self.assertEqual(attrs["findings"], [
             {"severity": "Blocking", "location": "src/greet.py:12", "issue": "crashes on None",
              "scenario": "greet(None) raises"},
             {"severity": "Nit", "location": "src/greet.py:3-4", "issue": "misleading name", "scenario": ""}])
-        self.assertEqual(attrs["verdicts"], [])
+        self.assertNotIn("verdicts", attrs)
 
     def test_refute_verdicts_parsed(self):
-        self.brief("reviewer-2", "reviewer", "2026-12-20")
-        body = "KEEP C1: line 12 dereferences None\n- DROP C2: the name is documented\n"
+        self.brief("reviewer-2", "reviewer", "2026-12-20", candidates=CANDIDATES)
+        body = "KEEP C1: line 12 dereferences None\n- DROP C2: the name is documented\n" \
+               "- Blocking · src/greet.py:12 · crashes on None\n"
         self.report(envelope() + body, "reviewer-2")
         attrs = self.latest()["attrs"]
         self.assertEqual(attrs["verdicts"], [{"id": "C1", "verdict": "KEEP", "why": "line 12 dereferences None"},
                                              {"id": "C2", "verdict": "DROP", "why": "the name is documented"}])
-        self.assertEqual(attrs["findings"], [])
+        self.assertNotIn("findings", attrs)
 
     def test_researcher_records_envelope_only(self):
         self.brief("researcher-1", "researcher")
@@ -172,12 +199,18 @@ class Report(Log):
             "- Blocking · src/greet.py:12 · crashes\n": "body line 1: not `- <severity>",
             "- Nit · src/greet.py · vague\n": "body line 1: not `- <severity>",
             "- **Blocking**, src/greet.py:12, crashes\n": "body line 1: not `- <severity>",
-            "KEEP 1: holds\n": "body line 1: not `KEEP|DROP",
-            "KEEP C1: holds\nDROP C1: no\n": "body line 2: C1 judged twice",
         }.items():
             with self.subTest(body=body), self.assertRaisesRegex(agent_log.BadReport, "^" + reason):
                 self.report(env + body, "reviewer-1")
-        self.assertEqual([r["kind"] for r in self.log()], ["brief", "brief"])
+        self.brief("reviewer-2", "reviewer", candidates=CANDIDATES)
+        for body, reason in {
+            "KEEP 1: holds\n": "body line 1: not `KEEP|DROP",
+            "KEEP C3: holds\n": "body line 1: C3 isn't a candidate",
+            "KEEP C1: holds\nDROP C1: no\n": "body line 2: C1 judged twice",
+        }.items():
+            with self.subTest(body=body), self.assertRaisesRegex(agent_log.BadReport, "^" + reason):
+                self.report(env + body, "reviewer-2")
+        self.assertEqual([r["kind"] for r in self.log()], ["brief"] * 3)
 
     def test_retry_records_bad_report_as_failed_with_reason(self):
         self.brief()
@@ -302,6 +335,46 @@ class OpenRuns(Log):
                 self.cli(*args)
             self.assertEqual(exit.exception.code, 2)
         self.assertEqual(self.cli("open", "--scope", "greet", "--phase", "deliver")[0], 2)
+
+
+class Render(unittest.TestCase):
+    def render(self, what, scope=SCOPE):
+        return "\n".join(agent_log.render(RENDER, scope=scope, what=what, registry=REGISTRY, now=NOW)) + "\n"
+
+    def test_verification_renders_the_latest_waves_latest_result_per_ac(self):
+        self.assertEqual(self.render("verification"),
+                         "- AC1: verified: greet prints the name (tests: test_greets)\n"
+                         "- AC2: verified: `make e2e` prints \"Hello, \" for an empty name\n"
+                         "- AC3: failed: `greet --shout` exits 2\n")
+
+    def test_review_renders_the_latest_rounds_kept_candidates(self):
+        self.assertEqual(self.render("review"),
+                         "| Blocking | src/greet.py:20 | `--shout` exits 2 | `greet --shout Ann \\| cat` fails |\n"
+                         "| Non-blocking | tests/test_greet.py:30 | no empty-name test "
+                         "| a regression to a crash passes |\n"
+                         "| Nit | src/greet.py:3 | `nm` is unclear | |\n")
+
+    def test_failed_refute_run_keeps_every_candidate(self):
+        self.assertEqual(self.render("review", "greet/002"),
+                         "| Non-blocking | src/greet.py:8 | trailing space not stripped "
+                         "| \"Ann \" prints \"Hello, Ann !\" |\n"
+                         "| Nit | src/greet.py:3 | `nm` is unclear | |\n")
+
+    def test_nothing_recorded_renders_nothing(self):
+        self.assertEqual(agent_log.render(RENDER, scope="greet/002", what="verification", registry=REGISTRY,
+                                          now=NOW), [])
+
+    def test_cli_render(self):
+        with tempfile.TemporaryDirectory() as ws:
+            agent_log.brief(ws, scope=SCOPE, run="verifier-1", agent="verifier", phase="deliver", round="wave-1",
+                            text="Verify", registry=REGISTRY)
+            agent_log.report(ws, scope=SCOPE, run="verifier-1", text=envelope() + "AC1: verified: ok\n",
+                             registry=REGISTRY)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = agent_log.main(["render", "verification", "--scope", SCOPE, "--workspace", ws,
+                                       "--registry", str(REGISTRY)])
+        self.assertEqual((code, out.getvalue()), (0, "- AC1: verified: ok\n"))
 
 
 if __name__ == "__main__":
