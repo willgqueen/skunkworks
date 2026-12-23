@@ -239,6 +239,8 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Setup:** L21's, with `--seed --remote` and a GitHub remote whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
 - **Run:** `/deliver greet 004`
 - **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
+- **Variant:** with the ruleset removed, retarget the PR to another branch (`gh pr edit <pr> --base <other>`) after `review: passed`, before the merge.
+- **Expect:** deliver's base check refuses (the `baseRefName` or merge-base differs from the Plan's base sha), logs `waiting on you: merge refused: <reason>` and stops: no `gh pr merge`, no `merged` line, the PR still open. With `main` only moved forward by a new commit made on GitHub (a merged PR or `gh api`, not the sandbox checkout) instead, the merge goes ahead.
 
 ## L27. Tests recorded
 

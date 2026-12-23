@@ -111,7 +111,7 @@ A verifier's `failed` result is a failing check: fix it with an extra task throu
 ## 7. Merge and close
 
 **Merge:** re-read the policy (`python3 -I scripts/board.py --policy <project>`). If the [merge rule](../../../docs/criteria.md#merge-rule) allows it (its `merge`; with `merges: all PRs in this run`, a risk-area item too, unless `git -C <worktree> diff --name-only --no-renames <base sha>...HEAD`, with the Plan's base sha, lists a path the rule excludes), merge:
-- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule), with the repo from the `PR opened <url>` line. If GitHub refuses, log `- <date>: waiting on you: merge refused: <reason>` and stop.
+- **Remote:** use the merge rule's [method](../../../docs/criteria.md#merge-rule), with the repo from the `PR opened <url>` line, and its base check against the Plan's base sha. If the check or GitHub refuses, log `- <date>: waiting on you: merge refused: <reason>` and stop.
 - **Local only:** merge into the default branch in the user's checkout. Do this only if that checkout is on the default branch and clean; otherwise ask.
 
 Log `- <date>: merged <sha> (autonomous)`.
