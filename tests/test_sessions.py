@@ -274,6 +274,16 @@ class Claims(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args, "--session", "c")[0], 2)
 
+    def test_a_scope_or_session_id_ending_in_a_newline_exits_2_writing_nothing(self):
+        for args in (("claim", "p/001\n", "--session", "a"), ("release", "p\n", "--session", "a"),
+                     ("claim", "p/001", "--session", "a\n")):
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*args)[0], 2)
+        for sid, scope in (("a", "p/001\n"), ("a\n", "p/001")):
+            with self.subTest(sid=sid, scope=scope), self.assertRaises(ValueError):
+                self.claim(sid, scope, T0)
+        self.assertFalse(self.dir.exists())
+
     def test_rename_suggested_only_for_an_unnamed_item_claim(self):
         self.dir.mkdir()
         (self.dir / "named.json").write_text(json.dumps({"id": "named", "name": "skunkworks-073 board"}))
@@ -525,6 +535,258 @@ class Hooks(unittest.TestCase):
                     self.assertLess(took, limits["wait"] + 1.5)
                     self.assertEqual((self.dir / "a.json").read_text(), before)
 
+
+class Handoffs(unittest.TestCase):
+    race = Claims.race
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions/handoffs"
+
+    def write(self, sid, scope, body="next\n", at=T0):
+        return sessions.write_handoff(sid, scope, body, now=at, workspace=self.ws)
+
+    def cli(self, *args, stdin=""):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        out = subprocess.run(["python3", "-I", str(SCRIPT), "handoff", *args, "--workspace", str(self.ws)],
+                             input=stdin, capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout
+
+    def tree(self):
+        return sorted((str(p.relative_to(self.ws)), p.read_bytes() if p.is_file() else None, p.stat().st_mtime)
+                      for p in self.ws.rglob("*") if p.name != ".lock")
+
+    def test_writes_in_one_second_keep_every_body(self):
+        names = [self.write(sid, scope, body) for sid, scope, body in
+                 (("a", "p/001", "one\n"), ("b", "p/001", "two\n"), ("a", "p/001", "three\n"), ("a", "p", "four\n"))]
+        self.assertEqual(names, ["20261220T120000Z-p-001.md", "20261220T120000Z-p-001-2.md",
+                                 "20261220T120000Z-p-001-3.md", "20261220T120000Z-p.md"])
+        self.assertEqual((self.dir / names[1]).read_text(),
+                         "---\nscope: p/001\nfrom: b\nat: 2026-12-20T12:00:00+00:00\n---\ntwo\n")
+        self.assertEqual(sorted(h["body"] for h in sessions.handoffs(self.ws, scope="p/001")),
+                         ["four\n", "one\n", "three\n", "two\n"])
+
+    def test_cli_write_prints_the_new_file_name(self):
+        code, out = self.cli("write", "--scope", "p/001", "--session", "a", stdin="## Next\n1. go\n")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^\d{8}T\d{6}Z-p-001\.md\n$")
+        self.assertEqual([(h["file"], h["from"], h["body"]) for h in sessions.handoffs(self.ws)],
+                         [(out.strip(), "a", "## Next\n1. go\n")])
+
+    def test_list_matches_the_scope_else_the_claims_else_all(self):
+        scopes = ["p/001", "p/002", "q", "p", "all"]
+        for n, scope in enumerate(scopes):
+            self.write("w", scope, at=T0 + n * MIN)
+        for case, scope, claims, want in (
+                ("item scope", "p/001", [], ["p/001", "p", "all"]),
+                ("project scope", "p", [], ["p/001", "p/002", "p", "all"]),
+                ("claimed item", None, ["p/001"], ["p/001", "p", "all"]),
+                ("claimed project", None, ["p"], ["p/001", "p/002", "p", "all"]),
+                ("claimed item and other project", None, ["p/002", "q"], ["p/002", "q", "p", "all"]),
+                ("no claims", None, [], scopes)):
+            with self.subTest(case=case):
+                me = case.replace(" ", "-")
+                for claim in claims:
+                    sessions.claim(me, claim, workspace=self.ws)
+                self.assertEqual([h["scope"] for h in sessions.handoffs(self.ws, me, scope)], want)
+
+    def test_a_given_scope_lists_only_its_matches_whatever_the_session_claims(self):
+        for n, scope in enumerate(("p/002", "p/003", "p", "all", "q")):
+            self.write("w", scope, at=T0 + n * MIN)
+        sessions.claim("me", "p", workspace=self.ws)
+        sessions.claim("me", "q/001", workspace=self.ws)
+        want = ["p/003", "p", "all"]
+        self.assertEqual([h["scope"] for h in sessions.handoffs(self.ws, "me", "p/003")], want)
+        code, out = self.cli("list", "--scope", "p/003", "--session", "me")
+        self.assertEqual((code, [line.split("\t")[1] for line in out.splitlines()]), (0, want))
+
+    def test_a_write_after_a_take_in_the_same_second_gets_a_new_name_keeping_both_taken(self):
+        first = self.write("a", "p/001", "one\n")
+        sessions.take_handoff(first, now=T0, workspace=self.ws)
+        second = self.write("a", "p/001", "two\n")
+        self.assertEqual((first, second), ("20261220T120000Z-p-001.md", "20261220T120000Z-p-001-2.md"))
+        sessions.take_handoff(second, now=T0, workspace=self.ws)
+        self.assertEqual({(p.name, p.read_text().rsplit("---\n", 1)[1]) for p in (self.dir / "taken").iterdir()},
+                         {(first, "one\n"), (second, "two\n")})
+
+    def test_cli_list_prints_file_scope_from_and_at_leaving_out_taken(self):
+        first, second = self.write("a", "p/001"), self.write("b", "p", at=T0 + MIN)
+        sessions.take_handoff(first, workspace=self.ws)
+        self.assertEqual(self.cli("list", "--session", "c"),
+                         (0, f"{second}\tp\tb\t2026-12-20T12:01:00+00:00\n"))
+
+    def test_take_prints_the_body_and_moves_it_to_taken_once(self):
+        name = self.write("a", "p/001", "## Next\n1. go\n")
+        self.assertEqual(sessions.take_handoff(name, now=T0 + 5 * MIN, workspace=self.ws), "## Next\n1. go\n")
+        self.assertEqual((self.dir / "taken" / name).read_text(),
+                         "---\nscope: p/001\nfrom: a\nat: 2026-12-20T12:00:00+00:00\n---\n## Next\n1. go\n")
+        self.assertEqual((self.dir / "taken" / name).stat().st_mtime, (T0 + 5 * MIN).timestamp())
+        self.assertFalse((self.dir / name).exists())
+        self.assertIsNone(sessions.take_handoff(name, workspace=self.ws))
+        other = self.write("a", "p")
+        self.assertEqual(self.cli("take", other), (0, "next\n"))
+        self.assertEqual(self.cli("take", other), (3, ""))
+        self.assertEqual(self.cli("take", "missing.md"), (3, ""))
+
+    def test_five_processes_take_one_handoff(self):
+        name = self.write("a", "p/001")
+        codes = self.race(*(f"sys.exit(sessions.main(['handoff', 'take', {name!r}, '--workspace', ws]))"
+                            for _ in range(5)))
+        self.assertEqual(sorted(codes), [0, 3, 3, 3, 3])
+        self.assertEqual([p.name for p in (self.dir / "taken").iterdir()], [name])
+
+    def test_bad_arguments_exit_2_writing_and_moving_nothing(self):
+        taken, waiting = self.write("a", "p/001"), self.write("a", "p/002")
+        sessions.take_handoff(taken, workspace=self.ws)
+        before = self.tree()
+        body = {"stdin": "next\n"}
+        for case, args, kw in (
+                ("malformed scope", ("write", "--scope", "p/1", "--session", "a"), body),
+                ("path scope", ("write", "--scope", "../p", "--session", "a"), body),
+                ("all with an item", ("write", "--scope", "all/001", "--session", "a"), body),
+                ("no scope", ("write", "--session", "a"), body),
+                ("empty body", ("write", "--scope", "p", "--session", "a"), {"stdin": ""}),
+                ("whitespace body", ("write", "--scope", "p", "--session", "a"), {"stdin": " \n\t\n"}),
+                ("missing session", ("write", "--scope", "p"), body),
+                ("bad session", ("write", "--scope", "p", "--session", "../x"), body),
+                ("list bad scope", ("list", "--scope", "all/001", "--session", "a"), {}),
+                ("take with a slash", ("take", f"taken/{taken}"), {}),
+                ("take with dots", ("take", f"..{waiting}"), {}),
+                ("take a parent path", ("take", f"../handoffs/{waiting}"), {}),
+                ("take with no name", ("take",), {})):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, **kw)[0], 2)
+                self.assertEqual(self.tree(), before)
+
+    def test_a_scope_or_session_id_ending_in_a_newline_exits_2_writing_nothing(self):
+        for case, args in (
+                ("item scope", ("write", "--scope", "p/001\n", "--session", "a")),
+                ("project scope", ("write", "--scope", "p\n", "--session", "a")),
+                ("session id", ("write", "--scope", "p", "--session", "a\n")),
+                ("list scope", ("list", "--scope", "p\n", "--session", "a"))):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, stdin="next\n")[0], 2)
+        for sid, scope in (("a", "p/001\n"), ("a\n", "p/001")):
+            with self.subTest(sid=sid, scope=scope), self.assertRaises(ValueError):
+                self.write(sid, scope)
+        self.assertEqual(self.tree(), [])
+
+    def test_start_prunes_taken_handoffs_past_the_pruning_age_keeping_untaken(self):
+        old, early, late = (self.write("a", s, at=T0 - 10 * DAY) for s in ("p/001", "p/002", "p/003"))
+        os.utime(self.dir / old, ((T0 - 10 * DAY).timestamp(),) * 2)
+        sessions.take_handoff(early, now=T0, workspace=self.ws)
+        sessions.take_handoff(late, now=T0 + 2 * MIN, workspace=self.ws)
+        sessions.start("s", "/w", now=T0 + DAY + MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [old, "taken"])
+        self.assertEqual([p.name for p in (self.dir / "taken").iterdir()], [late])
+
+
+    def old_handoff(self, body):
+        path = self.ws / "handoff.md"
+        path.write_bytes(body)
+        os.utime(path, (T0.timestamp() + 0.5,) * 2)
+        return path
+
+    def migrated(self):
+        sessions.start("s", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        return sorted((str(p.relative_to(self.dir)), p.read_bytes(), p.stat().st_mtime)
+                      for p in self.dir.rglob("*") if p.is_file())
+
+    def test_start_migrates_handoff_md_into_one_all_handoff_byte_for_byte(self):
+        body = ("## Thread one\n1. go\n---\n## Thread two\n- café \u2713\n\n## *Postmortem*\nslow\n").encode()
+        old = self.old_handoff(body)
+        got = self.migrated()
+        name = "20261220T120000Z-all+migrated.md"
+        self.assertEqual([(n, b) for n, b, _ in got],
+                         [(name, b"---\nscope: all\nfrom: migrated\nat: 2026-12-20T12:00:00.500000+00:00\n---\n" + body)])
+        self.assertFalse(old.exists())
+        self.assertEqual([(h["file"], h["scope"], h["from"]) for h in sessions.handoffs(self.ws, "s")],
+                         [(name, "all", "migrated")])
+        self.assertEqual(sessions.take_handoff(name, workspace=self.ws), body.decode())
+
+    def test_start_after_an_interrupted_migration_leaves_one_handoff(self):
+        body = b"## Next\n1. go\n"
+        for case in ("untaken", "taken"):
+            with self.subTest(case=case):
+                self.old_handoff(body)
+                first = self.migrated()
+                if case == "taken":
+                    sessions.take_handoff(first[0][0], workspace=self.ws)
+                    first = self.migrated()
+                old = self.old_handoff(body)
+                self.assertEqual(self.migrated(), first)
+                self.assertFalse(old.exists())
+
+    def test_start_removes_an_empty_handoff_md_with_no_handoff(self):
+        for body in (b"", b" \n\t\n"):
+            with self.subTest(body=body):
+                old = self.old_handoff(body)
+                self.assertEqual(self.migrated(), [])
+                self.assertFalse(old.exists())
+
+    def test_start_migrates_a_handoff_md_that_isnt_utf8_byte_for_byte(self):
+        old = self.old_handoff(b"## Next\r\n\xff\xfe\n")
+        [(_, got, _)] = self.migrated()
+        self.assertTrue(got.endswith(b"\n---\n## Next\r\n\xff\xfe\n"))
+        self.assertFalse(old.exists())
+
+    def test_start_migrates_beside_a_project_named_all_migrated(self):
+        sessions.write_handoff("s", "all-migrated", "other\n", now=T0, workspace=self.ws)
+        old = self.old_handoff(b"## Next\n1. go\n")
+        self.migrated()
+        self.assertEqual(sorted(h["from"] for h in sessions.handoffs(self.ws, scope="all-migrated")), ["migrated", "s"])
+        self.assertFalse(old.exists())
+
+    def test_second_start_changes_nothing(self):
+        self.old_handoff(b"## Next\n1. go\n")
+        first = self.migrated()
+        self.assertEqual(self.migrated(), first)
+        self.assertEqual(sorted(p.name for p in self.ws.iterdir() if p.name != ".lock"), ["sessions"])
+
+    def test_start_view_lists_this_sessions_handoffs_after_the_sessions_block(self):
+        names = [self.write("a", scope, at=T0 + n * MIN) for n, scope in enumerate(("p/001", "q", "all"))]
+        self.assertEqual(sessions.start_view(self.ws, "nobody", T0, LIMITS),
+                         "Handoffs:\n" + "\n".join(f"- {n}: {s}, from a, at 2026-12-20T12:0{i}:00+00:00"
+                                                   for i, (n, s) in enumerate(zip(names, ("p/001", "q", "all")))))
+        sessions.claim("me", "p/001", workspace=self.ws)
+        out = json.loads(sessions.hook("start", {"session_id": "me", "cwd": "/w"}, workspace=self.ws))
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"],
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>\n"
+                         f"Handoffs:\n- {names[0]}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
+                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00")
+
+    def view_with(self, count):
+        sessions.start("me", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        for n in range(count):
+            self.write("a", "p", at=T0 + n * MIN)
+        return sessions.render(self.ws, "me", T0, LIMITS)
+
+    def test_tight_budget_cuts_the_handoff_list_not_the_sessions_block(self):
+        block = self.view_with(40)
+        out = sessions.start_view(self.ws, "me", T0, {**LIMITS, "budget": 600})
+        lines = out.splitlines()
+        shown = sum(line.startswith("- 2026") for line in lines)
+        self.assertTrue(out.startswith(block + "\nHandoffs:\n- "))
+        self.assertLessEqual(len(out), 600)
+        self.assertGreater(len(out), 600 - 70)
+        self.assertEqual(lines[-1], f"+{40 - shown} more: python3 -I scripts/sessions.py handoff list")
+        self.assertGreater(shown, 0)
+
+    def test_budget_the_sessions_block_fills_gets_only_the_more_line_or_nothing(self):
+        block = self.view_with(3)
+        more = "+3 more: python3 -I scripts/sessions.py handoff list"
+        for budget, want in ((len(block) + 1 + len(more), f"{block}\n{more}"),
+                             (len(block) + len(more), block), (len(block), block)):
+            with self.subTest(budget=budget):
+                self.assertEqual(sessions.start_view(self.ws, "me", T0, {**LIMITS, "budget": budget}), want)
+        for budget in (len(block) - 1, 5):
+            with self.subTest(budget=budget):
+                limits = {**LIMITS, "budget": budget}
+                out = sessions.start_view(self.ws, "me", T0, limits)
+                self.assertEqual(out, sessions.render(self.ws, "me", T0, limits))
+                self.assertLessEqual(len(out), budget)
 
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):

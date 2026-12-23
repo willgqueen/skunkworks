@@ -17,7 +17,7 @@
 - <action> (<item>)
 
 ## Pending with the user
-<!-- Decisions waiting on them, or "none". -->
+<!-- Decisions waiting on them, and instructions logged as not applied since the last hand-off, or "none". -->
 - <decision> (<item>)
 
 ## Postmortem

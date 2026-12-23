@@ -16,10 +16,12 @@ workspace/
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line
+    handoffs/
+      <stamp>-<scope>.md      # one per hand-off (UTC stamp; / in the scope as -), frontmatter scope, from, at; written by sessions.py handoff write, listed by /hq (process.md#hand-off); start moves a leftover workspace/handoff.md here, scoped all
+      taken/                  # handoffs a session took at its claim (process.md#resolve-the-item), pruned past the pruning age
   records.jsonl               # shared tracking records (see Records)
   records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
-  handoff.md                  # latest handoff note, overwritten each time; shown by /hq, removed by a fresh session's /hq
   grants/
     <date>-<slug>.md          # one per grant: words, start, projects, waived gates, merges, run log; kept once ended (criteria.md#operating-modes)
   projects/
@@ -132,6 +134,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `waiting on you: <what>` / `waiting on you: <question> (framing: <where>)` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's, including `waiting on you: review status not posted: <reason>` (the status check or post failed; nothing merges), `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (a `failed` round reached the [review round cap](criteria.md#agents-and-parallelism); its Non-blocking findings go to the inbox) and `waiting on you: merge refused: <reason>` (the [merge rule](criteria.md#merge-rule)'s base check or GitHub refused the merge); `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question, whose line names where its [framing](criteria.md#questions) is written (a stale-claim take-over holds it in the line) |
 | `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
+| `handoff: instruction not applied: <quote>` | discover, define, develop, deliver, architect, under a grant or mode `autonomous`, for each standing instruction in a handoff taken at the [claim](process.md#resolve-the-item); the next hand-off lists it under *Pending with the user* |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec` or `fill` |
 | `ledger: <note>` | anyone: an optional note for the change ledger |
 | `done` | deliver |
