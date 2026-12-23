@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17) and [handoffs](../../docs/process.md#hand-off) between them (H18); H17 and H18 need two live windows. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17) and [handoffs](../../docs/process.md#hand-off) between them (H22); H17 and H22 need two live windows. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -177,7 +177,7 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Variant "unnamed":** start A with `claude`: A's claim prints `/rename greet-002 <context>`, and B's view shows A's id. Then in A, `/rename greet-002 define` and send any prompt: B's next `/hq` shows `greet-002 define`.
 - **Variant "ended":** after A's claim, `/exit` in A: B's `/hq` shows nothing above the board, and `/hq greet 002` in B claims 002 and runs `/define`.
 
-## H18. Handoffs between sessions
+## H22. Handoffs between sessions
 
 Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkworks`.
 
