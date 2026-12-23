@@ -3,6 +3,7 @@ import datetime
 import io
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -70,7 +71,7 @@ class Log(unittest.TestCase):
     def report_file(self, text):
         path = self.ws / "report.md"
         path.write_text(text)
-        return ["report", "--scope", SCOPE, "--run", "verifier-1", "--file", str(path)]
+        return ["report", "--scope", SCOPE, "--run", "verifier-1", "--file", str(path), "--now", NOW.isoformat()]
 
 
 class Brief(Log):
@@ -102,6 +103,28 @@ class Brief(Log):
             {"id": "C1", "severity": "Blocking", "location": "src/greet.py:12", "issue": "crashes on None",
              "scenario": "greet(None) raises"},
             {"id": "C2", "severity": "Nit", "location": "src/greet.py:3", "issue": "vague", "scenario": ""}])
+
+    def test_cli_text_file_records_the_objective(self):
+        path = self.ws / "brief.md"
+        path.write_text("Verify AC1; don't run `$(make e2e)`\n")
+        args = ["brief", "--scope", SCOPE, "--run", "verifier-1", "--agent", "verifier", "--phase", "deliver",
+                "--round", "wave-1"]
+        self.assertEqual(self.cli(*args, "--text-file", str(path))[0], 0)
+        self.assertEqual(self.latest()["text"], "Verify AC1; don't run `$(make e2e)`")
+        for extra in ([], ["--text", "Verify", "--text-file", str(path)]):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit) as exit:
+                self.cli(*args, *extra)
+            self.assertEqual(exit.exception.code, 2)
+
+    def test_rebrief_keeps_the_runs_candidates(self):
+        self.brief("reviewer-2", "reviewer", "2026-12-20", candidates=CANDIDATES)
+        candidates = self.latest()["attrs"]["candidates"]
+        self.brief("reviewer-2", "reviewer", "2026-12-20")
+        self.assertEqual(self.latest()["attrs"]["candidates"], candidates)
+        self.assertEqual(self.report(envelope() + "KEEP C1: holds\nDROP C2: no\n", "reviewer-2"), ("completed", None))
+        self.brief("reviewer-1", "reviewer", "2026-12-20")
+        self.brief("reviewer-1", "reviewer", "2026-12-20")
+        self.assertNotIn("candidates", self.latest()["attrs"])
 
     def test_bad_candidates_refused(self):
         for agent, text, reason in (
@@ -152,6 +175,35 @@ class Report(Log):
         self.assertEqual(attrs["verdicts"], [{"id": "C1", "verdict": "KEEP", "why": "line 12 dereferences None"},
                                              {"id": "C2", "verdict": "DROP", "why": "the name is documented"}])
         self.assertNotIn("findings", attrs)
+
+    def test_backticked_verdicts_parsed(self):
+        self.brief("reviewer-2", "reviewer", "2026-12-20", candidates=CANDIDATES)
+        self.report(envelope() + "`KEEP C1: `greet(None)` raises`\n- `DROP C2: documented`\n", "reviewer-2")
+        self.assertEqual(self.latest()["attrs"]["verdicts"], [
+            {"id": "C1", "verdict": "KEEP", "why": "`greet(None)` raises"},
+            {"id": "C2", "verdict": "DROP", "why": "documented"}])
+
+    def test_completed_refute_report_must_judge_every_candidate(self):
+        self.brief("reviewer-2", "reviewer", "2026-12-20", candidates=CANDIDATES)
+        for body, reason in {
+            "KEEP C1: holds\n": "body: no `KEEP|DROP` verdict for C2",
+            "C1: KEEP — holds\n**C2: KEEP**\n": "body: no `KEEP|DROP` verdict for C1, C2",
+            "`KEEP C1: holds\n": "body line 1: not `KEEP|DROP",
+            "**KEEP C1: holds**\n": "body line 1: not `KEEP|DROP",
+        }.items():
+            with self.subTest(body=body), self.assertRaisesRegex(agent_log.BadReport, "^" + re.escape(reason)):
+                self.report(envelope() + body, "reviewer-2")
+        self.assertEqual(self.report(envelope() + "KEEP C1: holds\n", "reviewer-2", retry=True),
+                         ("failed", "body: no `KEEP|DROP` verdict for C2"))
+        self.assertEqual(self.report(envelope("input-required", open=["Which spec?"]) + "KEEP C1: holds\n",
+                                     "reviewer-2"), ("input-required", None))
+
+    def test_coverage_line_naming_a_severity_isnt_a_finding(self):
+        self.brief("reviewer-1", "reviewer", "2026-12-20")
+        body = "- Nit · src/greet.py:3 · vague\n\nCOVERAGE\n- nit.md: correctness read\n" \
+               "- Blocking.py: tests read\n- pre-existing/a.py: correctness read\n"
+        self.report(envelope() + body, "reviewer-1")
+        self.assertEqual([f["location"] for f in self.latest()["attrs"]["findings"]], ["src/greet.py:3"])
 
     def test_researcher_records_envelope_only(self):
         self.brief("researcher-1", "researcher")
@@ -306,6 +358,11 @@ class OpenRuns(Log):
             self.close(run="verifier-2")
         self.assertEqual(len(self.log()), 2)
 
+    def test_stalled_only_past_the_threshold(self):
+        self.at(NOW - self.stall - datetime.timedelta(microseconds=1), "verifier-1")
+        self.at(NOW - self.stall, "verifier-2")
+        self.assertEqual(self.open(), [("verifier-1", "stalled"), ("verifier-2", "open")])
+
     def test_unreadable_threshold_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             criteria = pathlib.Path(tmp) / "criteria.md"
@@ -322,12 +379,23 @@ class OpenRuns(Log):
         now = NOW.isoformat()
         self.assertEqual(self.cli("open", "--scope", SCOPE, "--phase", "deliver", "--now", now),
                          (0, "verifier-1 stalled\nverifier-2 open"))
-        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned"),
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned", "--now", now),
                          (0, "verifier-1 failed: abandoned"))
-        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned")[0], 1)
-        self.assertEqual(self.cli("close", "--scope", SCOPE, "--phase", "deliver", "--all-open", "--abandoned"),
-                         (0, "verifier-2 failed: abandoned"))
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--run", "verifier-1", "--abandoned", "--now", now)[0], 1)
+        self.assertEqual(self.cli("close", "--scope", SCOPE, "--phase", "deliver", "--all-open", "--abandoned",
+                                  "--now", now), (0, "verifier-2 failed: abandoned"))
         self.assertEqual(self.cli("open", "--scope", SCOPE, "--phase", "deliver", "--now", now), (0, ""))
+
+    def test_cli_report_and_close_record_at_now(self):
+        self.at(self.old, "verifier-1")
+        self.at(self.old, "verifier-2")
+        path = self.ws / "report.md"
+        path.write_text(envelope() + "AC1: verified: ok\n")
+        for at, args in ((self.fresh, ["report", "--run", "verifier-1", "--file", str(path)]),
+                         (NOW, ["close", "--run", "verifier-2", "--abandoned"])):
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*args, "--scope", SCOPE, "--now", at.isoformat())[0], 0)
+                self.assertEqual(self.latest()["at"], at.isoformat(timespec="microseconds"))
 
     def test_cli_bad_arguments_exit_2(self):
         for args in (["open", "--scope", SCOPE, "--phase", "deliver", "--now", "noon"],
@@ -363,6 +431,21 @@ class Render(unittest.TestCase):
                          "| Non-blocking | src/greet.py:8 | trailing space not stripped "
                          "| \"Ann \" prints \"Hello, Ann !\" |\n"
                          "| Nit | src/greet.py:3 | `nm` is unclear | |\n")
+
+    def test_latest_verdict_per_candidate_wins(self):
+        with tempfile.TemporaryDirectory() as ws:
+            def refute(run, candidates, body, retry=False):
+                agent_log.brief(ws, scope=SCOPE, run=run, agent="reviewer", phase="deliver", round="2026-12-20",
+                                text="Refute", candidates=candidates, registry=REGISTRY, now=NOW)
+                agent_log.report(ws, scope=SCOPE, run=run, text=body, retry=retry, registry=REGISTRY, now=NOW)
+            c3 = "C3 · Non-blocking · src/greet.py:8 · strips nothing · \"Ann \" keeps the space\n"
+            refute("reviewer-2", CANDIDATES, envelope() + "DROP C1: no\nKEEP C2: holds\n")
+            refute("reviewer-3", CANDIDATES, envelope() + "KEEP C1: holds\nDROP C2: no\n")
+            refute("reviewer-4", c3, envelope() + "DROP C3: no\n")
+            refute("reviewer-5", c3, "prose\n", retry=True)
+            self.assertEqual(agent_log.render(ws, scope=SCOPE, what="review", registry=REGISTRY, now=NOW), [
+                "| Blocking | src/greet.py:12 | crashes on None | greet(None) raises |",
+                "| Non-blocking | src/greet.py:8 | strips nothing | \"Ann \" keeps the space |"])
 
     def test_nothing_recorded_renders_nothing(self):
         self.assertEqual(agent_log.render(RENDER, scope="greet/002", what="verification", registry=REGISTRY,

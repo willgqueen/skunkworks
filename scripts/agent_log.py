@@ -2,21 +2,21 @@
 
 Usage:
     python3 -I scripts/agent_log.py brief --scope <project>/<id> --run <agent>-<n> --agent A --phase P --round R
-            --text OBJECTIVE [--candidates PATH]
+            (--text OBJECTIVE | --text-file PATH) [--candidates PATH]
         records a brief; prints its at. A reviewer's refute run takes its candidates from PATH, one per line:
-        `C<n> · <severity> · <file:line> · <issue> · <scenario>`
-    python3 -I scripts/agent_log.py report --scope <project>/<id> --run <agent>-<n> --file PATH [--retry]
+        `C<n> · <severity> · <file:line> · <issue> · <scenario>`; a re-brief without them keeps the run's earlier ones
+    python3 -I scripts/agent_log.py report --scope <project>/<id> --run <agent>-<n> --file PATH [--retry] [--now ISO]
         parses the report in PATH (its envelope, and the verifier's or reviewer's body) and records it with the
         run's latest brief's agent, phase and round; prints `<run> <status>`. A report with no envelope or a
         malformed one or body exits 3 and prints the reason, recording nothing; with --retry it is recorded as
-        `failed` with the reason instead. A refute run's body is its `KEEP|DROP C<n>: <why>` lines, a finder's its
-        findings
+        `failed` with the reason instead. A refute run's body is its `KEEP|DROP C<n>: <why>` lines (a completed one
+        judging every candidate), a finder's its findings
     python3 -I scripts/agent_log.py open --scope <project>/<id> --phase P [--now ISO]
         prints `<run> input-required|stalled|open` for each run in the phase whose latest record isn't a `completed` or
         `failed` report: input-required after such a report, else stalled when its latest brief is older than the
         stall threshold (docs/criteria.md#context), else open
     python3 -I scripts/agent_log.py close --scope <project>/<id> (--run <agent>-<n> [--phase P] | --phase P --all-open)
-            --abandoned
+            --abandoned [--now ISO]
         records `failed: abandoned` for the open run, or every open run in the phase; prints `<run> failed: abandoned`
         for each
     python3 -I scripts/agent_log.py render verification|review --scope <project>/<id>
@@ -49,10 +49,10 @@ AC_START = re.compile(r"(?:- )?\**`?AC\d+\b")
 SEVERITIES = {s.lower(): s for s in ("Blocking", "Non-blocking", "Nit", "Pre-existing")}
 RANK = {s: n for n, s in enumerate(SEVERITIES.values())}
 CANDIDATE = re.compile(r"C\d+")
-FINDING_START = re.compile(r"- \**(blocking|non-blocking|nit|pre-existing)\b", re.I)
+FINDING_START = re.compile(r"- \**(blocking|non-blocking|nit|pre-existing)\**(?=[\s,·]|$)", re.I)
 LOCATION = re.compile(r"\S+:\d+(-\d+)?")
-VERDICT_LINE = re.compile(r"(?:- )?(KEEP|DROP) (C\d+): (\S.*)")
-VERDICT_START = re.compile(r"(?:- )?\**(KEEP|DROP)\b")
+VERDICT_LINE = re.compile(r"(?:- )?(`?)(KEEP|DROP) (C\d+): (\S.*?)\1")
+VERDICT_START = re.compile(r"(?:- )?\**`?(KEEP|DROP)\b")
 
 
 class BadReport(ValueError):
@@ -128,7 +128,7 @@ def _findings(body):
     return {"findings": findings}
 
 
-def _verdicts(body, ids):
+def _verdicts(body, ids, completed):
     verdicts, seen = [], set()
     for n, line in body:
         m = VERDICT_LINE.fullmatch(line)
@@ -136,12 +136,16 @@ def _verdicts(body, ids):
             if VERDICT_START.match(line):
                 raise BadReport(f"body line {n}: not `KEEP|DROP C<n>: <why>`")
             continue
-        if m[2] not in ids:
-            raise BadReport(f"body line {n}: {m[2]} isn't a candidate")
-        if m[2] in seen:
-            raise BadReport(f"body line {n}: {m[2]} judged twice")
-        seen.add(m[2])
-        verdicts.append({"id": m[2], "verdict": m[1], "why": m[3]})
+        _, verdict, cid, why = m.groups()
+        if cid not in ids:
+            raise BadReport(f"body line {n}: {cid} isn't a candidate")
+        if cid in seen:
+            raise BadReport(f"body line {n}: {cid} judged twice")
+        seen.add(cid)
+        verdicts.append({"id": cid, "verdict": verdict, "why": why})
+    missing = [cid for cid in ids if cid not in seen]
+    if completed and missing:
+        raise BadReport(f"body: no `KEEP|DROP` verdict for {', '.join(missing)}")
     return {"verdicts": verdicts}
 
 
@@ -152,10 +156,11 @@ def parse(agent, text, candidates=None):
     env, body = envelope(text)
     attrs = {k: env[k] for k in ENVELOPE}
     numbered = [(n, line.strip()) for n, line in enumerate(body, 1)]
+    completed = env["status"] == "completed"
     if agent == "verifier":
-        attrs.update(_verifier(numbered, env["status"] == "completed"))
+        attrs.update(_verifier(numbered, completed))
     elif agent == "reviewer":
-        attrs.update(_verdicts(numbered, {c["id"] for c in candidates}) if candidates is not None
+        attrs.update(_verdicts(numbered, [c["id"] for c in candidates], completed) if candidates is not None
                      else _findings(numbered))
     return attrs
 
@@ -186,8 +191,14 @@ def _check(**values):
             raise ValueError(f"bad {name} {value!r}")
 
 
+def _briefs(workspace, scope, run, registry, now):
+    return [r for r in records.read(workspace, scope, registry=registry, now=now)
+            if r["kind"] == "brief" and r["scope"] == scope and r["attrs"].get("run") == run]
+
+
 def brief(workspace, *, scope, run, agent, phase, round, text, candidates=None, registry=None, now=None):
-    """Record a brief, with a refute run's candidates text (parse_candidates), and return its at."""
+    """Record a brief, with a refute run's candidates text (parse_candidates), and return its at. A re-brief without
+    candidates keeps those of the run's latest brief in the phase."""
     _check(scope=(scope, SCOPE), agent=(agent, AGENT), phase=(phase, TOKEN), round=(round, TOKEN))
     if not re.fullmatch(rf"{re.escape(agent)}-[0-9]+", run):
         raise ValueError(f"bad run {run!r}: must be {agent}-<n>")
@@ -196,6 +207,10 @@ def brief(workspace, *, scope, run, agent, phase, round, text, candidates=None, 
         if agent != "reviewer":
             raise ValueError("bad candidates: only a reviewer's refute run takes them")
         attrs["candidates"] = parse_candidates(candidates)
+    else:
+        earlier = [r for r in _briefs(workspace, scope, run, registry, now) if r["attrs"].get("phase") == phase]
+        if earlier and "candidates" in earlier[-1]["attrs"]:
+            attrs["candidates"] = earlier[-1]["attrs"]["candidates"]
     return records.append(workspace, scope=scope, kind="brief", text=text, registry=registry, now=now, attrs=attrs)
 
 
@@ -208,8 +223,7 @@ def report(workspace, *, scope, run, text, retry=False, registry=None, now=None)
     """Record a run's report and return its status and the reason it failed parsing (or None). Without retry, a bad
     report raises BadReport and records nothing."""
     _check(scope=(scope, SCOPE))
-    briefs = [r for r in records.read(workspace, scope, registry=registry, now=now)
-              if r["kind"] == "brief" and r["scope"] == scope and r["attrs"].get("run") == run]
+    briefs = _briefs(workspace, scope, run, registry, now)
     if not briefs:
         raise ValueError(f"no brief for run {run!r} in {scope}")
     run_attrs = {k: briefs[-1]["attrs"].get(k) for k in ("run", "agent", "phase", "round")}
@@ -338,13 +352,17 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
     b = sub.add_parser("brief", parents=[common])
-    for flag in ("--run", "--agent", "--phase", "--round", "--text"):
+    for flag in ("--run", "--agent", "--phase", "--round"):
         b.add_argument(flag, required=True)
+    objective = b.add_mutually_exclusive_group(required=True)
+    objective.add_argument("--text")
+    objective.add_argument("--text-file", type=pathlib.Path)
     b.add_argument("--candidates", type=pathlib.Path)
     r = sub.add_parser("report", parents=[common])
     r.add_argument("--run", required=True)
     r.add_argument("--file", type=pathlib.Path, required=True)
     r.add_argument("--retry", action="store_true")
+    r.add_argument("--now", type=_iso)
     o = sub.add_parser("open", parents=[common])
     o.add_argument("--phase", required=True)
     o.add_argument("--now", type=_iso)
@@ -354,6 +372,7 @@ def main(argv=None):
     which.add_argument("--all-open", action="store_true")
     c.add_argument("--phase")
     c.add_argument("--abandoned", action="store_true", required=True)
+    c.add_argument("--now", type=_iso)
     v = sub.add_parser("render", parents=[common])
     v.add_argument("what", choices=("verification", "review"))
     a = p.parse_args(argv)
@@ -362,9 +381,10 @@ def main(argv=None):
     workspace = a.workspace or board.find_workspace()
     try:
         if a.command == "brief":
+            text = a.text if a.text_file is None else a.text_file.read_text(errors="replace").strip()
             candidates = a.candidates and a.candidates.read_text(errors="replace")
             print(brief(workspace, scope=a.scope, run=a.run, agent=a.agent, phase=a.phase, round=a.round,
-                        text=a.text, candidates=candidates, registry=a.registry))
+                        text=text, candidates=candidates, registry=a.registry))
             return 0
         if a.command == "render":
             for line in render(workspace, scope=a.scope, what=a.what, registry=a.registry):
@@ -375,11 +395,11 @@ def main(argv=None):
                 print(f"{run} {mark}")
             return 0
         if a.command == "close":
-            for run in close(workspace, scope=a.scope, run=a.run, phase=a.phase, registry=a.registry):
+            for run in close(workspace, scope=a.scope, run=a.run, phase=a.phase, registry=a.registry, now=a.now):
                 print(f"{run} failed: abandoned")
             return 0
         status, reason = report(workspace, scope=a.scope, run=a.run, text=a.file.read_text(errors="replace"),
-                                retry=a.retry, registry=a.registry)
+                                retry=a.retry, registry=a.registry, now=a.now)
     except BadReport as err:
         print(err)
         return 3
