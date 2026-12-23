@@ -15,7 +15,7 @@ The control center for orchestrating software work (ideation → planning → ar
 - `templates/repo/`: templates for what goes into target repos (commit messages, PR descriptions)
 - `docs/process.md`: the method (phases, gates, sizing, shared phase skill steps, parallel sessions)
 - `docs/criteria.md`: every condition skills branch on, with calibration rules
-- `docs/agents.md`: the agent roster, parallelism, the guard on subagents and the agent-launch checks
+- `docs/agents.md`: the agent roster, parallelism, briefs and reports, the guard on subagents and the agent-launch checks
 - `docs/workspace.md`: the workspace layout, records and log vocabulary
 - `docs/skills.md`: every skill, its arguments and the skills it calls
 - `docs/how-to.md`: recipes for common tasks

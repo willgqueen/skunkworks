@@ -25,7 +25,7 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 ## Adding or changing an agent
 
-1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
+1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit. `verifier`, `reviewer` and `researcher` also follow the [brief outline and report envelope](agents.md#briefs-and-reports), which `lint_skills.py` checks.
 2. Add or update its row in the [roster](agents.md#roster), with the skills that call it under *Called by*.
 3. Skills refer to the agent by name.
 

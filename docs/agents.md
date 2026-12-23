@@ -30,6 +30,30 @@ Skills fan work out to parallel agents only when the [fan-out rule](criteria.md#
 
 Agents started from the main session run in the background, and their results come back as notifications. The main session merges the results and owns every gate.
 
+## Briefs and reports
+
+### Brief outline
+
+A brief to `verifier`, `reviewer` or `researcher` has these parts, which each agent's `## You receive` names:
+- **Objective:** the one job.
+- **Inputs:** the paths, check output and other material it works from.
+- **Plan excerpts:** the plan text the job serves (tasks, ACs, decisions), quoted verbatim; the quote wins over any paraphrase.
+- **Boundaries:** limits beyond the agent's own *Rules*, such as files or questions out of scope.
+- **Report format:** the agent's `## Report`, and whether to open it with the envelope.
+
+### Report envelope
+
+Briefs to those three agents in the fan-out steps in [Parallelism](#parallelism), and review's refute run, ask for the envelope; other briefs don't. The report then opens with a fenced `json` block holding exactly these fields, before the agent's own body, which [`agent_log.py`](../scripts/agent_log.py) parses too:
+- `status`: `completed`, `failed`, or `input-required` (stopped on the questions in `open`)
+- `summary`: a non-empty one-line summary
+- `artifacts`: a list of the paths it produced or relied on
+- `coverage`: a string, such as `3/3 ACs`
+- `open`: a list of questions for the main session
+
+```json
+{"status": "completed", "summary": "AC1 and AC2 verified", "artifacts": [], "coverage": "2/2 ACs", "open": []}
+```
+
 ## Safety: subagents can't act outward
 
 [`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):

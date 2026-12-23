@@ -138,6 +138,32 @@ class LintSkills(unittest.TestCase):
     def test_model_name_any_case(self):
         self.assertTrue(self.found("model: names a model (Opus)"))
 
+    def test_repo_fanout_agents_follow_the_contract(self):
+        for name in lint_skills.FANOUT:
+            self.assertEqual(lint_skills.contract(ROOT / f".claude/agents/{name}.md"), [], name)
+
+    def test_fanout_agent_with_outline_and_envelope_passes(self):
+        self.assertFalse(self.found("agent verifier:"))
+
+    def test_fanout_agent_needs_you_receive(self):
+        self.assertIn("agent reviewer: no ## You receive section", self.problems)
+
+    def test_you_receive_names_every_outline_part(self):
+        self.assertEqual([p for p in self.problems if "You receive doesn't" in p],
+                         ["agent researcher: ## You receive doesn't name Boundaries"])
+
+    def test_report_names_every_envelope_field(self):
+        self.assertEqual([p for p in self.problems if "envelope's" in p],
+                         ["agent researcher: ## Report doesn't name the envelope's open"])
+
+    def test_fanout_agent_needs_report(self):
+        text = (self.root / ".claude/agents/verifier.md").read_text().replace("## Report", "## Output")
+        self.assertIn("agent verifier: no ## Report section", self.lint_with(**{".claude__agents__verifier.md": text}))
+
+    def test_contract_only_on_fanout_agents(self):
+        self.assertFalse(self.found("agent agent: no"))
+        self.assertFalse(self.found("agent notools: no"))
+
     def test_skill_needs_scenario(self):
         self.assertTrue(self.found("model: no scenario"))
 
