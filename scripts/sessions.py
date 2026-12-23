@@ -110,12 +110,13 @@ def _read(path):
     return data if isinstance(data, dict) else None
 
 
-def _put(path, text):
+def _put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
+    data = data.encode() if isinstance(data, str) else data
+    tmp = tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
     try:
         with tmp:
-            tmp.write(text)
+            tmp.write(data)
         os.replace(tmp.name, path)
     except BaseException:
         os.unlink(tmp.name)
@@ -194,13 +195,13 @@ def migrate(workspace):
     mtime so a rerun after an interruption only removes it. The caller holds the lock."""
     folder, old = _folder(workspace) / "handoffs", _folder(workspace).parent / "handoff.md"
     try:
-        body, mtime = old.read_bytes().decode(), old.stat().st_mtime
-    except (OSError, UnicodeDecodeError):
+        body, mtime = old.read_bytes(), old.stat().st_mtime
+    except OSError:
         return
     at = datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc)
     name = f"{at:%Y%m%dT%H%M%SZ}-all+migrated.md"
-    if _text(body) and not (folder / name).exists() and not (folder / "taken" / name).exists():
-        _put(folder / name, f"---\nscope: all\nfrom: migrated\nat: {at.isoformat()}\n---\n{body}")
+    if body.strip() and not (folder / name).exists() and not (folder / "taken" / name).exists():
+        _put(folder / name, f"---\nscope: all\nfrom: migrated\nat: {at.isoformat()}\n---\n".encode() + body)
     _unlink(old)
 
 

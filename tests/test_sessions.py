@@ -684,10 +684,11 @@ class Handoffs(unittest.TestCase):
                 self.assertEqual(self.migrated(), [])
                 self.assertFalse(old.exists())
 
-    def test_start_keeps_a_handoff_md_that_isnt_utf8(self):
-        old = self.old_handoff(b"## Next\n\xff\xfe\n")
-        self.assertEqual(self.migrated(), [])
-        self.assertEqual(old.read_bytes(), b"## Next\n\xff\xfe\n")
+    def test_start_migrates_a_handoff_md_that_isnt_utf8_byte_for_byte(self):
+        old = self.old_handoff(b"## Next\r\n\xff\xfe\n")
+        [(_, got, _)] = self.migrated()
+        self.assertTrue(got.endswith(b"\n---\n## Next\r\n\xff\xfe\n"))
+        self.assertFalse(old.exists())
 
     def test_start_migrates_beside_a_project_named_all_migrated(self):
         sessions.write_handoff("s", "all-migrated", "other\n", now=T0, workspace=self.ws)
