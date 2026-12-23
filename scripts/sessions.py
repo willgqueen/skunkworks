@@ -7,8 +7,8 @@ from docs/criteria.md's Sessions bullet.
 
 Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
-        SessionStart: registers or refreshes this session, prunes presence past the pruning age and prints the view
-        as additionalContext
+        SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age and
+        prints the view as additionalContext
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
         UserPromptSubmit: refreshes this session's seen and custom name
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
@@ -22,6 +22,14 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
         lists sessions, this one first, with their claims and the sessions owning them, within the view budget
         (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
+    python3 -I scripts/sessions.py handoff write --scope <scope> [--session ID] [--workspace PATH]
+        writes the body on stdin to a new handoff in sessions/handoffs/ and prints its file name
+    python3 -I scripts/sessions.py handoff list [--scope <scope>] [--session ID] [--workspace PATH]
+        prints each untaken handoff matching the scope, else this session's claims, else all: file, scope, from, at
+    python3 -I scripts/sessions.py handoff take <name> [--workspace PATH]
+        prints the handoff's body and moves it to sessions/handoffs/taken/: exit 0, or 3 when missing or taken
+A handoff scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a project scope
+also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
 exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
 without the lock); other commands exit 2 on a missing or bad id or scope.
@@ -46,6 +54,7 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end")
+HANDOFF = re.compile(r"^---\nscope: (.*)\nfrom: (.*)\nat: (.*)\n---\n(.*)\Z", re.S)
 
 
 def thresholds(criteria=CRITERIA):
@@ -100,16 +109,20 @@ def _read(path):
     return data if isinstance(data, dict) else None
 
 
-def _write(path, data):
+def _put(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
     try:
         with tmp:
-            json.dump(data, tmp)
+            tmp.write(text)
         os.replace(tmp.name, path)
     except BaseException:
         os.unlink(tmp.name)
         raise
+
+
+def _write(path, data):
+    _put(path, json.dumps(data))
 
 
 def _seen(data):
@@ -154,8 +167,8 @@ def _unlink(*paths):
 
 
 def prune(workspace, now, age):
-    """Remove presence whose freshness is older than age, with its beat, and beat files with no presence older than
-    age. The caller holds the lock."""
+    """Remove presence whose freshness is older than age, with its beat, beat files with no presence older than age,
+    and handoffs taken longer ago than age. The caller holds the lock."""
     folder = _folder(workspace)
     if not folder.is_dir():
         return
@@ -169,6 +182,10 @@ def prune(workspace, now, age):
             fresh = _stamp(path, _read(path))
             if fresh and now - fresh > age:
                 _unlink(path)
+    for path in (folder / "handoffs/taken").glob("*.md"):
+        taken = _stamp(path, None)
+        if taken and now - taken > age:
+            _unlink(path)
 
 
 def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limits=None):
@@ -355,6 +372,100 @@ def render(workspace, me, now=None, limits=None, others=False, full=False):
     return out[:limits["budget"]]
 
 
+def handoff_scope(scope):
+    return isinstance(scope, str) and (scope == "all" or bool(SCOPE.match(scope)) and scope.split("/")[0] != "all")
+
+
+def write_handoff(session_id, scope, body, now=None, workspace=None, wait=None):
+    """Write body as a new handoff from session_id for scope under the lock and return its file name; a name already
+    used, in handoffs/ or taken/, gets a numeric suffix."""
+    if not handoff_scope(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    if not _text(body):
+        raise ValueError("empty body")
+    now, folder = _utc(now), _path(workspace, session_id, ".json").parent / "handoffs"
+    base = f"{now:%Y%m%dT%H%M%SZ}-{scope.replace('/', '-')}"
+    with reserve_id.workspace_lock(folder.parent.parent, wait):
+        name, n = f"{base}.md", 1
+        while (folder / name).exists() or (folder / "taken" / name).exists():
+            n += 1
+            name = f"{base}-{n}.md"
+        _put(folder / name, f"---\nscope: {scope}\nfrom: {session_id}\nat: {now.isoformat()}\n---\n{body}")
+    return name
+
+
+def _handoff(path):
+    try:
+        m = HANDOFF.match(path.read_text(errors="replace"))
+    except OSError:
+        return None
+    return m and {"file": path.name, "scope": m[1], "from": m[2], "at": m[3], "body": m[4]}
+
+
+def _matches(handoff, scope):
+    got = handoff["scope"]
+    return got in ("all", scope, scope.split("/")[0]) or "/" not in scope and got.split("/")[0] == scope
+
+
+def handoffs(workspace=None, me=None, scope=None):
+    """The untaken handoffs, by file name, matching scope, else any project or item session me claims, else all."""
+    if scope is not None and not handoff_scope(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    scopes = [scope]
+    if scope is None:
+        presence = (_read(_path(workspace, me, ".json")) or {}) if me else {}
+        scopes = [p for p in _list(presence, "projects") if isinstance(p, str)] + [i["scope"] for i in _items(presence)]
+    folder = _folder(workspace) / "handoffs"
+    found = (_handoff(p) for p in sorted(folder.glob("*.md")))
+    return [h for h in found if h and (not scopes or any(_matches(h, s) for s in scopes))]
+
+
+def take_handoff(name, now=None, workspace=None, wait=None):
+    """Move the named handoff to taken/ under the lock, with the take time as its mtime, and return its body; None
+    when it's missing or already taken."""
+    if not name or "/" in name or ".." in name:
+        raise ValueError(f"bad handoff name {name!r}")
+    now, folder = _utc(now), _folder(workspace) / "handoffs"
+    with reserve_id.workspace_lock(folder.parent.parent, wait):
+        path = folder / name
+        if not path.is_file():
+            return None
+        text = path.read_text(errors="replace")
+        (folder / "taken").mkdir(exist_ok=True)
+        os.rename(path, folder / "taken" / name)
+        os.utime(folder / "taken" / name, (now.timestamp(), now.timestamp()))
+    m = HANDOFF.match(text)
+    return m[4] if m else text
+
+
+def handoff_cli(argv):
+    p = argparse.ArgumentParser(prog="sessions.py handoff", description="Per-file handoffs between sessions")
+    p.add_argument("action", choices=("write", "list", "take"))
+    p.add_argument("name", nargs="?")
+    p.add_argument("--scope")
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    a = p.parse_args(argv)
+    sid, workspace = session_id(arg=a.session), a.workspace or board.find_workspace()
+    try:
+        if (a.action == "take") != (a.name is not None):
+            raise ValueError(f"unexpected name {a.name!r}" if a.name else "missing name")
+        if a.action == "write":
+            print(write_handoff(sid, a.scope, sys.stdin.read(), workspace=workspace))
+        elif a.action == "list":
+            for h in handoffs(workspace, sid, a.scope):
+                print("\t".join((h["file"], h["scope"], h["from"], h["at"])))
+        else:
+            body = take_handoff(a.name, workspace=workspace)
+            if body is None:
+                return 3
+            sys.stdout.write(body)
+    except ValueError as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 2
+    return 0
+
+
 def hook_input(stream):
     """The hook JSON object from stream, or {} when it isn't one."""
     if stream is None or stream.isatty():
@@ -393,6 +504,8 @@ def main(argv=None):
     p.add_argument("--session")
     p.add_argument("--workspace", type=pathlib.Path)
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["handoff"]:
+        return handoff_cli(argv[1:])
     if argv[:1] and argv[0] in HOOKS:
         # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
         try:

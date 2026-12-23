@@ -526,6 +526,121 @@ class Hooks(unittest.TestCase):
                     self.assertEqual((self.dir / "a.json").read_text(), before)
 
 
+class Handoffs(unittest.TestCase):
+    race = Claims.race
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions/handoffs"
+
+    def write(self, sid, scope, body="next\n", at=T0):
+        return sessions.write_handoff(sid, scope, body, now=at, workspace=self.ws)
+
+    def cli(self, *args, stdin=""):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        out = subprocess.run(["python3", "-I", str(SCRIPT), "handoff", *args, "--workspace", str(self.ws)],
+                             input=stdin, capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout
+
+    def tree(self):
+        return sorted((str(p.relative_to(self.ws)), p.read_bytes() if p.is_file() else None, p.stat().st_mtime)
+                      for p in self.ws.rglob("*") if p.name != ".lock")
+
+    def test_writes_in_one_second_keep_every_body(self):
+        names = [self.write(sid, scope, body) for sid, scope, body in
+                 (("a", "p/001", "one\n"), ("b", "p/001", "two\n"), ("a", "p/001", "three\n"), ("a", "p", "four\n"))]
+        self.assertEqual(names, ["20261220T120000Z-p-001.md", "20261220T120000Z-p-001-2.md",
+                                 "20261220T120000Z-p-001-3.md", "20261220T120000Z-p.md"])
+        self.assertEqual((self.dir / names[1]).read_text(),
+                         "---\nscope: p/001\nfrom: b\nat: 2026-12-20T12:00:00+00:00\n---\ntwo\n")
+        self.assertEqual(sorted(h["body"] for h in sessions.handoffs(self.ws, scope="p/001")),
+                         ["four\n", "one\n", "three\n", "two\n"])
+
+    def test_cli_write_prints_the_new_file_name(self):
+        code, out = self.cli("write", "--scope", "p/001", "--session", "a", stdin="## Next\n1. go\n")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^\d{8}T\d{6}Z-p-001\.md\n$")
+        self.assertEqual([(h["file"], h["from"], h["body"]) for h in sessions.handoffs(self.ws)],
+                         [(out.strip(), "a", "## Next\n1. go\n")])
+
+    def test_list_matches_the_scope_else_the_claims_else_all(self):
+        scopes = ["p/001", "p/002", "q", "p", "all"]
+        for n, scope in enumerate(scopes):
+            self.write("w", scope, at=T0 + n * MIN)
+        for case, scope, claims, want in (
+                ("item scope", "p/001", [], ["p/001", "p", "all"]),
+                ("project scope", "p", [], ["p/001", "p/002", "p", "all"]),
+                ("claimed item", None, ["p/001"], ["p/001", "p", "all"]),
+                ("claimed project", None, ["p"], ["p/001", "p/002", "p", "all"]),
+                ("claimed item and other project", None, ["p/002", "q"], ["p/002", "q", "p", "all"]),
+                ("no claims", None, [], scopes)):
+            with self.subTest(case=case):
+                me = case.replace(" ", "-")
+                for claim in claims:
+                    sessions.claim(me, claim, workspace=self.ws)
+                self.assertEqual([h["scope"] for h in sessions.handoffs(self.ws, me, scope)], want)
+
+    def test_cli_list_prints_file_scope_from_and_at_leaving_out_taken(self):
+        first, second = self.write("a", "p/001"), self.write("b", "p", at=T0 + MIN)
+        sessions.take_handoff(first, workspace=self.ws)
+        self.assertEqual(self.cli("list", "--session", "c"),
+                         (0, f"{second}\tp\tb\t2026-12-20T12:01:00+00:00\n"))
+
+    def test_take_prints_the_body_and_moves_it_to_taken_once(self):
+        name = self.write("a", "p/001", "## Next\n1. go\n")
+        self.assertEqual(sessions.take_handoff(name, now=T0 + 5 * MIN, workspace=self.ws), "## Next\n1. go\n")
+        self.assertEqual((self.dir / "taken" / name).read_text(),
+                         "---\nscope: p/001\nfrom: a\nat: 2026-12-20T12:00:00+00:00\n---\n## Next\n1. go\n")
+        self.assertEqual((self.dir / "taken" / name).stat().st_mtime, (T0 + 5 * MIN).timestamp())
+        self.assertFalse((self.dir / name).exists())
+        self.assertIsNone(sessions.take_handoff(name, workspace=self.ws))
+        other = self.write("a", "p")
+        self.assertEqual(self.cli("take", other), (0, "next\n"))
+        self.assertEqual(self.cli("take", other), (3, ""))
+        self.assertEqual(self.cli("take", "missing.md"), (3, ""))
+
+    def test_five_processes_take_one_handoff(self):
+        name = self.write("a", "p/001")
+        codes = self.race(*(f"sys.exit(sessions.main(['handoff', 'take', {name!r}, '--workspace', ws]))"
+                            for _ in range(5)))
+        self.assertEqual(sorted(codes), [0, 3, 3, 3, 3])
+        self.assertEqual([p.name for p in (self.dir / "taken").iterdir()], [name])
+
+    def test_bad_arguments_exit_2_writing_and_moving_nothing(self):
+        taken, waiting = self.write("a", "p/001"), self.write("a", "p/002")
+        sessions.take_handoff(taken, workspace=self.ws)
+        before = self.tree()
+        body = {"stdin": "next\n"}
+        for case, args, kw in (
+                ("malformed scope", ("write", "--scope", "p/1", "--session", "a"), body),
+                ("path scope", ("write", "--scope", "../p", "--session", "a"), body),
+                ("all with an item", ("write", "--scope", "all/001", "--session", "a"), body),
+                ("no scope", ("write", "--session", "a"), body),
+                ("empty body", ("write", "--scope", "p", "--session", "a"), {"stdin": ""}),
+                ("whitespace body", ("write", "--scope", "p", "--session", "a"), {"stdin": " \n\t\n"}),
+                ("missing session", ("write", "--scope", "p"), body),
+                ("bad session", ("write", "--scope", "p", "--session", "../x"), body),
+                ("list bad scope", ("list", "--scope", "all/001", "--session", "a"), {}),
+                ("take with a slash", ("take", f"taken/{taken}"), {}),
+                ("take with dots", ("take", f"..{waiting}"), {}),
+                ("take a parent path", ("take", f"../handoffs/{waiting}"), {}),
+                ("take with no name", ("take",), {})):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, **kw)[0], 2)
+                self.assertEqual(self.tree(), before)
+
+    def test_start_prunes_taken_handoffs_past_the_pruning_age_keeping_untaken(self):
+        old, early, late = (self.write("a", s, at=T0 - 10 * DAY) for s in ("p/001", "p/002", "p/003"))
+        os.utime(self.dir / old, ((T0 - 10 * DAY).timestamp(),) * 2)
+        sessions.take_handoff(early, now=T0, workspace=self.ws)
+        sessions.take_handoff(late, now=T0 + 2 * MIN, workspace=self.ws)
+        sessions.start("s", "/w", now=T0 + DAY + MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [old, "taken"])
+        self.assertEqual([p.name for p in (self.dir / "taken").iterdir()], [late])
+
+
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())
