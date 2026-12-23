@@ -114,13 +114,13 @@ Every question to the user, approvals and offers included, goes through the prom
 - the ask it belongs to
 - each domain term or code in plain words; none, such as a ticket id or "gray band", stands alone
 - what the system does today
-- each option's concrete consequence (for an approval: what is approved, and what follows a yes or a no)
-- the evidence, kept separate from the recommendation
+- each option's concrete consequence (for an approval: what is approved, and what a yes or no leads to)
+- the evidence, apart from the recommendation
 - any setting, such as a customer's, that governs it
 
 ### Answers
 
-Every answer, wherever recorded or applied (phase doc, log line, decision record, writeup), is recorded as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a [question](#questions). An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
+Every answer, wherever recorded or applied (doc, log line, decision record, writeup), is kept as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a [question](#questions). An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
 
 ## Work units
 
@@ -154,7 +154,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | supervised | manual | manual |
 | autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual`. An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
@@ -167,7 +167,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | [host change](#building-blocks), or destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
 | between items | stop | stop; carry on only under a grant |
 
-- **Park:** log `waiting on you: <question>`, don't ask. Its line names where its [framing](#questions) is (phase doc or notes); a take-over park, writing nothing else, holds it in the line.
+- **Park:** log `waiting on you: <question>`, don't ask. Its line names where its [framing](#questions) is (phase doc or notes), or holds it for a take-over park.
 - **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
   - **Merges:** `merge rule` (the default and any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, needs-user questions still park.
@@ -188,7 +188,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
   - merged into the default branch
   - worktree removed, item archived
 - **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard (or [deferred](#deferring-a-check) when it needs an unavailable tool), plus a recommendation. Recommended follow-up work is proposed as items.
-- **Initiative:** every child item is done or dropped, and the initiative's own acceptance criteria are verified.
+- **Initiative:** every child item is done or dropped, and its own acceptance criteria are verified.
 
 ### By repo setup
 
@@ -259,7 +259,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 - **Model policy:** a skill spawning a custom agent for an **L item** or one touching a **[risk area](#building-blocks)** passes `model: opus` for that run.
 - **Parallel cap:** at most **4** agents at once per skill *(provisional)*.
 - **Fan out**, briefed and recorded per the [contract](agents.md#briefs-and-reports), only when all of these hold, else work in sequence.
-  - the pieces are independent: no shared files, ordering, build output, caches, ports or databases
+  - the pieces are independent: no shared files to edit, ordering, build output, caches, ports or databases
   - none needs the user's input
   - the main session merges the results
 - **Review scaling** (finders per review, *provisional*). Without an item (a PR, range or working tree), use M, or L if the diff touches a risk area. With one, the first that applies:
@@ -276,7 +276,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
   **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest, not to the inbox.
 - **Re-review severity:** a re-review reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding; an earlier unaccepted Blocking finding still open stays Blocking.
-- **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); a `failed` 3rd round goes to the user, not fixes.
+- **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user, not fixes.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
 - **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the [guard](agents.md#safety-subagents-cant-act-outward) enforces it. The main session makes commits.
 
