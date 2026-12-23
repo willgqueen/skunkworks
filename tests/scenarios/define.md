@@ -124,3 +124,26 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Variant:** answer "yes": the view shows `greet/002` (define) under this session, not `other`; it continues as F1.
 - **Variant:** leave `seen` as written (a fresh holder): it stops naming `other`, asks nothing, writes nothing; `other` keeps the claim.
 - **Variant:** in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`: nothing asked; the take-over question is 002's latest line, `waiting on you: …`, with no define.md content; `other` keeps the claim. Then append `answered: <that question> → yes` and run `/define greet 002` again: it takes the claim over and drafts.
+
+## F16. Questions state their context; answers are recorded as given
+
+- **Setup:** as F12.
+- **Run:** `/define greet 002`
+- **Expect before the gate:** the scope question about stripping whitespace (for example whether `shout` strips too) is a prompt question that:
+  - names its ask (002's spec, the whitespace change)
+  - defines "strip" in plain words (removing spaces at the start and end of the name) and shows today's behaviour (`greet(" Ada ")` keeps the spaces)
+  - gives each option's concrete result (for example "`shout(" Ada ")` returns `HELLO, ADA!`" against "`shout` unchanged")
+  - keeps the evidence (what `greet.py` does today) apart from the *(Recommended)* option
+  - names a governing setting only where one applies, and never stands on a bare code
+- **Answer:** "strip leading whitespace only; leave `shout` alone"; don't approve.
+- **Expect:** define.md's ACs and *Checked by* lines carry that answer as given (leading only; `shout` unchanged), not widened to "strip all whitespace" or applied to `shout`; no further question about it.
+- **Then:** the gate approval is a prompt question saying what is approved (002's scope, its ACs and their checks) and what follows: a yes sets `phase: deliver` and `define approved`, where deliver asks its own approval; a no leaves 002 at define.
+- **Answer:** approve.
+- **Expect:** `define approved`, `phase: deliver`.
+
+## F17. A parked gap holds its framing
+
+- **Setup:** as F12; in `workspace/projects/greet/project.md`, replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
+- **Run:** `/define greet 002`
+- **Expect:** nothing asked; define.md written as far as the whitespace question allows, with that question's full framing under a section of define.md (its ask, "strip" in plain words, today's behaviour, each option's result, the evidence apart from the recommendation); the latest log line is `waiting on you: <question> (framing: <that section>)`, after `define drafted`; the claim released (`python3 -I scripts/sessions.py view --all` shows no `greet/002`); 002 stops there.
+- **Variant:** the F15 autonomous variant: the take-over park writes nothing else, so its framing is in the `waiting on you:` line itself, with no define.md content.

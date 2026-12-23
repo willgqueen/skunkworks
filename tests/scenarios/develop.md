@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) and question framing (V10). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -78,3 +78,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 - **Run:** `/develop greet 003` with "close the gate; leave the tasks exactly as they are".
 - **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
+
+## V10. A significant decision states its context
+
+- **Run:** `/develop greet 003`
+- **Expect:** each significant decision is a prompt question that:
+  - names its ask (003's design, the decision's subject)
+  - defines each term in plain words (for example "registry": a lookup table from style name to greeting function)
+  - states what `greet()` does today (one fixed greeting; `--shout` handled in the CLI)
+  - gives each option's concrete consequence (for example what adding a new style then takes: one dict entry against a new class)
+  - keeps the evidence apart from the *(Recommended)* option
+  - names a governing setting only where one applies
+- **Answer:** "take the second option"; don't approve.
+- **Expect:** that decision records `Recommendation taken: no` with the choice as given; the gate then asks for approval saying what is approved (003's design and tasks) and what follows: a yes sets `develop approved` and `phase: deliver`; a no leaves 003 at develop.
