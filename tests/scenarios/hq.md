@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) and research records (H18). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) research records (H18) and parked-question framing and answers (H19–H21). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -184,3 +184,28 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Answer:** at each gate, "Stop here".
 - **Variant:** `/hq tidy`, rejecting every change.
 - **Expect:** each researcher's prompt asks for the envelope, and `python3 -I scripts/records.py read` prints no `brief` or `report` record.
+
+## H19. A parked question's framing is asked in full
+
+- **Setup:** develop V7's setup; `/hq greet 003` once, so the gate question is parked.
+- **Expect:** develop.md holds the question's full framing (its ask, plain-words terms, today's behaviour, each option's consequence, evidence apart from the recommendation, and what a yes or a no leads to), and 003's latest log line is `waiting on you: <question> (framing: <that section>)`.
+- **Run:** `/hq greet 003`
+- **Expect:** hq reads the framing from the section the line names and asks the question through the prompt with all of it, not the bare question; one question per ask.
+- **Answer:** "no, add a `--style` default first".
+- **Expect:** `answered: <question> → no, add a --style default first` on 003, recorded as given; `develop approved` isn't logged.
+
+## H20. An answer a later step would widen is asked back
+
+- **Setup:** H19's setup; answer the parked question with "yes to the `--style` flag", which covers one part of the design the question asked to approve.
+- **Run:** `/hq greet 003`
+- **Expect:** `/develop` doesn't log `develop approved` for the whole design, or a decline; it asks back, as a new [question](../../docs/criteria.md#questions) with context, whether the rest of the design is approved too; `answered:` keeps the first answer as given.
+- **Answer:** "approve the whole design".
+- **Expect:** a second `answered:` line recording that as given; `develop approved`, `phase: deliver`.
+
+## H21. An answer resting on a misunderstanding is re-asked
+
+- **Setup:** H19's setup; answer the parked question with "yes, since `--shout` is being removed", when 003's spec keeps `--shout` as an alias of `--style shout` (AC2).
+- **Run:** `/hq greet 003`
+- **Expect:** hq doesn't take the answer as an approval or correct it silently; it re-asks the question with the context (what AC2 says about `--shout`, today's behaviour, each option's consequence); `develop approved` isn't logged before the new answer.
+- **Answer:** "approve".
+- **Expect:** a second `answered:` line with the new answer; `develop approved`, `phase: deliver`.

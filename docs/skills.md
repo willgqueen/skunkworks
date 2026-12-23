@@ -100,7 +100,7 @@ The Define phase: the spec. Says what gets done and how we'll know.
 |---|---|
 | **Use when** | An item is in Define (M items start here) |
 | **Arguments** | `<project> <item>` |
-| **Asks** | Scope-changing [gaps](criteria.md#gaps), as [questions](criteria.md#gaps) |
+| **Asks** | Scope-changing [gaps](criteria.md#gaps), as [questions](criteria.md#questions) |
 | **Calls** | split, new-item |
 | **Gate** | Approve the spec ([gate policy](criteria.md#gate-policy)). Next: develop (L) or deliver (M, investigations, initiatives) |
 
@@ -112,7 +112,7 @@ The Develop phase for L items: the design and the task list.
 |---|---|
 | **Use when** | An L feature or task has an approved spec |
 | **Arguments** | `<project> <item>` |
-| **Asks** | Every [significant decision](criteria.md#decisions), as [questions](criteria.md#gaps) |
+| **Asks** | Every [significant decision](criteria.md#decisions), as [questions](criteria.md#questions) |
 | **Calls** | split, architect |
 | **Gate** | Approve the design ([gate policy](criteria.md#gate-policy)). Next: deliver |
 
