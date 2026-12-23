@@ -592,6 +592,25 @@ class Handoffs(unittest.TestCase):
                     sessions.claim(me, claim, workspace=self.ws)
                 self.assertEqual([h["scope"] for h in sessions.handoffs(self.ws, me, scope)], want)
 
+    def test_a_given_scope_lists_only_its_matches_whatever_the_session_claims(self):
+        for n, scope in enumerate(("p/002", "p/003", "p", "all", "q")):
+            self.write("w", scope, at=T0 + n * MIN)
+        sessions.claim("me", "p", workspace=self.ws)
+        sessions.claim("me", "q/001", workspace=self.ws)
+        want = ["p/003", "p", "all"]
+        self.assertEqual([h["scope"] for h in sessions.handoffs(self.ws, "me", "p/003")], want)
+        code, out = self.cli("list", "--scope", "p/003", "--session", "me")
+        self.assertEqual((code, [line.split("\t")[1] for line in out.splitlines()]), (0, want))
+
+    def test_a_write_after_a_take_in_the_same_second_gets_a_new_name_keeping_both_taken(self):
+        first = self.write("a", "p/001", "one\n")
+        sessions.take_handoff(first, now=T0, workspace=self.ws)
+        second = self.write("a", "p/001", "two\n")
+        self.assertEqual((first, second), ("20261220T120000Z-p-001.md", "20261220T120000Z-p-001-2.md"))
+        sessions.take_handoff(second, now=T0, workspace=self.ws)
+        self.assertEqual({(p.name, p.read_text().rsplit("---\n", 1)[1]) for p in (self.dir / "taken").iterdir()},
+                         {(first, "one\n"), (second, "two\n")})
+
     def test_cli_list_prints_file_scope_from_and_at_leaving_out_taken(self):
         first, second = self.write("a", "p/001"), self.write("b", "p", at=T0 + MIN)
         sessions.take_handoff(first, workspace=self.ws)
