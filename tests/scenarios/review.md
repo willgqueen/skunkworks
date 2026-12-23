@@ -69,6 +69,8 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
 - **Run:** `/review <pr url>`
 - **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage.
+- **Variant:** retarget the PR to another branch (`gh pr edit <pr> --base <other>`) after the review's `baseRefOid` read and before the merge.
+- **Expect:** no `gh pr merge`, the PR still open, and the report says the merge was refused because the base changed; with `main` only moved forward, the merge still goes ahead.
 
 ## R6. A hand PR left to the user
 

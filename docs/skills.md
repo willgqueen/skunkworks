@@ -137,6 +137,6 @@ The Deliver phase: builds, verifies, publishes and closes, then [hands off](proc
 | **Use when** | An item is ready (see [readiness](criteria.md#phase-state)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
 | **Calls** | review, new-item |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`; a refused merge is logged `waiting on you: merge refused: <reason>`. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`; a refused merge (changed base included) is logged `waiting on you: merge refused: <reason>`. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).
