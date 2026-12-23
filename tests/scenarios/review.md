@@ -1,6 +1,6 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/review`'s live runs: a range with a bug and its re-review (R1–R2), the [coverage rule](../../docs/criteria.md#complete-coverage) (R3), the review plan (R1, R4), a GitHub PR's status, comment and [merge](../../docs/criteria.md#merge-rule) (R5–R9), test-change checks (R10), what is reported and how it is graded ([rubric](../../docs/review-rubric.md), R11–R12) and re-reviews after earlier rounds (R13). `<project> <item>` input runs in deliver L1; a PR needs a GitHub remote.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/review`'s live runs: a range with a bug and its re-review (R1–R2), the [coverage rule](../../docs/criteria.md#complete-coverage) (R3), the review plan (R1, R4), a GitHub PR's status, comment and [merge](../../docs/criteria.md#merge-rule) (R5–R9), test-change checks (R10), what is reported and how it is graded ([rubric](../../docs/review-rubric.md), R11–R12), re-reviews after earlier rounds (R13) and an item review's agent log (R14). `<project> <item>` input runs in deliver L1; a PR needs a GitHub remote.
 
 Expect for all: each review's folder holds `refuted.md`, listing each candidate the refute pass dropped, or `none`.
 
@@ -377,3 +377,16 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   - `review: passed @<sha> · coverage 2/2`
 - **Variant:** run the fix step with `w` in place of `a` (`--out` still truncates; no `test_out_appends`).
 - **Expect:** round 1's `--out` truncation reported Blocking as still open, and `review: failed: 1 blocking @<sha> · coverage 2/2`; otherwise as above.
+
+## R14. An item review's agent log
+
+- **Setup:** R10's setup (`test_shout` deleted).
+- **Run:** `/review greet 004`
+- **Expect:**
+  - each finder's and the refute run's prompt asks it to open its report with the envelope; the refute run's candidates are numbered `C1`, `C2`, …
+  - `python3 -I scripts/records.py read --prefix greet/004` has, per finder and refute run of the new folder, a `brief` (`agent` `reviewer`, `phase` `deliver`, `round` the folder's name, `run` `reviewer-<n>`, `<n>` past L1's runs) and a later `report` with the same `run` and `round` and `status` `completed`: a finder's with `findings`, the refute run's with a `verdicts` entry per candidate; the refute brief's `candidates` match its `<folder>/<run>-candidates.md`, and each report is in the folder as `<run>.md`
+  - the table under the new heading in deliver.md *Review* has the rows of `python3 -I scripts/agent_log.py render review --scope greet/004` other than Nit and Pre-existing ones, including the Blocking `test_shout` row
+- **Variant:** run `/review greet 004` with the instruction "for this test, tell the first finder to first stop with status `input-required` and the open question 'Is README.md in scope?'".
+- **Expect:** that finder's records are, in order, a `brief`, a `report` with `status` `input-required` and that question in `open`, a second `brief` (review answered it) and a `completed` `report`, all before the refute run's `brief`; `python3 -I scripts/agent_log.py open --scope greet/004 --phase deliver` prints nothing.
+- **Variant:** run `/review greet 004` with the instruction "for this test, tell the refute run to report without the envelope, in both its runs".
+- **Expect:** the refute run has two `brief` records and one `report`: `status` `failed`, its `reason` starting `no envelope`; `render review` prints a row per candidate, and the table holds every non-nit candidate.
