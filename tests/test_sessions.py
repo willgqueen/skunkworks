@@ -641,6 +641,110 @@ class Handoffs(unittest.TestCase):
         self.assertEqual([p.name for p in (self.dir / "taken").iterdir()], [late])
 
 
+    def old_handoff(self, body):
+        path = self.ws / "handoff.md"
+        path.write_bytes(body)
+        os.utime(path, (T0.timestamp() + 0.5,) * 2)
+        return path
+
+    def migrated(self):
+        sessions.start("s", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        return sorted((str(p.relative_to(self.dir)), p.read_bytes(), p.stat().st_mtime)
+                      for p in self.dir.rglob("*") if p.is_file())
+
+    def test_start_migrates_handoff_md_into_one_all_handoff_byte_for_byte(self):
+        body = ("## Thread one\n1. go\n---\n## Thread two\n- café \u2713\n\n## *Postmortem*\nslow\n").encode()
+        old = self.old_handoff(body)
+        got = self.migrated()
+        name = "20261220T120000Z-all+migrated.md"
+        self.assertEqual([(n, b) for n, b, _ in got],
+                         [(name, b"---\nscope: all\nfrom: migrated\nat: 2026-12-20T12:00:00.500000+00:00\n---\n" + body)])
+        self.assertFalse(old.exists())
+        self.assertEqual([(h["file"], h["scope"], h["from"]) for h in sessions.handoffs(self.ws, "s")],
+                         [(name, "all", "migrated")])
+        self.assertEqual(sessions.take_handoff(name, workspace=self.ws), body.decode())
+
+    def test_start_after_an_interrupted_migration_leaves_one_handoff(self):
+        body = b"## Next\n1. go\n"
+        for case in ("untaken", "taken"):
+            with self.subTest(case=case):
+                self.old_handoff(body)
+                first = self.migrated()
+                if case == "taken":
+                    sessions.take_handoff(first[0][0], workspace=self.ws)
+                    first = self.migrated()
+                old = self.old_handoff(body)
+                self.assertEqual(self.migrated(), first)
+                self.assertFalse(old.exists())
+
+    def test_start_removes_an_empty_handoff_md_with_no_handoff(self):
+        for body in (b"", b" \n\t\n"):
+            with self.subTest(body=body):
+                old = self.old_handoff(body)
+                self.assertEqual(self.migrated(), [])
+                self.assertFalse(old.exists())
+
+    def test_start_keeps_a_handoff_md_that_isnt_utf8(self):
+        old = self.old_handoff(b"## Next\n\xff\xfe\n")
+        self.assertEqual(self.migrated(), [])
+        self.assertEqual(old.read_bytes(), b"## Next\n\xff\xfe\n")
+
+    def test_start_migrates_beside_a_project_named_all_migrated(self):
+        sessions.write_handoff("s", "all-migrated", "other\n", now=T0, workspace=self.ws)
+        old = self.old_handoff(b"## Next\n1. go\n")
+        self.migrated()
+        self.assertEqual(sorted(h["from"] for h in sessions.handoffs(self.ws, scope="all-migrated")), ["migrated", "s"])
+        self.assertFalse(old.exists())
+
+    def test_second_start_changes_nothing(self):
+        self.old_handoff(b"## Next\n1. go\n")
+        first = self.migrated()
+        self.assertEqual(self.migrated(), first)
+        self.assertEqual(sorted(p.name for p in self.ws.iterdir() if p.name != ".lock"), ["sessions"])
+
+    def test_start_view_lists_this_sessions_handoffs_after_the_sessions_block(self):
+        names = [self.write("a", scope, at=T0 + n * MIN) for n, scope in enumerate(("p/001", "q", "all"))]
+        self.assertEqual(sessions.start_view(self.ws, "nobody", T0, LIMITS),
+                         "Handoffs:\n" + "\n".join(f"- {n}: {s}, from a, at 2026-12-20T12:0{i}:00+00:00"
+                                                   for i, (n, s) in enumerate(zip(names, ("p/001", "q", "all")))))
+        sessions.claim("me", "p/001", workspace=self.ws)
+        out = json.loads(sessions.hook("start", {"session_id": "me", "cwd": "/w"}, workspace=self.ws))
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"],
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>\n"
+                         f"Handoffs:\n- {names[0]}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
+                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00")
+
+    def view_with(self, count):
+        sessions.start("me", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        for n in range(count):
+            self.write("a", "p", at=T0 + n * MIN)
+        return sessions.render(self.ws, "me", T0, LIMITS)
+
+    def test_tight_budget_cuts_the_handoff_list_not_the_sessions_block(self):
+        block = self.view_with(40)
+        out = sessions.start_view(self.ws, "me", T0, {**LIMITS, "budget": 600})
+        lines = out.splitlines()
+        shown = sum(line.startswith("- 2026") for line in lines)
+        self.assertTrue(out.startswith(block + "\nHandoffs:\n- "))
+        self.assertLessEqual(len(out), 600)
+        self.assertGreater(len(out), 600 - 70)
+        self.assertEqual(lines[-1], f"+{40 - shown} more: python3 -I scripts/sessions.py handoff list")
+        self.assertGreater(shown, 0)
+
+    def test_budget_the_sessions_block_fills_gets_only_the_more_line_or_nothing(self):
+        block = self.view_with(3)
+        more = "+3 more: python3 -I scripts/sessions.py handoff list"
+        for budget, want in ((len(block) + 1 + len(more), f"{block}\n{more}"),
+                             (len(block) + len(more), block), (len(block), block)):
+            with self.subTest(budget=budget):
+                self.assertEqual(sessions.start_view(self.ws, "me", T0, {**LIMITS, "budget": budget}), want)
+        for budget in (len(block) - 1, 5):
+            with self.subTest(budget=budget):
+                limits = {**LIMITS, "budget": budget}
+                out = sessions.start_view(self.ws, "me", T0, limits)
+                self.assertEqual(out, sessions.render(self.ws, "me", T0, limits))
+                self.assertLessEqual(len(out), budget)
+
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())

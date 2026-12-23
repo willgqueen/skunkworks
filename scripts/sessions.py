@@ -7,8 +7,9 @@ from docs/criteria.md's Sessions bullet.
 
 Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
-        SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age and
-        prints the view as additionalContext
+        SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age,
+        moves a workspace handoff.md into a handoff for all and prints the view, then this session's handoffs, as
+        additionalContext
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
         UserPromptSubmit: refreshes this session's seen and custom name
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
@@ -54,7 +55,7 @@ SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end")
-HANDOFF = re.compile(r"^---\nscope: (.*)\nfrom: (.*)\nat: (.*)\n---\n(.*)\Z", re.S)
+HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
 
 
 def thresholds(criteria=CRITERIA):
@@ -188,12 +189,29 @@ def prune(workspace, now, age):
             _unlink(path)
 
 
+def migrate(workspace):
+    """Move <workspace>/handoff.md, unless empty, into a handoff for all from `migrated` at its mtime, named by that
+    mtime so a rerun after an interruption only removes it. The caller holds the lock."""
+    folder, old = _folder(workspace) / "handoffs", _folder(workspace).parent / "handoff.md"
+    try:
+        body, mtime = old.read_bytes().decode(), old.stat().st_mtime
+    except (OSError, UnicodeDecodeError):
+        return
+    at = datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc)
+    name = f"{at:%Y%m%dT%H%M%SZ}-all+migrated.md"
+    if _text(body) and not (folder / name).exists() and not (folder / "taken" / name).exists():
+        _put(folder / name, f"---\nscope: all\nfrom: migrated\nat: {at.isoformat()}\n---\n{body}")
+    _unlink(old)
+
+
 def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limits=None):
-    """Register or refresh the session, keeping its claims, after pruning; a name, when given, is its custom name."""
+    """Register or refresh the session, keeping its claims, after pruning and migrating; a name, when given, is its
+    custom name."""
     now, limits = _utc(now), limits or thresholds()
     path = _path(workspace, session_id, ".json")
     with reserve_id.workspace_lock(path.parent.parent, wait):
         prune(workspace, now, limits["prune"])
+        migrate(workspace)
         presence = _read(path) or {"id": session_id, "started": now.isoformat(), "projects": [], "items": []}
         presence.update(cwd=str(cwd), seen=now.isoformat())
         if name:
@@ -438,6 +456,27 @@ def take_handoff(name, now=None, workspace=None, wait=None):
     return m[4] if m else text
 
 
+def handoff_block(workspace, me, room):
+    """The handoffs `handoffs(workspace, me)` returns, one line each, cut to room characters with a +N more line; only
+    that line when no handoff fits, and empty when it doesn't fit either."""
+    found = handoffs(workspace, me)
+    lines = [f"- {h['file']}: {h['scope']}, from {h['from']}, at {h['at']}" for h in found]
+    for k in range(len(lines), -1, -1):
+        more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py handoff list"] if k < len(lines) else []
+        out = "\n".join((["Handoffs:", *lines[:k]] if k else []) + more)
+        if len(out) <= room:
+            return out
+    return ""
+
+
+def start_view(workspace, me, now=None, limits=None):
+    """The sessions block as `render` cuts it, then the handoff block in what is left of the view budget."""
+    limits = limits or thresholds()
+    view = render(workspace, me, now, limits)
+    handoff = handoff_block(workspace, me, limits["budget"] - len(view) - bool(view))
+    return "\n".join(b for b in (view, handoff) if b)
+
+
 def handoff_cli(argv):
     p = argparse.ArgumentParser(prog="sessions.py handoff", description="Per-file handoffs between sessions")
     p.add_argument("action", choices=("write", "list", "take"))
@@ -488,7 +527,7 @@ def hook(command, data, arg=None, workspace=None):
         prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
         return ""
     start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
-    view = render(workspace, sid, limits=limits)
+    view = start_view(workspace, sid, limits=limits)
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": view}}) if view \
         else ""
 
