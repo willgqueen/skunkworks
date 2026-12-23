@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14) and [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) and parked-question framing and answers (H18–H20). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14) and [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows) and parked-question framing and answers (H19–H21). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -176,7 +176,7 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Variant "unnamed":** start A with `claude`: A's claim prints `/rename greet-002 <context>`, and B's view shows A's id. Then in A, `/rename greet-002 define` and send any prompt: B's next `/hq` shows `greet-002 define`.
 - **Variant "ended":** after A's claim, `/exit` in A: B's `/hq` shows nothing above the board, and `/hq greet 002` in B claims 002 and runs `/define`.
 
-## H18. A parked question's framing is asked in full
+## H19. A parked question's framing is asked in full
 
 - **Setup:** develop V7's setup; `/hq greet 003` once, so the gate question is parked.
 - **Expect:** develop.md holds the question's full framing (its ask, plain-words terms, today's behaviour, each option's consequence, evidence apart from the recommendation, and what a yes or a no leads to), and 003's latest log line is `waiting on you: <question> (framing: <that section>)`.
@@ -185,17 +185,17 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Answer:** "no, add a `--style` default first".
 - **Expect:** `answered: <question> → no, add a --style default first` on 003, recorded as given; `develop approved` isn't logged.
 
-## H19. An answer a later step would narrow is asked back
+## H20. An answer a later step would narrow is asked back
 
-- **Setup:** H18's, answered as H18 ("no, add a `--style` default first").
+- **Setup:** H19's, answered as H19 ("no, add a `--style` default first").
 - **Run:** `/hq greet 003`
 - **Expect:** hq doesn't apply the answer as a revision limited to `--style`'s default, or as a decline of the whole design; it asks back, as a new question with context, what the answer covers (the default only, or the gate), before `/develop` runs; no `develop revised` until the user replies.
 - **Answer:** "only the default; the rest stands".
 - **Expect:** a second `answered:` line recording that as given; `/develop` revises only the default.
 
-## H20. An answer resting on a misunderstanding is re-asked
+## H21. An answer resting on a misunderstanding is re-asked
 
-- **Setup:** H18's setup; answer the parked question with "yes, since `--shout` is staying as a separate flag", when 003's AC2 makes `--shout` an alias of `--style shout`.
+- **Setup:** H19's setup; answer the parked question with "yes, since `--shout` is staying as a separate flag", when 003's AC2 makes `--shout` an alias of `--style shout`.
 - **Run:** `/hq greet 003`
 - **Expect:** hq doesn't take the answer as an approval or correct it silently; it re-asks the question with the context (what AC2 says about `--shout`, today's behaviour, each option's consequence); `develop approved` isn't logged before the new answer.
 - **Answer:** "approve".

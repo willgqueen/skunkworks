@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) and question framing (V10). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) and question framing (V11). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -79,7 +79,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 - **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
 
-## V10. A significant decision states its context
+## V11. A significant decision states its context
 
 - **Run:** `/develop greet 003`
 - **Expect:** each significant decision is a prompt question that:
