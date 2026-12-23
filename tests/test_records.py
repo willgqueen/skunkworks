@@ -560,7 +560,8 @@ class Lint(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(records.main(["lint"]), 0)
-            self.assertEqual(records.main(["lint", "--registry", str(self.dir / "bad.md")]), 1)
+            with mock.patch.object(records, "ROOT", self.dir):
+                self.assertEqual(records.main(["lint", "--registry", str(self.dir / "bad.md")]), 1)
         self.assertEqual(out.getvalue().splitlines()[0], "records lint: 0 problems")
         self.assertEqual(out.getvalue().splitlines()[-1], "records lint: 1 problems")
 

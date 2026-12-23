@@ -9,13 +9,13 @@ The control center for orchestrating software work (ideation → planning → ar
 - `.claude/hooks/`: the guard hook and its MCP allowlist (subagents can't act outward), and the agent-launch hook (denies model-policy slips, reminds otherwise)
 - `.claude/settings.json`: project settings, including access to the folder that holds this repo (`~/repos`)
 - `templates/workspace/`: templates for workspace files
-- `scripts/`: python3 scripts (board, ledger, review manifests, review plan, review status, item id reservation, shared records, status line, session check, session board, docs check, skills lint, leak check, test runner, test sandbox, viewer and its page in `scripts/viewer/`)
+- `scripts/`: python3 scripts (board, ledger, review manifests, review plan, review status, item id reservation, shared records, agent log, status line, session check, session board, docs check, skills lint, leak check, test runner, test sandbox, viewer and its page in `scripts/viewer/`)
 - `tests/`: unit tests, fixtures and skill scenarios ([docs/testing.md](docs/testing.md))
 - `.github/workflows/`, `ci/templates/`, `renovate.json`: the shared CI workflows, caller templates and Renovate config (docs/ci.md)
 - `templates/repo/`: templates for what goes into target repos (commit messages, PR descriptions)
 - `docs/process.md`: the method (phases, gates, sizing, shared phase skill steps, parallel sessions)
 - `docs/criteria.md`: every condition skills branch on, with calibration rules
-- `docs/agents.md`: the agent roster, parallelism, the guard on subagents and the agent-launch checks
+- `docs/agents.md`: the agent roster, parallelism, briefs and reports, the guard on subagents and the agent-launch checks
 - `docs/workspace.md`: the workspace layout, records and log vocabulary
 - `docs/skills.md`: every skill, its arguments and the skills it calls
 - `docs/how-to.md`: recipes for common tasks

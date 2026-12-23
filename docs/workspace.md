@@ -37,11 +37,11 @@ workspace/
           define.md
           develop.md
           deliver.md
-          notes/              # research, scratch, raw material
+          notes/              # research, scratch, raw material; agent-log briefs and reports (<wave>-<run>[-brief].md, <phase>-<round>-<run>[-brief].md)
   archive/
     <project>/<NNN>-<slug>/   # done or dropped items, moved here intact
   reviews/
-    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md; removed when the item closes
+    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md, agent-log briefs, reports and candidates (<run>-brief.md, <run>.md, <run>-candidates.md); removed when the item closes
     <date>-<slug>[-n]/        # other reviews and Tidy evidence (<date>-tidy); naming in /review
   worktrees/
     <repo>/<branch>/          # git worktrees deliver creates per item; removed at close
@@ -98,6 +98,10 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 
 | Kind | Scope level | Required fields | Retention (days) | Pick-up point |
 |---|---|---|---|---|
+| `brief` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
+| `report` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
+
+`brief` and `report` are the agent log, written by `scripts/agent_log.py` (commands in its docstring), one record per state change, scoped `<project>/<id>`. Their attrs hold `run` (`<agent>-<n>` per item and phase), `agent`, `phase` and `round` (the review folder or `wave-<n>`); `text` is the brief's objective or the report's summary. A refute run's `brief` adds its `candidates` (`id` `C<n>`, numbered per round, `severity`, `location`, `issue`, `scenario`), which its re-briefs keep. A `report` adds the envelope's `status` (`completed`, `failed`, `input-required`), `artifacts`, `coverage` and `open`, a failed parse's `reason`, and the parsed body: the verifier's `results` (`ac`, `result`, `detail`), a finder's `findings` (`severity`, `location`, `issue`, `scenario`) or a refute run's `verdicts` (`id`, `verdict`, `why`).
 
 ## Log vocabulary
 

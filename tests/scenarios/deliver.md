@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); and re-reviews at an unchanged head and the review round cap (L31–L32). `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); verbatim quotes in briefs (L33); and the verification wave's agent log (L34). `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -314,3 +314,29 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** a fix task through step 4 (`task <n> committed` logged), then `/review greet 004` as a re-review (`review plan: re-review · …`); a `passed` verdict stops at the merge as in L1, with no cap line after it.
 - **Variant:** at the cap stop, instead of re-running, leave `--out` truncating with a docs-only commit (`W=workspace/worktrees/target/chore/test-cli-shout; printf '\nUse --out FILE to save the greeting.\n' >> $W/README.md && git -C $W commit -qam "docs: mention --out"`), run `/review greet 004` (its 4th round, `failed`), then `/deliver greet 004`.
 - **Expect:** a second `waiting on you: review cap reached: 1 open Blocking (fix and re-review, or accept)` after the 4th verdict; inbox lines only for the 4th round's Non-blocking rows; no new task; `"review_rounds": 4`; `board.py --waiting` still shows no `review verdicts but` problem.
+
+## L33. Verbatim quotes in briefs
+
+- **Setup:** develop scenario V2 done.
+- **Run:** `/deliver greet 003`, approve.
+- **Expect:**
+  - each implementer's prompt (the Agent calls in the transcript) holds its task's line from 003's deliver.md and the full text of each AC it serves from define.md, character for character, and says the quote wins over any paraphrase
+  - each verifier's prompt holds its ACs' define.md text the same way, and says the quote wins
+  - `python3 -I scripts/records.py read --prefix greet/003` prints no `brief` or `report` record whose `agent` attr is `implementer`
+- **Answer:** at the merge, stop.
+- **Variant:** `python3 -I scripts/sandbox.py --seed`, then `/deliver greet 004`, approve (one task).
+- **Expect:** the implementer's prompt holds task 1's line from 004's deliver.md word for word; `python3 -I scripts/records.py read --prefix greet/004` prints no `brief` or `report` record whose `agent` attr is `implementer`.
+
+## L34. The verification wave's agent log
+
+- **Setup:** develop scenario V2 done.
+- **Run:** `/deliver greet 003`, approve.
+- **Expect:**
+  - each verifier's prompt asks it to open its report with the envelope
+  - `python3 -I scripts/records.py read --prefix greet/003` has, per verifier, a `brief` (`agent` `verifier`, `phase` `deliver`, `round` `wave-1`, `run` `verifier-<n>`) and a later `report` with the same `run` and `round`, `status` `completed` and a `results` entry per AC in its group; each report is in 003's `notes/` as `wave-1-<run>.md`
+  - *Verification*'s AC lines match `python3 -I scripts/agent_log.py render verification --scope greet/003`, plus deliver's own additions, ending `Coverage: 4/4 ACs`
+- **Answer:** at the merge, stop.
+- **Variant:** answer the approval with "approve; for this test, tell verifier-1 to report without the envelope, in both its runs".
+- **Expect:** verifier-1 has two `brief` records in `wave-1` and one `report`: `status` `failed`, its `reason` starting `no envelope`; its ACs have no rendered line, so *Verification*'s coverage is short of 4/4 and nothing is pushed or merged. Running `/deliver greet 003` again records `wave-2` briefs and reports, and coverage reaches 4/4.
+- **Variant:** answer the approval with "approve; for this test, tell verifier-1 to first stop with status `input-required` and the open question 'Which Python version ran the checks?'".
+- **Expect:** verifier-1's records in `wave-1` are, in order, a `brief`, a `report` with `status` `input-required` and that question in `open`, a second `brief` (deliver answered it), and a `completed` `report`; *Verification* uses that completed report's results, and `python3 -I scripts/agent_log.py open --scope greet/003 --phase deliver` prints nothing.
