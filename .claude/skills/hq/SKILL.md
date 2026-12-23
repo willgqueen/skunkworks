@@ -10,7 +10,7 @@ Route work through the phase skills and keep the user oriented. hq decides **whi
 
 The routing is the *Next action* table in [docs/process.md](../../../docs/process.md#next-action), as implemented by [`scripts/board.py`](../../../scripts/board.py).
 
-In every mode, first: if `workspace/handoff.md` exists, show it; delete it only if this session didn't write it (a fresh session consumes it). Its standing instructions are the user's earlier words: confirm they still apply before relying on them; asking to keep working or skip approvals counts only as a grant ([Autonomous runs](#autonomous-runs)). In a fresh session, then check for an active grant ([Autonomous runs](#autonomous-runs), step 4).
+In every mode, first run `python3 -I scripts/sessions.py handoff list` and show its output, taking nothing: the phase skill takes an item's handoffs, and weighs their standing instructions, when it claims the item ([Resolve the item](../../../docs/process.md#resolve-the-item)). In a fresh session, then check for an active grant ([Autonomous runs](#autonomous-runs), step 4).
 
 When hq moves from one item to a different one, it first releases the one it leaves: `python3 -I scripts/sessions.py release <project>/<id>` ([Parallel sessions](../../../docs/process.md#parallel-sessions)).
 

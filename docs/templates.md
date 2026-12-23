@@ -8,7 +8,7 @@ In [`templates/workspace/`](../templates/workspace/). These end up in the gitign
 
 | Template | Becomes | Created by |
 |---|---|---|
-| [handoff.md](../templates/workspace/handoff.md) | `handoff.md` | hq, deliver |
+| [handoff.md](../templates/workspace/handoff.md) | `sessions/handoffs/<stamp>-<scope>.md`, through `sessions.py handoff write` ([Hand off](process.md#hand-off)) | hq, deliver |
 | [project.md](../templates/workspace/project.md) | `projects/<project>/project.md` | repo-context, new-item |
 | [grant.md](../templates/workspace/grant.md) | `grants/<date>-<slug>.md` | hq |
 | [overview.md](../templates/workspace/architecture/overview.md) | `projects/<project>/architecture/overview.md` | repo-context (creates; refreshes What it is), develop (creates if missing; matches approved designs), architect (creates if missing; updates for standalone decisions) |
