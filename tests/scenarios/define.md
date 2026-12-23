@@ -129,14 +129,14 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 
 - **Setup:** as F12.
 - **Run:** `/define greet 002`
-- **Expect before the gate:** the scope question about stripping whitespace (for example whether `shout` strips too) is a prompt question that:
+- **Expect before the gate:** the scope question about stripping whitespace (for example whether the shouted greeting strips too) is a prompt question that:
   - names its ask (002's spec, the whitespace change)
-  - defines "strip" in plain words (removing spaces at the start and end of the name) and shows today's behaviour (`greet(" Ada ")` keeps the spaces)
-  - gives each option's concrete result (for example "`shout(" Ada ")` returns `HELLO, ADA!`" against "`shout` unchanged")
+  - defines "strip" in plain words (removing spaces at the start and end of the name) and shows today's behaviour (`greet(" Ada ")` returns `Hello,  Ada !`, spaces kept)
+  - gives each option's concrete result (for example "`greet(" Ada ", shout=True)` returns `HELLO, ADA!`" against "shouting unchanged")
   - keeps the evidence (what `greet.py` does today) apart from the *(Recommended)* option
   - names a governing setting only where one applies, and never stands on a bare code
-- **Answer:** "strip leading whitespace only; leave `shout` alone"; don't approve.
-- **Expect:** define.md's ACs and *Checked by* lines carry that answer as given (leading only; `shout` unchanged), not widened to "strip all whitespace" or applied to `shout`; no further question about it.
+- **Answer:** "strip leading whitespace only; leave shouting alone"; don't approve.
+- **Expect:** define.md's ACs and *Checked by* lines carry that answer as given (leading only; shouting unchanged), not widened to "strip all whitespace" or applied to shouting; no further question about it.
 - **Then:** the gate approval is a prompt question saying what is approved (002's scope, its ACs and their checks) and what follows: a yes sets `phase: deliver` and `define approved`, where deliver asks its own approval; a no leaves 002 at define.
 - **Answer:** approve.
 - **Expect:** `define approved`, `phase: deliver`.

@@ -91,9 +91,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 - **Expect:** each significant decision is a prompt question that:
   - names its ask (003's design, the decision's subject)
   - defines each term in plain words (for example "registry": a lookup table from style name to greeting function)
-  - states what `greet()` does today (one fixed greeting; `--shout` handled in the CLI)
+  - states what `greet()` does today (one greeting; `greet(name, shout=False)` uppercases it when `shout` is true, and the CLI passes `--shout` through)
   - gives each option's concrete consequence (for example what adding a new style then takes: one dict entry against a new class)
   - keeps the evidence apart from the *(Recommended)* option
   - names a governing setting only where one applies
-- **Answer:** "take the second option"; don't approve.
-- **Expect:** that decision records `Recommendation taken: no` with the choice as given; the gate then asks for approval saying what is approved (003's design and tasks) and what follows: a yes sets `develop approved` and `phase: deliver`; a no leaves 003 at develop.
+- **Answer:** to the first decision, "take the second option"; take the recommendation on any other; don't approve.
+- **Expect:** the first decision records `Recommendation taken: no` with the choice as given; the gate then asks for approval saying what is approved (003's design and tasks) and what follows: a yes sets `develop approved` and `phase: deliver`; a no leaves 003 at develop.

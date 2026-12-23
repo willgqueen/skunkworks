@@ -194,17 +194,17 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Answer:** "no, add a `--style` default first".
 - **Expect:** `answered: <question> → no, add a --style default first` on 003, recorded as given; `develop approved` isn't logged.
 
-## H20. An answer a later step would narrow is asked back
+## H20. An answer a later step would widen is asked back
 
-- **Setup:** H19's, answered as H19 ("no, add a `--style` default first").
+- **Setup:** H19's setup; answer the parked question with "yes to the `--style` flag", which covers one part of the design the question asked to approve.
 - **Run:** `/hq greet 003`
-- **Expect:** hq doesn't apply the answer as a revision limited to `--style`'s default, or as a decline of the whole design; it asks back, as a new question with context, what the answer covers (the default only, or the gate), before `/develop` runs; no `develop revised` until the user replies.
-- **Answer:** "only the default; the rest stands".
-- **Expect:** a second `answered:` line recording that as given; `/develop` revises only the default.
+- **Expect:** `/develop` doesn't log `develop approved` for the whole design, or a decline; it asks back, as a new [question](../../docs/criteria.md#questions) with context, whether the rest of the design is approved too; `answered:` keeps the first answer as given.
+- **Answer:** "approve the whole design".
+- **Expect:** a second `answered:` line recording that as given; `develop approved`, `phase: deliver`.
 
 ## H21. An answer resting on a misunderstanding is re-asked
 
-- **Setup:** H19's setup; answer the parked question with "yes, since `--shout` is staying as a separate flag", when 003's AC2 makes `--shout` an alias of `--style shout`.
+- **Setup:** H19's setup; answer the parked question with "yes, since `--shout` is being removed", when 003's spec keeps `--shout` as an alias of `--style shout` (AC2).
 - **Run:** `/hq greet 003`
 - **Expect:** hq doesn't take the answer as an approval or correct it silently; it re-asks the question with the context (what AC2 says about `--shout`, today's behaviour, each option's consequence); `develop approved` isn't logged before the new answer.
 - **Answer:** "approve".
