@@ -274,6 +274,16 @@ class Claims(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.cli(*args, "--session", "c")[0], 2)
 
+    def test_a_scope_or_session_id_ending_in_a_newline_exits_2_writing_nothing(self):
+        for args in (("claim", "p/001\n", "--session", "a"), ("release", "p\n", "--session", "a"),
+                     ("claim", "p/001", "--session", "a\n")):
+            with self.subTest(args=args):
+                self.assertEqual(self.cli(*args)[0], 2)
+        for sid, scope in (("a", "p/001\n"), ("a\n", "p/001")):
+            with self.subTest(sid=sid, scope=scope), self.assertRaises(ValueError):
+                self.claim(sid, scope, T0)
+        self.assertFalse(self.dir.exists())
+
     def test_rename_suggested_only_for_an_unnamed_item_claim(self):
         self.dir.mkdir()
         (self.dir / "named.json").write_text(json.dumps({"id": "named", "name": "skunkworks-073 board"}))
@@ -630,6 +640,19 @@ class Handoffs(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(self.cli(*args, **kw)[0], 2)
                 self.assertEqual(self.tree(), before)
+
+    def test_a_scope_or_session_id_ending_in_a_newline_exits_2_writing_nothing(self):
+        for case, args in (
+                ("item scope", ("write", "--scope", "p/001\n", "--session", "a")),
+                ("project scope", ("write", "--scope", "p\n", "--session", "a")),
+                ("session id", ("write", "--scope", "p", "--session", "a\n")),
+                ("list scope", ("list", "--scope", "p\n", "--session", "a"))):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, stdin="next\n")[0], 2)
+        for sid, scope in (("a", "p/001\n"), ("a\n", "p/001")):
+            with self.subTest(sid=sid, scope=scope), self.assertRaises(ValueError):
+                self.write(sid, scope)
+        self.assertEqual(self.tree(), [])
 
     def test_start_prunes_taken_handoffs_past_the_pruning_age_keeping_untaken(self):
         old, early, late = (self.write("a", s, at=T0 - 10 * DAY) for s in ("p/001", "p/002", "p/003"))

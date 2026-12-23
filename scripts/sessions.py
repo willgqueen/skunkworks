@@ -51,8 +51,8 @@ import reserve_id  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRITERIA = ROOT / "docs/criteria.md"
 DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25, "pruning": 1}
-SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
-SCOPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?$")
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end")
 HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
@@ -97,7 +97,7 @@ def _folder(workspace):
 
 
 def _path(workspace, sid, ext):
-    if not isinstance(sid, str) or not SESSION_ID.match(sid):
+    if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
         raise ValueError(f"bad session id {sid!r}")
     return _folder(workspace) / f"{sid}{ext}"
 
@@ -261,7 +261,7 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
     """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome. Returns
     (0, holders taken over), (3, fresh holders) or (4, stale holders); take_over moves the claim from stale holders,
     never recreating a holder's removed file."""
-    if not SCOPE.match(scope):
+    if not SCOPE.fullmatch(scope):
         raise ValueError(f"bad scope {scope!r}")
     now, limits = _utc(now), limits or thresholds()
     path = _path(workspace, session_id, ".json")
@@ -392,7 +392,7 @@ def render(workspace, me, now=None, limits=None, others=False, full=False):
 
 
 def handoff_scope(scope):
-    return isinstance(scope, str) and (scope == "all" or bool(SCOPE.match(scope)) and scope.split("/")[0] != "all")
+    return isinstance(scope, str) and (scope == "all" or bool(SCOPE.fullmatch(scope)) and scope.split("/")[0] != "all")
 
 
 def write_handoff(session_id, scope, body, now=None, workspace=None, wait=None):
@@ -560,10 +560,10 @@ def main(argv=None):
         return 0
     a = p.parse_args(argv)
     sid = session_id(arg=a.session)
-    if not sid or not SESSION_ID.match(sid):
+    if not sid or not SESSION_ID.fullmatch(sid):
         sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
         return 2
-    if (a.command in ("claim", "release")) != bool(a.scope) or (a.scope and not SCOPE.match(a.scope)):
+    if (a.command in ("claim", "release")) != bool(a.scope) or (a.scope and not SCOPE.fullmatch(a.scope)):
         sys.stderr.write(f"sessions: bad or missing scope {a.scope!r}\n")
         return 2
     workspace = a.workspace or board.find_workspace()
