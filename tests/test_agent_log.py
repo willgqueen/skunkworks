@@ -214,12 +214,16 @@ class Report(Log):
 
     def test_retry_records_bad_report_as_failed_with_reason(self):
         self.brief()
-        reason = "no envelope: the report doesn't open with a ```json block"
-        self.assertEqual(self.report("AC1: verified: ok\n", retry=True), ("failed", reason))
-        rec = self.latest()
-        self.assertEqual(rec["text"], f"failed: {reason}")
-        self.assertEqual({k: rec["attrs"][k] for k in ("run", "status", "reason")},
-                         {"run": "verifier-1", "status": "failed", "reason": reason})
+        for text, reason in {
+            "AC1: verified: ok\n": "no envelope: the report doesn't open with a ```json block",
+            envelope() + "AC1 verified ok\n": "body line 1: not `AC<n>: verified|failed|pending: <detail>`",
+        }.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.report(text, retry=True), ("failed", reason))
+                rec = self.latest()
+                self.assertEqual((rec["kind"], rec["text"]), ("report", f"failed: {reason}"))
+                self.assertEqual({k: rec["attrs"][k] for k in ("run", "status", "reason")},
+                                 {"run": "verifier-1", "status": "failed", "reason": reason})
 
     def test_report_without_brief_refused(self):
         with self.assertRaisesRegex(ValueError, "no brief for run 'verifier-1'"):
