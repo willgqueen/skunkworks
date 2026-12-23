@@ -32,7 +32,7 @@ Check its output against [decision-matrix.md](../../../docs/architecture/decisio
 
 ## 4. Check facts
 
-Give the *Facts to check* to `researcher` agents: one per option that has facts, each shared fact to only one of them. Run them in parallel within the [cap](../../../docs/criteria.md#agents-and-parallelism), applying the model policy. Each fact comes back with "checked <date> at <URL>" or is marked **unverified**, never stated from recall ([guide](../../../docs/architecture/language-and-framework-selection.md#check-facts-live-never-recall-them)). Check each researcher's *Coverage* line; any fact it doesn't account for is **unverified**.
+Give the *Facts to check* to `researcher` agents: one per option that has facts, each shared fact to only one of them. Brief each in the [outline](../../../docs/agents.md#brief-outline), its *Report format* asking for the [envelope](../../../docs/agents.md#report-envelope); with an item, record the wave per [Recording a fan-out step](../../../docs/agents.md#recording-a-fan-out-step) with `--phase develop` (standalone records nothing). Run them in parallel within the [cap](../../../docs/criteria.md#agents-and-parallelism), applying the model policy. Each fact comes back with "checked <date> at <URL>" or is marked **unverified**, never stated from recall ([guide](../../../docs/architecture/language-and-framework-selection.md#check-facts-live-never-recall-them)). Check each researcher's *Coverage* line; any fact it doesn't account for is **unverified**.
 
 Correct the matrix from the results: rescore what a checked fact changes, keep each unverified fact's mark on the score it affects, and re-run the sensitivity check and the recommendation if anything moved.
 

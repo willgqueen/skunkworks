@@ -30,6 +30,37 @@ Skills fan work out to parallel agents only when the [fan-out rule](criteria.md#
 
 Agents started from the main session run in the background, and their results come back as notifications. The main session merges the results and owns every gate.
 
+## Briefs and reports
+
+### Brief outline
+
+A brief to `verifier`, `reviewer` or `researcher` has these parts, which each agent's `## You receive` names:
+- **Objective:** the one job.
+- **Inputs:** the paths, check output and other material it works from.
+- **Plan excerpts:** the plan text the job serves (tasks, ACs, decisions), quoted verbatim; the quote wins over any paraphrase.
+- **Boundaries:** limits beyond the agent's own *Rules*, such as files or questions out of scope.
+- **Report format:** the agent's `## Report`, and whether to open it with the envelope.
+
+### Report envelope
+
+Briefs to those three agents in the fan-out steps in [Parallelism](#parallelism), and review's refute run, ask for the envelope; other briefs don't. The report then opens with a fenced `json` block holding exactly these fields, before the agent's own body, which [`agent_log.py`](../scripts/agent_log.py) parses too:
+- `status`: `completed`, `failed`, or `input-required` (stopped on the questions in `open`)
+- `summary`: a non-empty one-line summary
+- `artifacts`: a list of the paths it produced or relied on
+- `coverage`: a string, such as `3/3 ACs`
+- `open`: a list of questions for the main session
+
+```json
+{"status": "completed", "summary": "AC1 and AC2 verified", "artifacts": [], "coverage": "2/2 ACs", "open": []}
+```
+
+### Recording a fan-out step
+
+For an item, every run whose brief asks for the envelope is recorded in the agent log with [`agent_log.py`](../scripts/agent_log.py) (`--scope <project>/<id>`). Single spawns, Explore and Plan agents, and runs without an item (a review without one, a standalone `/architect`, hq tidy's research) record nothing. deliver and review give their own steps; the others:
+- **At each spawn:** write the objective with the Write tool to the item's `notes/<phase>-<round>-<run>-brief.md` and run `brief --run <agent>-<n> --agent <agent> --phase <phase> --round wave-<n> --text-file <path>`, the run's `<n>` new in the item's phase and the wave one past the item's last in it.
+- **Each report:** write it with the Write tool to the item's `notes/<phase>-<round>-<run>.md` and run `report --run <run> --file <path>`. On exit 3, re-run that agent once (its `brief` recorded again, same run and round) and pass the new report with `--retry`; a second bad one is recorded `failed`, which the step handles by its own failure rule (for research, a coverage gap).
+- **Before using the wave:** wait for the runs `open --phase <phase>` prints as `open`. Answer each `input-required` run's questions and re-brief it; close one only the user can answer (`close --run <run> --abandoned`) and ask its questions per [Park or ask](process.md#park-or-ask). Re-brief a `stalled` run, or close it the same way; a closed run counts as failed.
+
 ## Safety: subagents can't act outward
 
 [`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):

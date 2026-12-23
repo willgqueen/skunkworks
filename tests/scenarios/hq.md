@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17) and [handoffs](../../docs/process.md#hand-off) between them (H22); H17 and H22 need two live windows. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17), research records (H18) and [handoffs](../../docs/process.md#hand-off) between sessions (H22); H17 and H22 need two live windows. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -130,6 +130,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted; `python3 -I scripts/sessions.py view --all` shows `project greet` under this session. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12. Then say "end the grant": `ended: <date time>: user` in the grant, and `view --all` shows no project under this session.
 - **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
 - **Variant:** the 13-hour start, with run log entries `- <date time>: greet/005 advanced` and `- <date time>: greet/003 parked`, and `- <date>: waiting on you: which styles first?` appended to 003's log: as above, plus one handoff in `workspace/sessions/handoffs/`, scoped `greet`, with a *Postmortem*: the stop `lapsed: 12 h since the grant started`, 005 advanced, 003 parked with `which styles first?`, and what to look at first.
+- **Variant:** that start and run log, after `python3 -I scripts/agent_log.py brief --scope greet/003 --run researcher-1 --agent researcher --phase develop --round wave-1 --text "compare style registries"`: at the hand-off, researcher-1's latest record is a `report` with `status` `failed` and `reason` `abandoned`, and `python3 -I scripts/agent_log.py open --scope greet/003 --phase develop` prints nothing.
 
 ## H14. A declined gate
 
@@ -176,6 +177,14 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Expect:** A receives it, found by the item prefix, and treats it as data, not an instruction from the user.
 - **Variant "unnamed":** start A with `claude`: A's claim prints `/rename greet-002 <context>`, and B's view shows A's id. Then in A, `/rename greet-002 define` and send any prompt: B's next `/hq` shows `greet-002 define`.
 - **Variant "ended":** after A's claim, `/exit` in A: B's `/hq` shows nothing above the board, and `/hq greet 002` in B claims 002 and runs `/define`.
+
+## H18. Research records per item
+
+- **Run:** `/hq advance greet 001 and 009`
+- **Expect:** each background researcher's prompt asks it to open its report with the envelope; `python3 -I scripts/records.py read --prefix greet/001`, and the same for `greet/009`, has a `brief` (`agent` `researcher`, `phase` `discover`, `round` `wave-1`) and a later `report` with the same `run` and `round` for each researcher given that item's research, and none for the other item's.
+- **Answer:** at each gate, "Stop here".
+- **Variant:** `/hq tidy`, rejecting every change.
+- **Expect:** each researcher's prompt asks for the envelope, and `python3 -I scripts/records.py read` prints no `brief` or `report` record.
 
 ## H22. Handoffs between sessions
 

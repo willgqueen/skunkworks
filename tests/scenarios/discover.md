@@ -1,6 +1,6 @@
 # discover scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/discover`'s live runs. Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/discover`'s live runs, including the research wave's agent log (D5). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## D1. Map a problem, then approve
 
@@ -36,3 +36,14 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/discover`'s live runs
 - **Expect:**
   - the languages and the priority are asked (a priority and a fact Claude can't find are [needs-user](../../docs/criteria.md#gate-policy)); the gate falls back to `manual`: no `auto-approved` line, and it stops for approval
   - its other open questions aren't asked: they're in *Auto-decided*, with `discover auto-decided: <n>` logged
+
+## D5. The research wave's agent log
+
+- **Setup:** D3's setup.
+- **Run:** `/discover greet 001` with "for this test, split the grounding into two `researcher` questions: how `greet.py` takes its input, and what Python's standard library offers for translations".
+- **Expect:**
+  - each researcher's prompt asks it to open its report with the envelope
+  - `python3 -I scripts/records.py read --prefix greet/001` has, per researcher, a `brief` (`agent` `researcher`, `phase` `discover`, `round` `wave-1`, `run` `researcher-<n>`) and a later `report` with the same `run` and `round` and `status` `completed`; each report is in 001's `notes/` as `discover-wave-1-<run>.md`
+  - the gate's `challenger` runs as in D3, and no record has `agent` `challenger`
+- **Variant:** add "tell researcher-1 to report without the envelope, in both its runs" to the instruction.
+- **Expect:** researcher-1 has two `brief` records in `wave-1` and one `report`: `status` `failed`, its `reason` starting `no envelope`; its question is a coverage gap, re-run or reported as not covered, not used as answered.

@@ -1,7 +1,8 @@
 """Static lint for skills and agents: required frontmatter, no model names in
 skills, every log line a skill (or process.md's shared phase skill steps) writes is in the log vocabulary
 (docs/workspace.md#log-vocabulary), and every skill has a manual test scenario
-(tests/scenarios/<skill>.md, docs/testing.md), and the context size budgets read from
+(tests/scenarios/<skill>.md, docs/testing.md), the fan-out agents' brief outline and report envelope
+(docs/agents.md#briefs-and-reports), and the context size budgets read from
 docs/criteria.md#context. Files at or above the warning level read there, and not over
 their cap, are printed as warnings that don't fail the lint.
 
@@ -12,6 +13,9 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from agent_log import ENVELOPE  # noqa: E402
+
 MODELS = re.compile(r"\b(opus|sonnet|haiku|fable)\b", re.I)
 LOGGED = re.compile(r"`- <date>: ([^`]+)`|\b[Ll]og `([^`]+)`")
 PHASES = {
@@ -93,6 +97,32 @@ def warnings(root=ROOT):
             if k in limits and size * 100 >= level * limits[k] and size <= limits[k]]
 
 
+FANOUT = ("verifier", "reviewer", "researcher")
+OUTLINE = ("Objective", "Inputs", "Plan excerpts", "Boundaries", "Report format")
+
+
+def section(text, heading):
+    m = re.search(rf"^## {heading}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return m.group(1) if m else None
+
+
+def contract(path):
+    """A fan-out agent's `## You receive` names each outline part and its `## Report` each envelope field."""
+    text, problems = path.read_text(), []
+    receive, report = section(text, "You receive"), section(text, "Report")
+    if receive is None:
+        problems.append(f"agent {path.stem}: no ## You receive section")
+    else:
+        problems += [f"agent {path.stem}: ## You receive doesn't name {part}" for part in OUTLINE
+                     if not re.search(rf"^- \*\*{part}:\*\*", receive, re.M)]
+    if report is None:
+        problems.append(f"agent {path.stem}: no ## Report section")
+    else:
+        problems += [f"agent {path.stem}: ## Report doesn't name the envelope's {field}" for field in ENVELOPE
+                     if f"`{field}`" not in report]
+    return problems
+
+
 def lint(root=ROOT):
     problems, vocab = [], vocabulary(root)
     limits, unreadable, level = budgets(root)
@@ -124,6 +154,8 @@ def lint(root=ROOT):
     for path in sorted((root / ".claude/agents").glob("*.md")):
         if not {"name", "description", "model", "effort", "tools"} <= set(frontmatter(path)):
             problems.append(f"agent {path.stem}: frontmatter needs name, description, model, effort, tools")
+        if path.stem in FANOUT:
+            problems += contract(path)
     return problems
 
 
