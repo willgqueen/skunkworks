@@ -54,6 +54,13 @@ Briefs to those three agents in the fan-out steps in [Parallelism](#parallelism)
 {"status": "completed", "summary": "AC1 and AC2 verified", "artifacts": [], "coverage": "2/2 ACs", "open": []}
 ```
 
+### Recording a fan-out step
+
+For an item, every run whose brief asks for the envelope is recorded in the agent log with [`agent_log.py`](../scripts/agent_log.py) (`--scope <project>/<id>`). Single spawns, Explore and Plan agents, and runs without an item (a review without one, a standalone `/architect`, hq tidy's research) record nothing. deliver and review give their own steps; the others:
+- **At each spawn:** `brief --run <agent>-<n> --agent <agent> --phase <phase> --round wave-<n> --text <objective>`, the run's `<n>` new in the item's phase and the wave one past the item's last in it.
+- **Each report:** write it with the Write tool to the item's `notes/<phase>-<round>-<run>.md` and run `report --run <run> --file <path>`. On exit 3, re-run that agent once (its `brief` recorded again, same run and round) and pass the new report with `--retry`; a second bad one is recorded `failed`, which the step handles by its own failure rule (for research, a coverage gap).
+- **Before using the wave:** wait for the runs `open --phase <phase>` prints as `open`. Answer each `input-required` run's questions and re-brief it; close one only the user can answer (`close --run <run> --abandoned`) and ask its questions per [Park or ask](process.md#park-or-ask). Re-brief a `stalled` run, or close it the same way; a closed run counts as failed.
+
 ## Safety: subagents can't act outward
 
 [`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):

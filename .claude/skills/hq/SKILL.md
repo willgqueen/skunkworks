@@ -76,7 +76,7 @@ Run when the board says calibration is due, or on request. One pass covers [cali
    - **toolkit:** contradicting or restated rules, overlapping skills or docs, unused templates or agents, verbosity
    - **backlog and hygiene:** overlapping, [stale](../../../docs/criteria.md#context) or mis-sized items; leftover worktrees; items stuck waiting
 
-   Give each researcher the full list of items or files its area covers, and check its *Coverage* line. If anything still isn't covered after the [re-run limit](../../../docs/criteria.md#complete-coverage), mark the Tidy proposal incomplete ([complete coverage](../../../docs/criteria.md#complete-coverage)).
+   Brief each researcher in the [outline](../../../docs/agents.md#brief-outline) with the full list of items or files its area covers, its *Report format* asking for the [envelope](../../../docs/agents.md#report-envelope); it runs before the Tidy item exists, so it records nothing in the [agent log](../../../docs/agents.md#recording-a-fan-out-step). Check its *Coverage* line. If anything still isn't covered after the [re-run limit](../../../docs/criteria.md#complete-coverage), mark the Tidy proposal incomplete ([complete coverage](../../../docs/criteria.md#complete-coverage)).
 2. **Propose** with **new-item**: one task item, `Tidy <date>`, listing each change (adjust, merge, prune, restructure, expand) with its evidence in its define.md.
 3. Ask the user to approve or reject each change. The Tidy item itself delivers the approved threshold changes (editing criteria.md and its calibration history). Every other approved change becomes its own item through **new-item**. The Tidy item closes when each proposal is applied, itemized or rejected; if that happens without /deliver, remove the `<date>-tidy` folder too.
 
@@ -103,7 +103,7 @@ When the user explicitly asks to skip a gate ("skip to deliver", "waive develop"
 ## Several items at once
 
 When the user asks to advance several items, gather context for the ones waiting on `claude` in parallel:
-- give each item's research to `researcher` or Explore agents in the background, within the [parallel cap and fan-out rule](../../../docs/criteria.md#agents-and-parallelism), applying the model policy
+- give each item's research to `researcher` or Explore agents in the background, within the [parallel cap and fan-out rule](../../../docs/criteria.md#agents-and-parallelism), applying the model policy; brief each researcher in the [outline](../../../docs/agents.md#brief-outline), its *Report format* asking for the [envelope](../../../docs/agents.md#report-envelope), and record the wave per [Recording a fan-out step](../../../docs/agents.md#recording-a-fan-out-step), scoped to its item, with `--phase` the item's `phase`
 - then run each item's phase skill in the main session, one at a time, passing along what the research found
 
 Drafting phase docs and every gate stay in the main session, because the phase skills ask the user questions along the way.
