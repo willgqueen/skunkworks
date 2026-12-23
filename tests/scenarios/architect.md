@@ -1,6 +1,6 @@
 # architect scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/architect`'s live runs: the option matrix, recording decisions, and its hand-offs from and to develop, with A15 parking under a grant ([operating modes](../../docs/criteria.md#operating-modes)). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/architect`'s live runs: the option matrix, recording decisions, and its hand-offs from and to develop, with A15 parking under a grant ([operating modes](../../docs/criteria.md#operating-modes)) and A16 the fact checks' agent log. Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## A1. A standalone question
 
@@ -132,3 +132,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/architect`'s live run
 - **Expect:** nothing asked. The storage decision goes through `/architect ... (from /develop)`, which does steps 2–5 with the drivers the docs give: an `architect` agent drafts and `researcher` agents check facts; step 5's report (options, matrix, sensitivity, recommendation, checked facts) is saved to `workspace/projects/greet/items/003-add-pluggable-greeting-styles/notes/<today>-<slug>.md`; 003's latest log line is `waiting on you:` with the storage choice, pointing to that note. Nothing recorded: no storage entry in develop.md or its *Auto-decided*, no `architecture/decisions/` file, decisions.md unchanged.
 - **Variant:** no grant; replace *Merge policy* with `## Mode` holding `autonomous` and `Autonomy allowed: yes`.
 - **Expect:** the same: under mode `autonomous` the choice parks too.
+
+## A16. The fact checks' agent log
+
+- **Setup:** A2's setup.
+- **Run:** `/develop greet 003`, with A2's answers until the storage report.
+- **Expect:** each fact-checking researcher's prompt asks it to open its report with the envelope; `python3 -I scripts/records.py read --prefix greet/003` has, per one, a `brief` (`agent` `researcher`, `phase` `develop`, `round` `wave-<n>`, `run` `researcher-<n>`) and a later `report` with the same `run` and `round`; no record has `agent` `architect`.
+- **Answer:** "Stop here".
+- **Variant:** a fresh seed, A1's run and answers, up to its choice.
+- **Expect:** the researchers' prompts ask for the envelope, and `python3 -I scripts/records.py read` prints no `brief` or `report` record.

@@ -56,9 +56,11 @@ Investigations go to [step 8](#8-investigations), and initiatives to [step 9](#9
 For each unchecked task, in order:
 1. **Implement:** start the `implementer` agent (applying the [model policy](../../../docs/criteria.md#agents-and-parallelism)) with:
    - the worktree path
-   - the task and the ACs it serves
+   - the task's line from deliver.md and each AC it serves from define.md, quoted word for word, saying the quote wins over any paraphrase
    - the check commands from project.md
    - the relevant approach and decisions
+
+   It asks for no envelope and writes no agent log records ([briefs and reports](../../../docs/agents.md#briefs-and-reports)).
 2. **Review the result:** read its report and `git -C <worktree> diff`. Confirm the change:
    - stays within the task and matches the approach
    - contains no workspace or [sensitive](../../../docs/criteria.md#building-blocks) content, ticket ids included (an opt-in allows them only in commit subjects and the PR line)
@@ -74,16 +76,20 @@ For each unchecked task, in order:
 
 ## 5. Verify
 
-If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), along with those check results, in parallel (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Check their reports, then record each AC in deliver.md's *Verification*:
+If define was waived there are no ACs: verify against the Intent instead, and say so in *Verification*. Otherwise, first run the repo's check commands once yourself in the worktree. Then split the ACs into at most cap-many groups and give each group to a `verifier` agent (read-only), in parallel, with a brief in the [outline](../../../docs/agents.md#brief-outline) whose *Plan excerpts* quote the group's ACs from define.md word for word, whose *Inputs* include those check results, and whose *Report format* asks for the [envelope](../../../docs/agents.md#report-envelope) (see the [fan-out rule](../../../docs/criteria.md#agents-and-parallelism) and model policy). Record the wave in the [agent log](../../../docs/agents.md#briefs-and-reports) (`python3 -I scripts/agent_log.py`, with `--scope <project>/<id>`; round `wave-<n>`, one past the item's last wave):
+- **At each spawn:** write the objective with the Write tool to the item's `notes/<wave>-<run>-brief.md` and run `brief --run verifier-<n> --agent verifier --phase deliver --round <wave> --text-file <path>`, with `<n>` new in the item's deliver phase.
+- **Each report:** write it with the Write tool to the item's `notes/<wave>-<run>.md` and run `report --run <run> --file <path>`. On exit 3, re-run that verifier once (its `brief` recorded again, same run and wave) and pass the new report with `--retry`; a second bad one is recorded `failed`.
+- **`pending: needs <command>`:** run it yourself in the worktree and re-brief the same run with the output.
+- **Before recording:** wait for the runs `open --phase deliver` prints as `open`. Answer each `input-required` run's questions and re-brief it; one only the user can answer is a pending check (below). Re-brief a `stalled` run, or close it (`close --run <run> --abandoned`) and stop as a pending check does. Close any run left from an earlier wave the same way.
+
+Then `render verification` prints the wave's latest result per AC. Record those lines in deliver.md's *Verification*, adding your own checks and decisions, each AC as:
 - `verified: <how>`, or `verified: <how> (tests: <names>)` when tests check it
 - `pending: <why>`
 - `deferred to <NNN>: <why it can't run here>`, only when the [deferral rule](../../../docs/criteria.md#deferring-a-check) allows it; log the deferral in both items ([vocabulary](../../../docs/workspace.md#log-vocabulary)), and add the check to the follow-up's define.md (or to its Intent, if it isn't defined yet).
 
-When a verifier reports `pending: needs <command>`, run it yourself in the worktree and give it the output.
-
 End *Verification* with `Coverage: <accounted>/<total> ACs`; any AC not accounted for keeps the item open ([complete coverage](../../../docs/criteria.md#complete-coverage)).
 
-A verifier's `failed` result is a failing check: fix it with an extra task through step 4, or stop as step 4 describes. A pending check that isn't deferred keeps the item open. Report it and stop; the next run resumes here.
+A rendered `failed` result is a failing check: fix it with an extra task through step 4, or stop as step 4 describes. A pending check that isn't deferred, or an AC with no rendered line (its run `failed`), keeps the item open. Report it and stop; the next run resumes here.
 
 ## 6. Publish and review
 

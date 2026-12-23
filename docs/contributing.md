@@ -25,7 +25,7 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 ## Adding or changing an agent
 
-1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit.
+1. Create or edit `.claude/agents/<name>.md` with `name`, `description`, `model`, `effort` and `tools`. Read-only roles get no Write or Edit. `verifier`, `reviewer` and `researcher` also follow the [brief outline and report envelope](agents.md#briefs-and-reports), which `lint_skills.py` checks.
 2. Add or update its row in the [roster](agents.md#roster), with the skills that call it under *Called by*.
 3. Skills refer to the agent by name.
 
@@ -44,7 +44,7 @@ Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows
 When a file would breach its [size cap](criteria.md#context), condense it: cut its text (this isn't backlog consolidation). A condition stays in criteria.md, its single source, even where it's restated. Audit every entry, recording the evidence with the change's planning notes, not in the repo:
 
 1. **Inventory.** Tag every entry as a condition, threshold, definition, procedure, rationale or example; record coverage n/n.
-2. **Script-read phrases.** Freeze the phrases `scripts/board.py`, `ledger.py`, `lint_skills.py`, `review_plan.py` and `statusline.py` read by regex; record checks showing no `can't read`.
+2. **Script-read phrases.** Freeze the phrases `scripts/board.py`, `ledger.py`, `agent_log.py`, `lint_skills.py`, `review_plan.py` and `statusline.py` read by regex; record checks showing no `can't read`.
 3. **Inbound links.** Read each link into a changed entry and confirm its target still answers what the linker needs; the docs check alone isn't enough.
 4. **Restatement.** Record each pair (file:line ↔ file:line) and the copy chosen as source.
 5. **Misplacement.** Record each move, its destination and that destination's cap headroom.

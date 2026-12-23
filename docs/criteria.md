@@ -110,17 +110,17 @@ Kind is the type of work, regardless of size.
 
 ### Questions
 
-Every question put to the user, approvals and offers included, goes through the prompt, at most four at a time; one question covers one ask. A decision or gap offers 2–3 options with trade-offs, the recommended first, marked *(Recommended)*. Each question states, where they apply:
+Every question to the user, approvals and offers included, goes through the prompt, at most four at a time; one question covers one ask. A decision or gap offers 2–3 options with trade-offs, the recommended first, marked *(Recommended)*. Each question states, where they apply:
 - the ask it belongs to
-- each domain term or code in plain words: a code or term such as a ticket id or "gray band" never stands alone
+- each domain term or code in plain words; none, such as a ticket id or "gray band", stands alone
 - what the system does today
 - each option's concrete consequence (for an approval: what is approved, and what follows a yes or a no)
 - the evidence, kept separate from the recommendation
-- any setting (e.g. a customer setting) that governs the behaviour
+- any setting, such as a customer's, that governs it
 
 ### Answers
 
-Every answer, wherever recorded or applied (phase doc, log line, decision record, writeup), is recorded as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a new [question](#questions). An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
+Every answer, wherever recorded or applied (phase doc, log line, decision record, writeup), is recorded as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a [question](#questions). An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
 
 ## Work units
 
@@ -140,10 +140,10 @@ Every answer, wherever recorded or applied (phase doc, log line, decision record
 `manual` or `auto`, set by the project's [operating mode](#operating-modes).
 
 - **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*, then the user decides.
-- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an [architectural decision](#decisions), or a question only the user can answer (priorities, a scope change beyond the item's Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions), gaps and open questions in that scope, takes the recommendation, recorded in the phase doc's *Auto-decided*.
+- **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an [architectural decision](#decisions), or a question only the user can answer (priorities, a scope change beyond the item's Intent or approved spec, facts Claude can't find). Everything else, including [significant decisions](#decisions), gaps and open questions in that scope, takes the recommendation, recorded in *Auto-decided*.
 - **Low-risk item:** no [risk area](#building-blocks) and no host change.
 - **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes.
-  - **Lapse:** re-checked before each push; when no longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for normal approval.
+  - **Lapse:** re-checked before each push; no longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for normal approval.
 
 ## Operating modes
 
@@ -154,7 +154,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | supervised | manual | manual |
 | autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual`. An invalid value, and autonomous not allowed, are board problems.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
@@ -167,7 +167,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | [host change](#building-blocks), or destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
 | between items | stop | stop; carry on only under a grant |
 
-- **Park:** log `waiting on you: <question>`, don't ask. The line names where its [framing](#questions) is written (phase doc or item notes); a park writing nothing else (stale-claim take-over) holds it in the line.
+- **Park:** log `waiting on you: <question>`, don't ask. Its line names where its [framing](#questions) is (phase doc or notes); a take-over park, writing nothing else, holds it in the line.
 - **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
   - **Merges:** `merge rule` (the default and any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, needs-user questions still park.
@@ -206,7 +206,7 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 Deliver merges only when **all** of these hold, else it stops and the user merges.
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
-- local checks and CI (where there is CI) are green
+- local checks and any CI are green
 - the item touches no [risk area](#building-blocks), unless `merges: all PRs in this run` applies and the diff changes none of the *Owner's hand PRs* paths
 
 Also:
@@ -230,17 +230,18 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries, or an entry has an `on:` date older than **14** days. Entries kept within the last **30** days (`kept:` date) count toward neither; undated ones count only toward the entry count. The board flags it *(provisional)*.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Sessions:** a session with no heartbeat for **30** minutes is stale, with its claims (claim TTL); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips its writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes without it (end lock wait); stale presence is pruned after **1** day (pruning) *(provisional)*.
+- **Stalled agent run:** no report **30** minutes after its brief *(provisional)*.
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)* for what sessions load: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
   - Only a breach binds: a change breaching a cap first condenses the file, in its item (or a `depends_on` one, if bigger than one task); a warning only flags it.
   - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row summarizing it.
-- **Hand off** to a fresh session ([procedure](process.md#hand-off)): always at **item close** (in a [grant](#operating-modes) run, at its stop: `run stop`); or when the user corrects the same issue **2** times (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or context fill, as the user reports it, reaches **50%** (`fill`) *(provisional)*. Behavioural and fill triggers hand off at the next gate hq carries on from or item close, never mid-task.
+- **Hand off** to a fresh session ([procedure](process.md#hand-off)): always at **item close** (in a [grant](#operating-modes) run, at its stop: `run stop`); or when the user corrects the same issue **2** times (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or user-reported context fill reaches **50%** (`fill`) *(provisional)*. Behavioural and fill triggers hand off at the next gate hq carries on from or item close, never mid-task.
 
 ## Testing
 
 - **Scenario budget** ([testing.md](testing.md#skill-scenarios)): about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
 - **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs a test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
-- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those checking changed behaviour or deletes those checking removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion (with its reason), or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
+- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion (with its reason), or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
@@ -257,7 +258,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 
 - **Model policy:** a skill spawning a custom agent for an **L item** or one touching a **[risk area](#building-blocks)** passes `model: opus` for that run.
 - **Parallel cap:** at most **4** agents at once per skill *(provisional)*.
-- **Fan out** only when all of these hold, else work in sequence.
+- **Fan out**, briefed and recorded per the [contract](agents.md#briefs-and-reports), only when all of these hold, else work in sequence.
   - the pieces are independent: no shared files, ordering, build output, caches, ports or databases
   - none needs the user's input
   - the main session merges the results

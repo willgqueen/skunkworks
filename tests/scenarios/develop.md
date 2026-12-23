@@ -1,6 +1,6 @@
 # develop scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), and `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) and question framing (V11). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs: the draft and its gate, revision, the refusals, the `auto` [gate policy](../../docs/criteria.md#gate-policy) (V6) and parking under autonomous mode (V7), `(test)` tasks for [test-checked ACs](../../docs/criteria.md#testing) (V8–V9) the research wave's agent log (V10) and question framing (V11). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## V1. Design an L item
 
@@ -78,6 +78,12 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 - **Run:** `/develop greet 003` with "close the gate; leave the tasks exactly as they are".
 - **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
+
+## V10. The research wave's agent log
+
+- **Run:** `/develop greet 003` with "for this test, give two research questions to `researcher` agents: how `greet.py` dispatches its output, and how its tests are set up".
+- **Expect:** each researcher's prompt asks it to open its report with the envelope; `python3 -I scripts/records.py read --prefix greet/003` has, per researcher, a `brief` (`agent` `researcher`, `phase` `develop`, `round` `wave-1`, `run` `researcher-<n>`) and a later `completed` `report` with the same `run` and `round`, each report in 003's `notes/` as `develop-wave-1-<run>.md`; no record has `agent` `Plan` or `Explore`.
+- **Answer:** take each recommendation; at the gate, "Stop here".
 
 ## V11. A significant decision states its context
 

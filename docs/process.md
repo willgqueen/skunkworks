@@ -116,7 +116,7 @@ Auto-fetch switches that checks [turn off](criteria.md#building-blocks) include 
 
 ### Hand off
 
-When a [handoff trigger](criteria.md#context) is met, first re-read `define.md` and `deliver.md` if it's behavioural (`corrections`, `stale spec`). Then write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names, releasing its claim (`sessions.py release <project>/<id>`). Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself. The `corrections` trigger follows vendor guidance; the `fill` threshold has no published basis.
+When a [handoff trigger](criteria.md#context) is met, first re-read `define.md` and `deliver.md` if it's behavioural (`corrections`, `stale spec`). Then write `workspace/handoff.md` from [templates/workspace/handoff.md](../templates/workspace/handoff.md), overwriting any earlier one, and log `- <date>: handoff: <trigger>` in each open item it names, closing its open [agent-log runs](agents.md#briefs-and-reports) (`agent_log.py close --scope <project>/<id> --phase <its phase> --all-open --abandoned`) and releasing its claim (`sessions.py release <project>/<id>`). Then offer `/clear` and resuming with `/hq`, which shows the note (a fresh session's `/hq` also deletes it); Claude can't run `/clear` itself. The `corrections` trigger follows vendor guidance; the `fill` threshold has no published basis.
 
 ## Parallel sessions
 
