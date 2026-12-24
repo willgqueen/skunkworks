@@ -855,6 +855,42 @@ class ItemRisk(unittest.TestCase):
         self.assertEqual(board.tickets(self.parse_template("T")["tickets"]), ([], None))
 
 
+class ParentCycles(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name) / "workspace"
+
+    def item(self, n, parent=None):
+        folder = self.workspace / f"projects/p/items/{n}-x"
+        folder.mkdir(parents=True)
+        line = f'parent: "{parent}"\n' if parent else ""
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: active\nphase: define\n'
+                                        f'size: M\n{line}created: 2026-12-01\n---\n\n## Log\n- 2026-12-01: created\n')
+
+    def collect(self):
+        items, problems = board.collect(self.workspace, board.datetime.date(2026, 12, 1),
+                                        ROOT / "tests/fixtures/criteria-stale.md")
+        return items, [p for p in problems if "parent cycle" in p]
+
+    def test_cycle_and_self_parent_listed_once_at_top(self):
+        self.item("001", "002")
+        self.item("002", "001")
+        self.item("003", "003")
+        items, problems = self.collect()
+        self.assertEqual([(i["id"], i["depth"]) for i in items], [("001", 0), ("002", 0), ("003", 0)])
+        self.assertEqual(problems, ["parent cycle: p/001", "parent cycle: p/002", "parent cycle: p/003"])
+        self.assertNotIn("children", items[2]["next"])
+
+    def test_child_of_cycle_member_nests_without_problem(self):
+        self.item("001", "002")
+        self.item("002", "001")
+        self.item("003", "001")
+        items, problems = self.collect()
+        self.assertEqual([(i["id"], i["depth"]) for i in items], [("001", 0), ("003", 1), ("002", 0)])
+        self.assertNotIn("parent cycle: p/003", problems)
+
+
 class Tickets(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

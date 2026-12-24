@@ -587,7 +587,8 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
                 action, waiting = f"Wait for items {', '.join(pending)}", "items"
             else:
                 action += f" · after {', '.join(pending)}"
-        kids = [s for (proj, _), (s, parent) in statuses.items() if proj == project and parent == meta["id"].zfill(3)]
+        own = meta["id"].zfill(3)
+        kids = [s for (proj, kid), (s, parent) in statuses.items() if proj == project and parent == own and kid != own]
         if kids:
             action += f" · children: {sum(s in closed for s in kids)}/{len(kids)}"
         last = max([d for d, text in log if not text.startswith("handoff:")] or [meta.get("created", "")])
@@ -615,7 +616,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
         problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
     problems += [f"grants: {g['id']} has lapsed ({why}); end it"
                  for g in active if (why := lapse(g, now, criteria_path))]
-    return nest(items), problems
+    return nest(items, problems), problems
 
 
 TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
@@ -776,15 +777,32 @@ def pr_item(workspace, url):
     return None
 
 
-def nest(items):
-    """Children follow their open parent, in board order."""
-    open_ids = {(i["project"], i["id"]) for i in items}
-    top = [i for i in items if (i["project"], i["parent"]) not in open_ids]
-    out = []
+def nest(items, problems=None):
+    """Children follow their open parent, in board order. Items in a parent cycle (or their own parent) sit at top
+    level once, with a `parent cycle` problem."""
+    parents = {(i["project"], i["id"]): (i["project"], i["parent"]) for i in items}
+    def cyclic(key):
+        seen, at = set(), parents[key]
+        while at in parents and at not in seen:
+            if at == key:
+                return True
+            seen.add(at)
+            at = parents[at]
+        return False
+    loop = {key for key in parents if cyclic(key)}
+    if problems is not None:
+        problems += [f"parent cycle: {project}/{i}" for project, i in sorted(loop)]
+    top = [i for i in items if (i["project"], i["parent"]) not in parents or (i["project"], i["id"]) in loop]
+    out, placed = [], set()
     def place(item, depth):
+        key = (item["project"], item["id"])
+        if key in placed:
+            return
+        placed.add(key)
         item["depth"] = depth
         out.append(item)
-        for child in (c for c in items if c["parent"] == item["id"] and c["project"] == item["project"]):
+        for child in (c for c in items if c["parent"] == item["id"] and c["project"] == item["project"]
+                      and (c["project"], c["id"]) not in loop):
             place(child, depth + 1)
     for item in top:
         place(item, 0)
