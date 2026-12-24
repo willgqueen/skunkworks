@@ -40,6 +40,7 @@ RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?
               (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
 RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
             (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(starts cap\)", 5))
+RUN_NAMES = ("K", "N", "T", "park breaker", "starts cap")
 
 
 def item_paths(workspace, archived=True):
@@ -509,6 +510,12 @@ def run_caps(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
 
 
+def unstated_limits(criteria_path):
+    """(name, fallback) of each run limit the criteria leave out or state as 0."""
+    return [(name, default) for name, (pattern, default) in zip(RUN_NAMES, RUN_LIMITS + RUN_CAPS)
+            if not threshold(criteria_path, pattern)]
+
+
 def unclaimed(workspace, items, me=None, now=None):
     """Items less the active and proposed ones another fresh session claims (scripts/sessions.py); all with no me."""
     if not me:
@@ -613,6 +620,9 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
     policies(workspace, problems, active, now, criteria_path)
+    if active:
+        problems += [f"run limit {name} not stated in docs/criteria.md#operating-modes; using {default}"
+                     for name, default in unstated_limits(criteria_path)]
     if len(active) > 1:
         problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
     problems += [f"grants: {g['id']} has lapsed ({why}); end it"

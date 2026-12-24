@@ -1344,7 +1344,7 @@ class ProjectPolicy(unittest.TestCase):
         self.ws = pathlib.Path(tmp.name)
         self.criteria = self.ws / "criteria.md"
         self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **5** items (N) or "
-                                 "**2** hours (T) *(provisional)*.\n")
+                                 "**2** hours (T), **3** parks (park breaker), **5** starts (starts cap).\n")
 
     def project(self, body, name="p"):
         (self.ws / f"projects/{name}").mkdir(parents=True)
@@ -1495,6 +1495,18 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
         self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
         self.expect("supervised", "manual", "manual", allowed=True)
+
+    def test_unstated_limits_are_problems_while_a_grant_is_active(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.criteria.write_text("- **Run limits:** **3** results (K), **0** items (N), **2** hours (T), "
+                                 "**3** parks (park breaker).\n")
+        self.assertEqual(self.collect_problems(), [])
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertEqual(self.collect_problems(),
+                         ["run limit N not stated in docs/criteria.md#operating-modes; using 15",
+                          "run limit starts cap not stated in docs/criteria.md#operating-modes; using 5"])
+        self.assertEqual(board.run_limits(self.criteria), [3, 15, 2])
+        self.assertEqual(board.run_caps(self.criteria), [3, 5])
 
     def test_waiting_prints_active_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
