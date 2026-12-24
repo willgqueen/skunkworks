@@ -41,6 +41,11 @@ class RealCriteria(unittest.TestCase):
         self.assertEqual([board.threshold(CRITERIA, pattern) for pattern, _ in board.RUN_CAPS], [3, 5])
         self.assertEqual(board.run_caps(CRITERIA), [3, 5])
 
+    def test_run_fallbacks_match_criteria(self):
+        self.assertEqual(board.run_limits(CRITERIA), [default for _, default in board.RUN_LIMITS])
+        self.assertEqual(board.run_caps(CRITERIA), [default for _, default in board.RUN_CAPS])
+        self.assertEqual(board.unstated_limits(CRITERIA), [])
+
     def test_session_thresholds(self):
         text = CRITERIA.read_text()
         for label, value in {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25,
