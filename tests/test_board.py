@@ -422,6 +422,24 @@ class CalibrationDue(unittest.TestCase):
         self.item(("2026-10-22", "done"))
         self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
 
+    def test_size_budget_row_does_not_restart_the_clock(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-21", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_size_budget_row_on_the_date_of_another_row_still_restarts_the_clock(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-10-29 | Kept | none |\n| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-28", "done"))
+        self.item(("2026-10-29", "done"))
+        self.assertEqual(self.due(), [])
+
+    def test_only_size_budget_rows_behave_like_no_history(self):
+        self.criteria.write_text(self.CRITERIA.split("\n\n")[0] + "\n\n| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-01", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
+
     def test_invalid_history_date(self):
         self.criteria.write_text(self.CRITERIA + "| 2026-12-32 | Bad | none |\n")
         self.assertEqual(self.problems(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])

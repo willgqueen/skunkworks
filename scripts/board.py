@@ -161,7 +161,8 @@ def calibration_due(workspace, criteria_path, today=None, problems=None):
     """docs/criteria.md#calibration. Reads its thresholds from criteria.md; unreadable ones are appended to `problems`."""
     problems = problems if problems is not None else []
     text = criteria_path.read_text() if criteria_path.exists() else ""
-    dates = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \|", text, re.M)
+    rows = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \| ([^|]*)", text, re.M)
+    dates = [d for d, change in rows if "size budget" not in change]
     done_at = re.search(r"after (\d+) items have reached `done`", text)
     days_at = re.search(r"at least (\d+) days have passed", text)
     fired_at = re.search(r"trigger has fired (\d+) times", text)
