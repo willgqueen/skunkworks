@@ -9,9 +9,12 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
         SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age,
         posting a release notice for each scope a pruned session held, moves a workspace handoff.md into a handoff for
-        all and prints the view, with this session's handoffs after the sessions, as additionalContext
+        all and prints the view, with this session's handoffs after the sessions, as additionalContext, then sets
+        the last look to the newest notice `at` read, own included
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
-        UserPromptSubmit: refreshes this session's seen and custom name
+        UserPromptSubmit: refreshes this session's seen and custom name, then prints other sessions' notices dated
+        after the last look, ranked and cut as in view, as additionalContext and moves the last look to the newest
+        `at` read, own included; with no readable presence before the refresh it prints nothing
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
         SessionEnd: removes this session's presence, beat and last-look files, then posts a release notice for each
         scope it held; it posts nothing when it removes them without the lock
@@ -40,7 +43,8 @@ A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
 exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
-without the lock); other commands exit 2 on a missing or bad id or scope.
+without the lock; prompt skips only its refresh, still printing new notices, since reading them and moving the last look
+need no lock); other commands exit 2 on a missing or bad id or scope.
 """
 import argparse
 import datetime
@@ -439,6 +443,29 @@ def notices(workspace, me, now=None, full=False):
     return sorted(sorted(found, key=lambda r: r["at"], reverse=True), key=rank)
 
 
+def _at(record):
+    return datetime.datetime.fromisoformat(record["at"])
+
+
+def _line(record, now):
+    return (f"- {record['scope']} · {record['attrs']['event']} · {_flat(record['attrs']['name'])}, "
+            f"{_ago(now, _at(record))} ago: {_flat(record['text'])}")
+
+
+def _looked(path):
+    try:
+        at = datetime.datetime.fromisoformat(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def _look(workspace, me, found):
+    """Set me's last look to the newest `at` in found, unless found is empty."""
+    if found:
+        _put(_path(workspace, me, ".looked"), max(found, key=_at)["at"])
+
+
 def _flat(text):
     """text on one line, so another session's notice can't add lines that pass for the view's own."""
     return " ".join(text.split())
@@ -455,12 +482,12 @@ def _listing(heading, lines, room, command):
     return ""
 
 
-def render(workspace, me, now=None, limits=None, others=False, full=False, start=False):
+def render(workspace, me, now=None, limits=None, others=False, full=False, start=False, found=None):
     """The view as text, within the view budget unless `full`. Sessions: this session first unless `others`, then the
     rest by most recent, each with its claims and the items other sessions hold inside its projects. Then, when
-    `start`, this session's handoffs; then, unless `others`, the notices `notices` ranks. Without a custom name, the
-    view ends with a /rename suggestion for this session's first claimed item, reserved first; the handoffs fill what
-    the sessions leave, and the notices what is left after both."""
+    `start`, this session's handoffs; then, unless `others`, the notices `notices` ranks, or found, its full read, when
+    given. Without a custom name, the view ends with a /rename suggestion for this session's first claimed item,
+    reserved first; the handoffs fill what the sessions leave, and the notices what is left after both."""
     now, limits = _utc(now), limits or thresholds()
     budget = float("inf") if full else limits["budget"]
     everyone = read(workspace, now, limits)
@@ -482,9 +509,9 @@ def render(workspace, me, now=None, limits=None, others=False, full=False, start
             break
     else:
         return "\n".join(parts)[:budget]
-    found = [] if others else notices(workspace, me, now, full)
-    lines = [f"- {r['scope']} · {r['attrs']['event']} · {_flat(r['attrs']['name'])}, "
-             f"{_ago(now, datetime.datetime.fromisoformat(r['at']))} ago: {_flat(r['text'])}" for r in found]
+    found = [] if others else notices(workspace, me, now, full) if found is None else [
+        r for r in found if full or r["attrs"]["session"] != me]
+    lines = [_line(r, now) for r in found]
     sections = [lambda room: handoff_block(workspace, me, room)] if start else []
     for make in sections + [lambda room: _listing("Notices:", lines, room, "view --all")]:
         used = len("\n".join(parts))
@@ -567,9 +594,19 @@ def handoff_block(workspace, me, room):
     return _listing("Handoffs:", lines, room, "handoff list")
 
 
-def start_view(workspace, me, now=None, limits=None):
+def start_view(workspace, me, now=None, limits=None, found=None):
     """`render` with this session's handoffs."""
-    return render(workspace, me, now, limits, start=True)
+    return render(workspace, me, now, limits, start=True, found=found)
+
+
+def prompt_view(workspace, me, now=None, limits=None):
+    """Other sessions' notices dated after me's last look (all when unset), ranked by `notices` and cut to the view
+    budget, read without the lock; then the last look moves to the newest `at` read, own included."""
+    now, limits = _utc(now), limits or thresholds()
+    last, found = _looked(_path(workspace, me, ".looked")), notices(workspace, me, now, full=True)
+    new = [_line(r, now) for r in found if r["attrs"]["session"] != me and (last is None or _at(r) > last)]
+    _look(workspace, me, found)
+    return _listing("Notices:", new, limits["budget"], "view --all")
 
 
 def handoff_cli(argv):
@@ -655,19 +692,26 @@ def hook_input(stream):
 
 
 def hook(command, data, arg=None, workspace=None):
-    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
+    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait
+    except for prompt's refresh."""
     sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
     if command == "end":
         end(sid, workspace, limits["end_wait"])
         return ""
     cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
     if command == "prompt":
-        prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
-        return ""
-    start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
-    view = start_view(workspace, sid, limits=limits)
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": view}}) if view \
-        else ""
+        known = _read(_path(workspace, sid, ".json")) is not None
+        try:
+            prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
+        except TimeoutError:
+            pass
+        event, view = "UserPromptSubmit", prompt_view(workspace, sid, limits=limits) if known else ""
+    else:
+        start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
+        found = notices(workspace, sid, full=True)
+        event, view = "SessionStart", start_view(workspace, sid, limits=limits, found=found)
+        _look(workspace, sid, found)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": view}}) if view else ""
 
 
 def main(argv=None):

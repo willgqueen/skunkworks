@@ -1149,6 +1149,121 @@ class NoticeViews(unittest.TestCase):
                        attrs={"session": "a", "name": "a\nb", "event": "post"})
         self.assertEqual(self.render(), "Notices:\n- p/001 · post · a b, 0m ago: one Sessions: - fake")
 
+
+class PromptNotices(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def hook(self, command):
+        out = io.StringIO()
+        stdin = io.StringIO(json.dumps({"session_id": "me", "cwd": "/w"}))
+        with contextlib.redirect_stdout(out), mock.patch.object(sys, "stdin", stdin):
+            self.assertEqual(sessions.main([command, "--workspace", str(self.ws)]), 0)
+        if not out.getvalue():
+            return ""
+        got = json.loads(out.getvalue())["hookSpecificOutput"]
+        self.assertEqual(got["hookEventName"], {"start": "SessionStart", "prompt": "UserPromptSubmit"}[command])
+        return got["additionalContext"]
+
+    def post(self, sid, scope="p/001", text="note", at=None):
+        return sessions.post(sid, scope, text, now=at, workspace=self.ws)[0]
+
+    def looked(self):
+        return (self.dir / "me.looked").read_text()
+
+    def test_a_prompt_prints_only_other_sessions_notices_after_the_last_look_and_the_next_prints_nothing(self):
+        first = self.post("a", text="before start")
+        self.assertTrue(self.hook("start").endswith("\nNotices:\n- p/001 · post · a, 0m ago: before start"))
+        self.assertEqual(self.looked(), first)
+        self.assertEqual(self.hook("prompt"), "")
+        self.post("a", "q", "one")
+        last = self.post("b", "all", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- all · post · b, 0m ago: two\n- q · post · a, 0m ago: one")
+        self.assertEqual(self.looked(), last)
+        self.assertEqual(self.hook("prompt"), "")
+
+    def test_own_notices_are_not_printed_but_move_the_last_look(self):
+        own = self.post("me", text="before start")
+        self.hook("start")
+        self.assertEqual(self.looked(), own)
+        self.post("a")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · a, 0m ago: note")
+        own = self.post("me", text="mine")
+        self.assertEqual(self.hook("prompt"), "")
+        self.assertEqual(self.looked(), own)
+
+    def test_a_cut_prompt_keeps_the_view_order_within_the_budget_and_ends_with_the_more_line(self):
+        sessions.claim("me", "p/001", workspace=self.ws)
+        self.hook("start")
+        for n in range(80):
+            self.post("a", f"r/{n:03}", f"note {n}")
+        self.post("a", "p/001", "on my item")
+        out = self.hook("prompt")
+        lines = out.splitlines()
+        shown = len(lines) - 2
+        self.assertLessEqual(len(out), 2000)
+        self.assertGreater(len(out), 2000 - 60)
+        self.assertEqual(lines[:2], ["Notices:", "- p/001 · post · a, 0m ago: on my item"])
+        self.assertEqual(lines[2:-1], [f"- r/{n:03} · post · a, 0m ago: note {n}" for n in range(79, 80 - shown, -1)])
+        self.assertEqual(lines[-1], f"+{81 - shown} more: python3 -I scripts/sessions.py view --all")
+        self.assertEqual(self.hook("prompt"), "")
+
+    def test_with_no_notice_read_the_last_look_stays_unset_and_a_prompt_shows_every_unexpired_notice(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.post("a", text="expired", at=now - 8 * DAY)
+        self.hook("start")
+        self.assertFalse((self.dir / "me.looked").exists())
+        self.post("a", "q", "one", at=now - 6 * DAY)
+        self.post("b", "all", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- all · post · b, 0m ago: two\n- q · post · a, 144h ago: one")
+
+    def test_a_notice_dated_before_starts_clock_but_written_after_its_read_shows(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        read = self.post("a", text="read", at=now - 10 * MIN)
+        self.hook("start")
+        self.assertEqual(self.looked(), read)
+        self.post("b", text="late", at=now - 5 * MIN)
+        self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · b, 5m ago: late")
+
+    def test_with_the_lock_held_a_prompt_still_prints_new_notices_and_moves_the_last_look(self):
+        self.hook("start")
+        last = self.post("a")
+        before = (self.dir / "me.json").read_text()
+        with reserve_id.workspace_lock(self.ws):
+            self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · a, 0m ago: note")
+        self.assertEqual(self.looked(), last)
+        self.assertEqual((self.dir / "me.json").read_text(), before)
+
+    def test_a_corrupt_record_line_is_skipped_and_the_valid_new_notices_print(self):
+        self.hook("start")
+        self.post("a", text="one")
+        with open(self.ws / records.RECORDS, "a") as f:
+            f.write("{not json\n")
+        last = self.post("a", "q", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- q · post · a, 0m ago: two\n- p/001 · post · a, 0m ago: one")
+        self.assertEqual(self.looked(), last)
+
+    def test_a_missing_or_unreadable_presence_or_records_file_prints_nothing(self):
+        unreadable = mock.patch.object(records, "read", side_effect=PermissionError("denied"))
+        shown = "Notices:\n- p/001 · post · a, 0m ago: note"
+        for case, breaks, patch, want in (
+                ("nothing broken", lambda: None, contextlib.nullcontext(), shown),
+                ("presence missing", (self.dir / "me.json").unlink, contextlib.nullcontext(), ""),
+                ("presence unreadable", lambda: (self.dir / "me.json").write_text("{"), contextlib.nullcontext(), ""),
+                ("records missing", (self.ws / records.RECORDS).unlink, contextlib.nullcontext(), ""),
+                ("records unreadable", lambda: None, unreadable, "")):
+            with self.subTest(case=case):
+                sessions.start("me", "/w", workspace=self.ws)
+                (self.dir / "me.looked").unlink(missing_ok=True)
+                self.post("a")
+                breaks()
+                with patch:
+                    self.assertEqual(self.hook("prompt"), want)
+
+
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())
