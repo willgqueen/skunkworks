@@ -9,7 +9,7 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
         SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age,
         posting a release notice for each scope a pruned session held, moves a workspace handoff.md into a handoff for
-        all and prints the view, then this session's handoffs, as additionalContext
+        all and prints the view, with this session's handoffs after the sessions, as additionalContext
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
         UserPromptSubmit: refreshes this session's seen and custom name
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
@@ -22,8 +22,10 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py release <project>[/<id>] [--session ID] [--workspace PATH]
         drops the scope from this session's claims, if held, posting a release notice
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
-        lists sessions, this one first, with their claims and the sessions owning them, within the view budget
-        (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
+        lists sessions, this one first, with their claims and the sessions owning them, then other sessions' notices,
+        those on its claimed items first, then on its claimed projects, their items and all, newest first in each;
+        within the view budget, cutting notices first (--all: uncut, own notices included); --others lists only the
+        other sessions, printing nothing when no other session is registered
     python3 -I scripts/sessions.py handoff write --scope <scope> [--session ID] [--workspace PATH]
         writes the body on stdin to a new handoff in sessions/handoffs/ and prints its file name
     python3 -I scripts/sessions.py handoff list [--scope <scope>] [--session ID] [--workspace PATH]
@@ -401,10 +403,13 @@ def _when(session):
         tzinfo=datetime.timezone.utc)
 
 
+def _ago(now, at):
+    minutes = max(0, int((now - at).total_seconds() // 60))
+    return f"{minutes}m" if minutes < 60 else f"{minutes // 60}h"
+
+
 def _block(session, me, shown, now):
-    minutes = max(0, int((now - _when(session)).total_seconds() // 60))
-    age = f"seen {minutes}m ago" if minutes < 60 else f"seen {minutes // 60}h ago"
-    age = age if session["seen"] else "never seen"
+    age = f"seen {_ago(now, _when(session))} ago" if session["seen"] else "never seen"
     lines = [f"- {session['name']}" + (" (this session)" if session["id"] == me else "") + f", {age}"
              + (", stale" if session["stale"] else "")]
     for project in (p for p in _list(session, "projects") if isinstance(p, str)):
@@ -414,31 +419,79 @@ def _block(session, me, shown, now):
     return "\n".join(lines + [f"  - {_label(i)}" for i in _items(session)])
 
 
-def render(workspace, me, now=None, limits=None, others=False, full=False):
-    """The board as text: this session first unless `others`, then the rest by most recent, each with its claims and
-    the items other sessions hold inside its projects; cut to the view budget unless `full`. Without a custom name,
-    the view ends with a /rename suggestion for this session's first claimed item. Empty when no session is listed."""
+def notices(workspace, me, now=None, full=False):
+    """Unexpired notices, read without the lock, leaving out me's own unless `full`: those on an item me claims, then
+    on a project it claims, an item in one, or all, then the rest; newest first in each. A notice without the session,
+    name and event attrs is skipped."""
+    presence = (_read(_path(workspace, me, ".json")) or {}) if me else {}
+    projects = {p for p in _list(presence, "projects") if isinstance(p, str)}
+    items = {i["scope"] for i in _items(presence)}
+    try:
+        found = records.read(workspace or board.find_workspace(), now=_utc(now))
+    except OSError:
+        found = []
+    found = [r for r in found if r["kind"] == "notice" and all(isinstance(r["attrs"].get(k), str) for k in (
+        "session", "name", "event")) and (full or r["attrs"]["session"] != me)]
+
+    def rank(r):
+        return 0 if r["scope"] in items else 1 if r["scope"] == "all" or r["scope"].split("/")[0] in projects else 2
+
+    return sorted(sorted(found, key=lambda r: r["at"], reverse=True), key=rank)
+
+
+def _flat(text):
+    """text on one line, so another session's notice can't add lines that pass for the view's own."""
+    return " ".join(text.split())
+
+
+def _listing(heading, lines, room, command):
+    """heading and lines cut to room characters with a +N more line naming command; only that line when no line fits,
+    and empty when it doesn't fit either."""
+    for k in range(len(lines), -1, -1):
+        more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py {command}"] if k < len(lines) else []
+        out = "\n".join(([heading, *lines[:k]] if k else []) + more)
+        if len(out) <= room:
+            return out
+    return ""
+
+
+def render(workspace, me, now=None, limits=None, others=False, full=False, start=False):
+    """The view as text, within the view budget unless `full`. Sessions: this session first unless `others`, then the
+    rest by most recent, each with its claims and the items other sessions hold inside its projects. Then, when
+    `start`, this session's handoffs; then, unless `others`, the notices `notices` ranks. Without a custom name, the
+    view ends with a /rename suggestion for this session's first claimed item, reserved first; the handoffs fill what
+    the sessions leave, and the notices what is left after both."""
     now, limits = _utc(now), limits or thresholds()
+    budget = float("inf") if full else limits["budget"]
     everyone = read(workspace, now, limits)
     mine = [s for s in everyone if s["id"] == me]
     shown = ([] if others else mine) + sorted((s for s in everyone if s["id"] != me), key=_when, reverse=True)
-    if not shown:
+    if others and not shown:
         return ""
     blocks = [_block(s, me, shown, now) for s in shown]
     items = _items(mine[0]) if mine and not others and not named(me, workspace) else []
-    tail = [suggestion(items[0]["scope"])] if items else []
+    tail = suggestion(items[0]["scope"]) if items else ""
 
-    def text(k):
+    def head(k):
         more = [f"+{len(blocks) - k} more: python3 -I scripts/sessions.py view --all"] if k < len(blocks) else []
-        return "\n".join(["Other sessions:" if others else "Sessions:", *blocks[:k], *more, *tail])
+        return "\n".join(["Other sessions:" if others else "Sessions:", *blocks[:k], *more]) if shown else ""
 
-    if full:
-        return text(len(blocks))
     for k in range(len(blocks), -1, -1):
-        out = text(k)
-        if len(out) <= limits["budget"]:
-            return out
-    return out[:limits["budget"]]
+        parts = [p for p in (head(k), tail) if p]
+        if len("\n".join(parts)) <= budget:
+            break
+    else:
+        return "\n".join(parts)[:budget]
+    found = [] if others else notices(workspace, me, now, full)
+    lines = [f"- {r['scope']} · {r['attrs']['event']} · {_flat(r['attrs']['name'])}, "
+             f"{_ago(now, datetime.datetime.fromisoformat(r['at']))} ago: {_flat(r['text'])}" for r in found]
+    sections = [lambda room: handoff_block(workspace, me, room)] if start else []
+    for make in sections + [lambda room: _listing("Notices:", lines, room, "view --all")]:
+        used = len("\n".join(parts))
+        part = make(budget - used - bool(used))
+        if part:
+            parts.insert(len(parts) - bool(tail), part)
+    return "\n".join(parts)
 
 
 def handoff_scope(scope):
@@ -510,22 +563,13 @@ def take_handoff(name, now=None, workspace=None, wait=None):
 def handoff_block(workspace, me, room):
     """The handoffs `handoffs(workspace, me)` returns, one line each, cut to room characters with a +N more line; only
     that line when no handoff fits, and empty when it doesn't fit either."""
-    found = handoffs(workspace, me)
-    lines = [f"- {h['file']}: {h['scope']}, from {h['from']}, at {h['at']}" for h in found]
-    for k in range(len(lines), -1, -1):
-        more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py handoff list"] if k < len(lines) else []
-        out = "\n".join((["Handoffs:", *lines[:k]] if k else []) + more)
-        if len(out) <= room:
-            return out
-    return ""
+    lines = [f"- {h['file']}: {h['scope']}, from {h['from']}, at {h['at']}" for h in handoffs(workspace, me)]
+    return _listing("Handoffs:", lines, room, "handoff list")
 
 
 def start_view(workspace, me, now=None, limits=None):
-    """The sessions block as `render` cuts it, then the handoff block in what is left of the view budget."""
-    limits = limits or thresholds()
-    view = render(workspace, me, now, limits)
-    handoff = handoff_block(workspace, me, limits["budget"] - len(view) - bool(view))
-    return "\n".join(b for b in (view, handoff) if b)
+    """`render` with this session's handoffs."""
+    return render(workspace, me, now, limits, start=True)
 
 
 def handoff_cli(argv):

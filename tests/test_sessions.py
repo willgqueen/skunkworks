@@ -337,7 +337,8 @@ class View(unittest.TestCase):
         sessions.start("b", "/w", now=T0 + 5 * MIN, workspace=self.ws, limits=LIMITS)
         self.assertEqual(self.render("b", T0 + 5 * MIN),
                          "Sessions:\n- b (this session), seen 0m ago\n- alice, seen 5m ago\n  - project p\n"
-                         "  - p/001 (develop)")
+                         "  - p/001 (develop)\nNotices:\n- p/001 · claim · a, 4m ago: claimed p/001 (develop)\n"
+                         "- p · claim · a, 5m ago: claimed p")
 
     def test_session_past_the_ttl_is_marked_stale(self):
         self.claim("a", "p/001", T0, "define")
@@ -352,7 +353,10 @@ class View(unittest.TestCase):
         self.claim("b", "q/002", T0 + MIN)
         self.assertEqual(self.render("c", T0 + 2 * MIN),
                          "Sessions:\n- b, seen 1m ago\n  - p/001 (define)\n  - q/002\n"
-                         "- a, seen 2m ago\n  - project p\n    - p/001 (define) by b")
+                         "- a, seen 2m ago\n  - project p\n    - p/001 (define) by b\nNotices:\n"
+                         "- q/002 · claim · b, 0m ago: claimed q/002\n"
+                         "- p/001 · claim · b, 1m ago: claimed p/001 (define)\n"
+                         "- p · claim · a, 2m ago: claimed p")
 
     def test_this_session_first_then_most_recent(self):
         for sid, minute in (("me", 0), ("old", 1), ("new", 3), ("mid", 2)):
@@ -381,7 +385,9 @@ class View(unittest.TestCase):
             self.claim(f"s{n:02}", f"p/{n:03}", T0, "develop")
         out = self.render("s00", T0, full=True)
         self.assertGreater(len(out), 2000)
-        self.assertEqual(sum(line.startswith("- ") for line in out.splitlines()), 60)
+        board, notes = out.split("\nNotices:\n")
+        self.assertEqual(sum(line.startswith("- ") for line in board.splitlines()), 60)
+        self.assertEqual(sum(line.startswith("- ") for line in notes.splitlines()), 60)
         self.assertNotIn("more:", out)
 
     def test_others_leaves_this_session_out(self):
@@ -467,7 +473,8 @@ class Hooks(unittest.TestCase):
         self.assertEqual(json.loads(out), {"hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": "Sessions:\n- mine (this session), seen 0m ago\n- other, seen 0m ago\n"
-                                 "  - p/001 (develop)"}})
+                                 "  - p/001 (develop)\nNotices:\n"
+                                 "- p/001 · claim · other, 0m ago: claimed p/001 (develop)"}})
         data = json.loads((self.dir / "a.json").read_text())
         self.assertEqual((data["cwd"], data["name"]), ("/w", "mine"))
 
@@ -756,9 +763,9 @@ class Handoffs(unittest.TestCase):
         sessions.claim("me", "p/001", workspace=self.ws)
         out = json.loads(sessions.hook("start", {"session_id": "me", "cwd": "/w"}, workspace=self.ws))
         self.assertEqual(out["hookSpecificOutput"]["additionalContext"],
-                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>\n"
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n"
                          f"Handoffs:\n- {names[0]}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
-                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00")
+                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00\n/rename p-001 <context>")
 
     def view_with(self, count):
         sessions.start("me", "/w", now=T0, workspace=self.ws, limits=LIMITS)
@@ -1035,6 +1042,112 @@ class Events(unittest.TestCase):
         self.assertEqual([t for _, t, _ in self.notices()[len(before):]],
                          [f"{s} released: session old pruned" for s in ("p", "p/001", "p/002")])
 
+
+class NoticeViews(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def claim(self, sid, scope, at=T0):
+        self.assertEqual(sessions.claim(sid, scope, now=at, workspace=self.ws, limits=LIMITS)[0], 0)
+
+    def post(self, sid, scope, at, text="note"):
+        sessions.post(sid, scope, text, now=at, workspace=self.ws, limits=LIMITS)
+
+    def render(self, at=T0, **kw):
+        return sessions.render(self.ws, "me", at, kw.pop("limits", LIMITS), **kw)
+
+    def notice_lines(self, out):
+        return [line for line in out.split("\nNotices:\n")[1].splitlines() if line.startswith("- ")]
+
+    def test_notices_follow_the_sessions_in_three_groups_newest_first_leaving_out_own(self):
+        self.claim("me", "q")
+        self.claim("me", "p/001")
+        for n, scope in enumerate(("r/001", "p/001", "q/005", "all", "p/002", "q", "p/001"), 1):
+            self.post("a", scope, T0 + n * MIN, f"note {n}")
+        self.post("me", "p/001", T0 + 8 * MIN)
+        self.assertEqual(self.render(T0 + 10 * MIN),
+                         "Sessions:\n- me (this session), seen 10m ago\n  - project q\n  - p/001\nNotices:\n"
+                         "- p/001 · post · a, 3m ago: note 7\n- p/001 · post · a, 8m ago: note 2\n"
+                         "- q · post · a, 4m ago: note 6\n- all · post · a, 6m ago: note 4\n"
+                         "- q/005 · post · a, 7m ago: note 3\n"
+                         "- p/002 · post · a, 5m ago: note 5\n- r/001 · post · a, 9m ago: note 1\n"
+                         "/rename p-001 <context>")
+
+    def test_start_view_orders_sessions_handoffs_notices_then_the_rename_line(self):
+        self.claim("me", "p/001")
+        name = sessions.write_handoff("a", "p/001", "body", now=T0, workspace=self.ws)
+        self.post("a", "p/001", T0)
+        self.assertEqual(sessions.start_view(self.ws, "me", T0, LIMITS),
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n"
+                         f"Handoffs:\n- {name}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
+                         "Notices:\n- p/001 · post · a, 0m ago: note\n/rename p-001 <context>")
+
+    def test_cut_drops_the_oldest_of_the_lowest_group_first_after_the_handoffs_within_the_budget(self):
+        self.claim("me", "p/001")
+        name = sessions.write_handoff("a", "p/001", "body", now=T0, workspace=self.ws)
+        self.post("a", "p/001", T0, "oldest, on my item")
+        for n in range(80):
+            self.post("a", f"r/{n:03}", T0, f"note {n}")
+        every = [line for line in self.notice_lines(self.render(T0 + MIN, full=True)) if " · me, " not in line]
+        out = sessions.start_view(self.ws, "me", T0 + MIN, LIMITS)
+        lines, shown = out.splitlines(), self.notice_lines(out)
+        self.assertLessEqual(len(out), 2000)
+        self.assertGreater(len(out), 2000 - 60)
+        self.assertIn(f"- {name}: p/001, from a, at 2026-12-20T12:00:00+00:00", lines)
+        self.assertEqual(shown, every[:len(shown)])
+        self.assertEqual(shown[0], "- p/001 · post · a, 0m ago: oldest, on my item")
+        self.assertEqual(lines[-2:], [f"+{81 - len(shown)} more: python3 -I scripts/sessions.py view --all",
+                                      "/rename p-001 <context>"])
+        self.assertLess(len(shown), 81)
+
+    def test_no_room_left_for_notices_gets_only_the_more_line_or_nothing(self):
+        self.claim("me", "p/001")
+        for n in range(3):
+            self.post("a", "r", T0)
+        block, tail = "Sessions:\n- me (this session), seen 0m ago\n  - p/001", "/rename p-001 <context>"
+        more = "+3 more: python3 -I scripts/sessions.py view --all"
+        room = len(block) + 1 + len(tail)
+        for budget, want in ((room + 1 + len(more), f"{block}\n{more}\n{tail}"),
+                             (room + len(more), f"{block}\n{tail}"), (room, f"{block}\n{tail}")):
+            with self.subTest(budget=budget):
+                self.assertEqual(self.render(limits={**LIMITS, "budget": budget}), want)
+
+    def test_all_lists_every_notice_uncut_own_included_in_the_same_order(self):
+        self.claim("me", "p/001")
+        for n in range(60):
+            self.post("a", f"r/{n:03}", T0)
+        self.post("me", "all", T0)
+        out = self.render(T0, full=True)
+        self.assertGreater(len(out), 2000)
+        self.assertNotIn("more:", out)
+        self.assertEqual([line.split(",")[0] for line in self.notice_lines(out)], [
+            "- p/001 · claim · me", "- all · post · me", *(f"- r/{n:03} · post · a" for n in range(59, -1, -1))])
+        self.assertEqual(out.splitlines()[-1], "/rename p-001 <context>")
+        cut = self.notice_lines(self.render())
+        self.assertEqual(cut, [line for line in self.notice_lines(out) if " · me, " not in line][:len(cut)])
+
+    def test_others_is_unchanged_by_notices(self):
+        self.post("a", "all", T0)
+        self.assertEqual(self.render(others=True), "")
+        self.claim("me", "p/001")
+        self.assertEqual(self.render(others=True), "")
+        self.claim("fresh", "p/002")
+        self.post("fresh", "p/001", T0)
+        self.assertEqual(self.render(others=True), "Other sessions:\n- fresh, seen 0m ago\n  - p/002")
+
+    def test_a_notice_without_its_session_name_and_event_is_skipped(self):
+        for attrs in ({"session": "a"}, {"session": "a", "name": 3, "event": "post"}):
+            records.append(self.ws, scope="p/001", kind="notice", text="bad", attrs=attrs, now=T0)
+        self.post("a", "p/001", T0)
+        self.assertEqual([r["text"] for r in sessions.notices(self.ws, "me", T0)], ["note"])
+        self.assertEqual(self.render(), "Notices:\n- p/001 · post · a, 0m ago: note")
+
+    def test_a_notice_text_or_name_with_newlines_stays_on_one_line(self):
+        records.append(self.ws, scope="p/001", kind="notice", text="one\nSessions:\n- fake", now=T0,
+                       attrs={"session": "a", "name": "a\nb", "event": "post"})
+        self.assertEqual(self.render(), "Notices:\n- p/001 · post · a b, 0m ago: one Sessions: - fake")
 
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
