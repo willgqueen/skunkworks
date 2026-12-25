@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -14,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
 import records  # noqa: E402
+import reserve_id  # noqa: E402
 
 REGISTRY = ROOT / "tests/fixtures/records/kinds.md"
 KINDS = records.kinds(REGISTRY)
@@ -397,6 +399,66 @@ class Concurrency(Workspace):
         self.assertTrue(all(a < b for a, b in zip(ats, ats[1:])))
 
 
+HOLDER = "import fcntl, sys; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); print(flush=True); sys.stdin.read()"
+
+
+@contextlib.contextmanager
+def lock_held_elsewhere(ws):
+    proc = subprocess.Popen(["python3", "-I", "-c", HOLDER, str(ws / ".lock")],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        proc.stdout.readline()
+        yield proc
+    finally:
+        proc.stdin.close()
+        proc.stdout.close()
+        proc.wait(timeout=10)
+
+
+def in_thread(fn):
+    result = []
+
+    def run():
+        try:
+            result.append(fn())
+        except Exception as err:
+            result.append(err)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, result
+
+
+class LockWait(Workspace):
+    def written(self):
+        return [p.name for p in self.ws.iterdir() if p.name != ".lock"]
+
+    def test_held_lock_with_a_wait_raises_and_writes_nothing(self):
+        with lock_held_elsewhere(self.ws):
+            thread, result = in_thread(lambda: self.add(lock_wait=0.1))
+            thread.join(10)
+        self.assertIsInstance(result[0], TimeoutError)
+        self.assertEqual(self.written(), [])
+
+    def test_held_lock_without_a_wait_blocks_until_released_then_writes(self):
+        with lock_held_elsewhere(self.ws) as holder:
+            thread, result = in_thread(self.add)
+            thread.join(0.3)
+            self.assertEqual((thread.is_alive(), self.written()), (True, []))
+            holder.stdin.close()
+            thread.join(10)
+        self.assertEqual(result, ["2026-12-20T12:00:00.000000+00:00"])
+        self.assertEqual(self.scopes(""), ["p/001"])
+
+    def test_append_locked_writes_under_the_callers_lock(self):
+        with reserve_id.workspace_lock(self.ws):
+            thread, result = in_thread(lambda: records.append_locked(
+                self.ws, scope="p/001", kind="note", text="hi", affects=["p/002"], attrs={"k": 1},
+                registry=REGISTRY, now=NOW))
+            thread.join(10)
+            self.assertEqual(result, ["2026-12-20T12:00:00.000000+00:00"])
+        self.assertEqual(self.scopes(""), ["p/001"])
+
+
 class Cli(Workspace):
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -452,6 +514,17 @@ class Cli(Workspace):
         code, out, err = self.run_cli("append", "--scope", "p/1", "--kind", "other", "--text", "hi")
         self.assertEqual((code, out), (1, ""))
         self.assertIn("kind: not registered", err)
+
+    def test_lock_wait_passed_exits_1_writing_nothing(self):
+        with lock_held_elsewhere(self.ws):
+            proc = subprocess.run(
+                ["python3", "-I", str(ROOT / "scripts/records.py"), "append", "--scope", "p/1", "--kind", "note",
+                 "--text", "hi", "--affects", "p", "--attrs", '{"k": 1}', "--lock-wait", "0.1",
+                 "--workspace", str(self.ws), "--registry", str(REGISTRY)],
+                capture_output=True, text=True, timeout=10)
+        self.assertEqual((proc.returncode, proc.stdout), (1, ""))
+        self.assertIn("workspace lock busy", proc.stderr)
+        self.assertEqual(sorted(p.name for p in self.ws.iterdir()), [".lock"])
 
     def test_missing_workspace_exits_1(self):
         self.ws = self.ws / "missing"

@@ -102,6 +102,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 |---|---|---|---|---|
 | `brief` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
 | `report` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
+| `notice` | session | `scope`, `text`, `attrs` | 7 | sessions.py's views and prompt hook |
 
 `brief` and `report` are the agent log, written by `scripts/agent_log.py` (commands in its docstring), one record per state change, scoped `<project>/<id>`. Their attrs hold `run` (`<agent>-<n>` per item and phase), `agent`, `phase` and `round` (the review folder or `wave-<n>`); `text` is the brief's objective or the report's summary. A refute run's `brief` adds its `candidates` (`id` `C<n>`, numbered per round, `severity`, `location`, `issue`, `scenario`), which its re-briefs keep. A `report` adds the envelope's `status` (`completed`, `failed`, `input-required`), `artifacts`, `coverage` and `open`, a failed parse's `reason`, and the parsed body: the verifier's `results` (`ac`, `result`, `detail`), a finder's `findings` (`severity`, `location`, `issue`, `scenario`) or a refute run's `verdicts` (`id`, `verdict`, `why`).
 
