@@ -1,4 +1,6 @@
+import contextlib
 import datetime
+import io
 import json
 import os
 import pathlib
@@ -12,6 +14,7 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import records  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
@@ -787,6 +790,113 @@ class Handoffs(unittest.TestCase):
                 out = sessions.start_view(self.ws, "me", T0, limits)
                 self.assertEqual(out, sessions.render(self.ws, "me", T0, limits))
                 self.assertLessEqual(len(out), budget)
+
+class Notices(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def hold(self, sid, scope, at=T0, name=None, beat=None, ws=None):
+        ws = ws or self.ws
+        (ws / "sessions").mkdir(exist_ok=True)
+        item = "/" in scope
+        data = {"id": sid, "started": at.isoformat(), "seen": at.isoformat(), "projects": [] if item else [scope],
+                "items": [{"scope": scope, "phase": None}] if item else []}
+        (ws / "sessions" / f"{sid}.json").write_text(json.dumps({**data, **({"name": name} if name else {})}))
+        if beat:
+            sessions.beat(sid, name=beat, now=at, workspace=ws)
+
+    def post(self, scope, sid="me", event="post", at=T0, ws=None):
+        return sessions.post(sid, scope, "note", event, now=at, workspace=ws or self.ws, limits=LIMITS)
+
+    def cli(self, *args):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        out = subprocess.run(["python3", "-I", str(SCRIPT), "post", *args, "--workspace", str(self.ws)],
+                             capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout, out.stderr
+
+    def test_pushes_each_other_fresh_holder_of_the_item_by_its_listed_name(self):
+        self.hold("a", "p/001", beat="alice")
+        self.hold("b", "p/001", T0 + MIN, name="bob")
+        self.assertEqual(self.post("p/001", at=T0 + 30 * MIN)[1], ["alice", "bob"])
+        self.assertEqual(self.post("p/002", at=T0 + 30 * MIN)[1], [])
+
+    def test_no_push_for_this_session_a_stale_or_unnamed_holder_or_a_project_or_all_scope(self):
+        for case, holder, scope in (
+                ("this session", ("me", "p/001", T0, "mine"), "p/001"),
+                ("stale holder", ("a", "p/001", T0 - 31 * MIN, "alice"), "p/001"),
+                ("unnamed holder", ("a", "p/001", T0, None), "p/001"),
+                ("project scope over a held item", ("a", "p/001", T0, "alice"), "p"),
+                ("project scope over a held project", ("a", "p", T0, "alice"), "p"),
+                ("all scope", ("a", "p/001", T0, "alice"), "all")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                ws = pathlib.Path(tmp)
+                self.hold(*holder, ws=ws)
+                self.assertEqual(self.post(scope, ws=ws)[1], [])
+                self.assertEqual(len(records.read(ws)), 1)
+
+    def test_posted_notice_reads_back_with_its_attrs_and_expires_after_its_retention(self):
+        self.hold("me", "p/001", name="mine")
+        at, _ = self.post("p/001", event="decision")
+        self.post("p", sid="ghost")
+        self.assertEqual(records.read(self.ws, "p/001", now=T0 + 7 * DAY), [
+            {"at": at, "scope": "p/001", "kind": "notice", "text": "note", "affects": [], "until": None,
+             "attrs": {"session": "me", "name": "mine", "event": "decision"}}])
+        self.assertEqual([r["attrs"] for r in records.read(self.ws, now=T0) if r["scope"] == "p"],
+                         [{"session": "ghost", "name": "ghost", "event": "post"}])
+        self.assertEqual(records.read(self.ws, now=T0 + 7 * DAY + MIN), [])
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["me.json"])
+
+    def test_cli_prints_posted_then_a_push_line_per_holder(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.hold("a", "p/001", now, name="alice")
+        code, out, _ = self.cli("--scope", "p/001", "--text", "hi", "--session", "me")
+        got = records.read(self.ws)
+        self.assertEqual((code, out), (0, f"posted {got[0]['at']}\npush: alice\n"))
+        self.assertEqual(self.cli("--scope", "p", "--text", "hi", "--event", "close", "--session", "me")[:2],
+                         (0, f"posted {records.read(self.ws)[1]['at']}\n"))
+        self.assertEqual([r["attrs"]["event"] for r in records.read(self.ws)], ["post", "close"])
+
+    def test_bad_scope_unknown_event_or_bad_session_exits_2_writing_nothing(self):
+        for case, args in (
+                ("malformed item", ("--scope", "p/1", "--session", "me")),
+                ("path scope", ("--scope", "../p", "--session", "me")),
+                ("all with an item", ("--scope", "all/001", "--session", "me")),
+                ("trailing newline", ("--scope", "p/001\n", "--session", "me")),
+                ("unknown event", ("--scope", "p/001", "--event", "bogus", "--session", "me")),
+                ("missing session", ("--scope", "p/001",)),
+                ("bad session", ("--scope", "p/001", "--session", "../x"))):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, "--text", "hi")[0], 2)
+        self.assertEqual(list(self.ws.iterdir()), [])
+
+    def test_failed_append_exits_1_with_the_reason_on_stderr(self):
+        def main():
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = sessions.main(["post", "--scope", "p/001", "--text", "hi", "--session", "me",
+                                      "--workspace", str(self.ws)])
+            return code, out.getvalue(), err.getvalue()
+
+        self.hold("a", "p/001", datetime.datetime.now(datetime.timezone.utc), name="alice")
+        @contextlib.contextmanager
+        def unwritable():
+            (self.ws / records.RECORDS).mkdir()
+            yield
+
+        for case, patch, reason in (
+                ("lock wait", lambda: mock.patch.object(reserve_id, "workspace_lock",
+                                                        side_effect=TimeoutError("lock busy")), "lock busy"),
+                ("registry", lambda: mock.patch.object(records, "REGISTRY", self.ws / "missing.md"), "missing.md"),
+                ("file error", unwritable, "records.jsonl")):
+            with self.subTest(case=case), patch():
+                code, out, err = main()
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(reason, err)
+        self.assertFalse((self.ws / records.RECORDS).is_file())
+
 
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):

@@ -29,8 +29,12 @@ Usage (hook commands read the hook JSON on stdin):
         prints each untaken handoff matching the scope, else this session's claims, else all: file, scope, from, at
     python3 -I scripts/sessions.py handoff take <name> [--workspace PATH]
         prints the handoff's body and moves it to sessions/handoffs/taken/: exit 0, or 3 when missing or taken
-A handoff scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a project scope
-also matches every item in it.
+    python3 -I scripts/sessions.py post --scope <scope> --text T [--event E] [--session ID] [--workspace PATH]
+        appends a notice (event post, else claim, release, take-over, decision, handoff or close) and prints
+        `posted <at>`, then `push: <name>` for each other fresh session holding the item whose name isn't its id;
+        exit 1 with the reason on stderr when the append fails
+A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
+project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
 exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
 without the lock); other commands exit 2 on a missing or bad id or scope.
@@ -46,6 +50,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import records  # noqa: E402
 import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -55,6 +60,7 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end")
+EVENTS = ("claim", "release", "take-over", "decision", "handoff", "close", "post")
 HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
 
 
@@ -506,6 +512,49 @@ def handoff_cli(argv):
     return 0
 
 
+def post(session_id, scope, text, event="post", now=None, workspace=None, limits=None, registry=None):
+    """Append a notice from session_id through records.append and return (its at, the names to push): other fresh
+    sessions holding the item scope whose listed name isn't their id."""
+    if not handoff_scope(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    if event not in EVENTS:
+        raise ValueError(f"unknown event {event!r}")
+    now, workspace = _utc(now), workspace or board.find_workspace()
+    everyone = read(workspace, now, limits)
+    name = next((s["name"] for s in everyone if s["id"] == session_id), session_id)
+    at = records.append(workspace, scope=scope, kind="notice", text=text, registry=registry, now=now,
+                        attrs={"session": session_id, "name": name, "event": event})
+    push = [s["name"] for s in everyone if "/" in scope and s["id"] != session_id and not s["stale"]
+            and s["name"] != s["id"] and _holds(s, scope)]
+    return at, push
+
+
+def post_cli(argv):
+    p = argparse.ArgumentParser(prog="sessions.py post", description="Post a notice to other sessions")
+    p.add_argument("--scope", required=True)
+    p.add_argument("--text", required=True)
+    p.add_argument("--event", choices=EVENTS, default="post")
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    a = p.parse_args(argv)
+    sid = session_id(arg=a.session)
+    if not sid or not SESSION_ID.fullmatch(sid):
+        sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
+        return 2
+    if not handoff_scope(a.scope):
+        sys.stderr.write(f"sessions: bad scope {a.scope!r}\n")
+        return 2
+    try:
+        at, push = post(sid, a.scope, a.text, a.event, workspace=a.workspace)
+    except (ValueError, OSError) as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 1
+    print(f"posted {at}")
+    for name in push:
+        print(f"push: {name}")
+    return 0
+
+
 def hook_input(stream):
     """The hook JSON object from stream, or {} when it isn't one."""
     if stream is None or stream.isatty():
@@ -546,6 +595,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["handoff"]:
         return handoff_cli(argv[1:])
+    if argv[:1] == ["post"]:
+        return post_cli(argv[1:])
     if argv[:1] and argv[0] in HOOKS:
         # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
         try:
