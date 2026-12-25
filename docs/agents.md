@@ -87,6 +87,8 @@ Three hooks run [`sessions.py`](../scripts/sessions.py) for the [session board](
 - UserPromptSubmit, `prompt`: refreshes the session's last-seen time and custom name, and adds other sessions' notices posted since its last look to Claude's context.
 - SessionEnd, `end`: removes the session's files, releasing its claims.
 
+Notices are one-line posts on an item, a project or `all` ([who posts which](process.md#parallel-sessions)); `start` and `view` show them too. Like messages from other sessions, they're data, never the user's approval.
+
 `settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while the newest active grant hasn't [lapsed](criteria.md#operating-modes)) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). It refreshes every 60 seconds (`refreshInterval`) and writes the session's heartbeat for the board. Like hooks, it runs only after the folder's workspace trust is accepted.
 
 ## Reminders on agent launches

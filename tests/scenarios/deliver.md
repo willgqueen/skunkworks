@@ -16,7 +16,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
   - `/review` runs on the item, writes `review plan: size S · 1 finder (all dimensions) · default` under its heading in deliver.md *Review*, and logs its verdict; it stops with the branch ready for you to merge
   - `git -C ../target status` is clean and still on `main`
 - **Then:** `git -C ../target merge --no-ff --no-edit chore/test-cli-shout`, and `/deliver greet 004` again.
-- **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, and offers *Conventions learned* additions.
+- **Expect:** it sees the merge, removes the worktree, branch and the item's review folders (`workspace/reviews/greet/004/`), completes *Outcome*, archives the item, offers *Conventions learned* additions, and `python3 -I scripts/records.py read --prefix greet/004` has a `notice` with `event` `close` and text `Test the CLI's --shout output closed`, before 004's `release` notice.
 
 ## L2. Not ready
 
