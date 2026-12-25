@@ -1,25 +1,26 @@
 """The session board: one presence file per Claude Code session in <workspace>/sessions/.
 
 <id>.json (id, cwd, started, seen, name, projects, items) changes only under the workspace lock; <id>.beat (seen,
-name) is written lock-free, each write whole and built from its own input. A session's freshness is the newer of the
-two `seen` values; its name is the presence name (a custom name), else the beat name, else its id. Thresholds come
-from docs/criteria.md's Sessions bullet.
+name) is written lock-free, each write whole and built from its own input; <id>.looked holds the session's last look at
+notices, one `at`. A session's freshness is the newer of the two `seen` values; its name is the presence name (a custom
+name), else the beat name, else its id. Thresholds come from docs/criteria.md's Sessions bullet.
 
 Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
         SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age,
-        moves a workspace handoff.md into a handoff for all and prints the view, then this session's handoffs, as
-        additionalContext
+        posting a release notice for each scope a pruned session held, moves a workspace handoff.md into a handoff for
+        all and prints the view, then this session's handoffs, as additionalContext
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
         UserPromptSubmit: refreshes this session's seen and custom name
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
-        SessionEnd: removes this session's presence and beat files
+        SessionEnd: removes this session's presence, beat and last-look files, then posts a release notice for each
+        scope it held; it posts nothing when it removes them without the lock
     python3 -I scripts/sessions.py claim <project>[/<id>] [--phase P] [--take-over] [--session ID] [--workspace PATH]
         claims a project or item: exit 0 claimed (with a /rename suggestion for an item when this session has no
         custom name), 3 held by another fresh session, 4 held by a stale one unless --take-over moves it; prints the
-        holder
+        holder; a new claim posts a claim or take-over notice
     python3 -I scripts/sessions.py release <project>[/<id>] [--session ID] [--workspace PATH]
-        drops the scope from this session's claims, if held
+        drops the scope from this session's claims, if held, posting a release notice
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
         lists sessions, this one first, with their claims and the sessions owning them, within the view budget
         (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
@@ -174,18 +175,39 @@ def _unlink(*paths):
         path.unlink(missing_ok=True)
 
 
+def _name(presence, beat, sid):
+    return _text((presence or {}).get("name")) or _text((beat or {}).get("name")) or sid
+
+
+def _notices(workspace, events, now):
+    """Append a notice per (scope, text, session, name, event) under the caller's lock; a failed post is dropped so it
+    never changes the command."""
+    for scope, text, sid, name, event in events:
+        try:
+            records.append_locked(workspace, scope=scope, kind="notice", text=text, now=now,
+                                  attrs={"session": sid, "name": name, "event": event})
+        except Exception:
+            pass
+
+
 def prune(workspace, now, age):
-    """Remove presence whose freshness is older than age, with its beat, beat files with no presence older than age,
-    and handoffs taken longer ago than age. The caller holds the lock."""
+    """Remove presence whose freshness is older than age, with its beat and last look, posting a release for each
+    scope it held; beat and last-look files with no presence older than age; and handoffs taken longer ago than age.
+    The caller holds the lock."""
     folder = _folder(workspace)
     if not folder.is_dir():
         return
+    events = []
     for path in folder.glob("*.json"):
         beat_path = path.with_suffix(".beat")
-        fresh = freshness(_read(path), _read(beat_path)) or _stamp(path, None)
+        presence, b = _read(path), _read(beat_path)
+        fresh = freshness(presence, b) or _stamp(path, None)
         if fresh and now - fresh > age:
-            _unlink(path, beat_path)
-    for path in folder.glob("*.beat"):
+            _unlink(path, beat_path, path.with_suffix(".looked"))
+            name = _name(presence, b, path.stem)
+            events += [(s, f"{s} released: session {name} pruned", path.stem, name, "release")
+                       for s in _scopes(presence or {})]
+    for path in [*folder.glob("*.beat"), *folder.glob("*.looked")]:
         if not path.with_suffix(".json").exists():
             fresh = _stamp(path, _read(path))
             if fresh and now - fresh > age:
@@ -194,6 +216,7 @@ def prune(workspace, now, age):
         taken = _stamp(path, None)
         if taken and now - taken > age:
             _unlink(path)
+    _notices(folder.parent, events, now)
 
 
 def migrate(workspace):
@@ -226,14 +249,19 @@ def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limit
         _write(path, presence)
 
 
-def end(session_id, workspace=None, wait=None):
-    """Remove the presence and beat files under the lock if it comes free within wait (default the end lock wait),
-    else without it."""
+def end(session_id, workspace=None, wait=None, now=None):
+    """Remove the presence, beat and last-look files under the lock if it comes free within wait (default the end lock
+    wait), then post a release for each scope held; else remove them without the lock, posting nothing."""
     path = _path(workspace, session_id, ".json")
-    files = (path, path.with_suffix(".beat"))
+    looked = path.with_suffix(".looked")
+    files = (path, path.with_suffix(".beat")) + ((looked,) if looked.exists() else ())
     try:
         with reserve_id.workspace_lock(path.parent.parent, thresholds()["end_wait"] if wait is None else wait):
+            presence, b = _read(path) or {}, _read(files[1])
             _unlink(*files)
+            name = _name(presence, b, session_id)
+            _notices(path.parent.parent, [(s, f"released {s}", session_id, name, "release") for s in _scopes(presence)],
+                     _utc(now))
     except TimeoutError:
         _unlink(*files)
 
@@ -251,6 +279,10 @@ def _holds(presence, scope):
     return bool(_item(presence, scope)) if "/" in scope else scope in _list(presence, "projects")
 
 
+def _scopes(presence):
+    return [p for p in _list(presence, "projects") if isinstance(p, str)] + [i["scope"] for i in _items(presence)]
+
+
 def _drop(presence, scope):
     presence["projects"] = [p for p in _list(presence, "projects") if p != scope]
     presence["items"] = [i for i in _list(presence, "items") if not (isinstance(i, dict) and i.get("scope") == scope)]
@@ -264,9 +296,9 @@ def _own(path, session_id, cwd, now):
 
 
 def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, workspace=None, wait=None, limits=None):
-    """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome. Returns
-    (0, holders taken over), (3, fresh holders) or (4, stale holders); take_over moves the claim from stale holders,
-    never recreating a holder's removed file."""
+    """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome, and post a claim
+    or take-over notice unless refused or already held. Returns (0, holders taken over), (3, fresh holders) or
+    (4, stale holders); take_over moves the claim from stale holders, never recreating a holder's removed file."""
     if not SCOPE.fullmatch(scope):
         raise ValueError(f"bad scope {scope!r}")
     now, limits = _utc(now), limits or thresholds()
@@ -276,6 +308,7 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
         fresh = [h for h in holders if not h["stale"]]
         code = 3 if fresh else 4 if holders and not take_over else 0
         presence = _own(path, session_id, cwd, now)
+        held = _holds(presence, scope)
         if not code:
             for h in holders:
                 other = path.with_name(f"{h['id']}.json")
@@ -290,6 +323,12 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
             else:
                 presence["projects"].append(scope)
         _write(path, presence)
+        if not code and (holders or not held):
+            names = ", ".join(h["name"] for h in holders)
+            text, event = (f"took over {scope} from {names}", "take-over") if holders else (
+                "claimed " + _label({"scope": scope, "phase": phase}), "claim")
+            name = _name(presence, _read(path.with_suffix(".beat")), session_id)
+            _notices(path.parent.parent, [(scope, text, session_id, name, event)], now)
     return code, fresh or holders
 
 
@@ -304,12 +343,17 @@ def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):
 
 
 def release(session_id, scope, cwd=".", now=None, workspace=None, wait=None):
-    """Drop a scope from this session's claims under the lock; a scope it doesn't hold is a no-op."""
+    """Drop a scope from this session's claims under the lock, posting a release notice; a scope it doesn't hold only
+    refreshes `seen`."""
     now, path = _utc(now), _path(workspace, session_id, ".json")
     with reserve_id.workspace_lock(path.parent.parent, wait):
         presence = _own(path, session_id, cwd, now)
+        held = _holds(presence, scope)
         _drop(presence, scope)
         _write(path, presence)
+        if held:
+            name = _name(presence, _read(path.with_suffix(".beat")), session_id)
+            _notices(path.parent.parent, [(scope, f"released {scope}", session_id, name, "release")], now)
 
 
 def named(session_id, workspace=None):
@@ -332,7 +376,7 @@ def read(workspace=None, now=None, limits=None):
             continue
         fresh = freshness(presence, b)
         out.append({**presence, "seen": fresh.isoformat() if fresh else None,
-                    "name": _text(presence.get("name")) or _text((b or {}).get("name")) or presence["id"],
+                    "name": _name(presence, b, presence["id"]),
                     "stale": stale(fresh, now, limits["ttl"])})
     return sorted(out, key=lambda s: str(s.get("started")))
 
@@ -439,7 +483,7 @@ def handoffs(workspace=None, me=None, scope=None):
     scopes = [scope]
     if scope is None:
         presence = (_read(_path(workspace, me, ".json")) or {}) if me else {}
-        scopes = [p for p in _list(presence, "projects") if isinstance(p, str)] + [i["scope"] for i in _items(presence)]
+        scopes = _scopes(presence)
     folder = _folder(workspace) / "handoffs"
     found = (_handoff(p) for p in sorted(folder.glob("*.md")))
     return [h for h in found if h and (not scopes or any(_matches(h, s) for s in scopes))]

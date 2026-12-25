@@ -16,6 +16,7 @@ workspace/
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line
+    <session id>.looked       # its last look at notices: the newest notice `at` it has read, removed with its presence or pruned
     handoffs/
       <stamp>-<scope>.md      # one per hand-off (UTC stamp; / in the scope as -), frontmatter scope, from, at; written by sessions.py handoff write, listed by /hq (process.md#hand-off); start moves a leftover workspace/handoff.md here, scoped all
       taken/                  # handoffs a session took at its claim (process.md#resolve-the-item), pruned past the pruning age

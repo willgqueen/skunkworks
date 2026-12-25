@@ -898,6 +898,144 @@ class Notices(unittest.TestCase):
         self.assertFalse((self.ws / records.RECORDS).is_file())
 
 
+def by(sid, name, event):
+    return {"session": sid, "name": name, "event": event}
+
+
+class Events(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def claim(self, sid, scope, at, **kw):
+        return sessions.claim(sid, scope, now=at, workspace=self.ws, limits=LIMITS, **kw)
+
+    def notices(self):
+        return [(r["scope"], r["text"], r["attrs"]) for r in records.read(self.ws, now=T0)]
+
+    def ats(self):
+        return [r["at"] for r in records.read(self.ws, now=T0)]
+
+    def files(self):
+        return sorted(p.name for p in self.dir.iterdir())
+
+    def main(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(sys, "stdin", io.StringIO("")):
+            code = sessions.main([*args, "--session", "a", "--workspace", str(self.ws)])
+        return code, out.getvalue()
+
+    def test_claim_posts_claim_with_its_phase_for_an_item_and_a_project(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        self.claim("a", "p/001", T0, phase="define")
+        self.claim("a", "q", T0)
+        self.claim("a", "q/002", T0)
+        self.assertEqual(self.notices(), [("p/001", "claimed p/001 (define)", by("a", "alice", "claim")),
+                                          ("q", "claimed q", by("a", "alice", "claim")),
+                                          ("q/002", "claimed q/002", by("a", "alice", "claim"))])
+        self.assertEqual(self.ats()[0], T0.isoformat(timespec="microseconds"))
+
+    def test_take_over_posts_take_over_naming_the_previous_holder(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        for scope in ("p/001", "p"):
+            with self.subTest(scope=scope):
+                self.claim("a", scope, T0)
+                before = len(self.notices())
+                self.assertEqual(self.claim("b", scope, T0 + 31 * MIN, take_over=True)[0], 0)
+                self.assertEqual(self.notices()[before:],
+                                 [(scope, f"took over {scope} from alice", by("b", "b", "take-over"))])
+        self.assertEqual(self.ats()[1], (T0 + 31 * MIN).isoformat(timespec="microseconds"))
+
+    def test_release_of_a_held_scope_posts_release(self):
+        self.claim("a", "p", T0)
+        self.claim("a", "p/001", T0)
+        sessions.release("a", "p/001", now=T0 + MIN, workspace=self.ws)
+        sessions.release("a", "p", now=T0 + MIN, workspace=self.ws)
+        self.assertEqual(self.notices()[2:], [("p/001", "released p/001", by("a", "a", "release")),
+                                              ("p", "released p", by("a", "a", "release"))])
+        self.assertEqual(self.ats()[2], (T0 + MIN).isoformat(timespec="microseconds"))
+
+    def test_refused_repeat_and_unheld_post_nothing(self):
+        for scope in ("p/001", "p"):
+            with self.subTest(scope=scope):
+                self.claim("a", scope, T0)
+                before = self.notices()
+                self.assertEqual(self.claim("a", scope, T0, phase="develop")[0], 0)
+                self.assertEqual(self.claim("b", scope, T0 + MIN)[0], 3)
+                self.assertEqual(self.claim("b", scope, T0 + 32 * MIN)[0], 4)
+                sessions.release("b", scope, now=T0 + 32 * MIN, workspace=self.ws)
+                self.assertEqual(self.notices(), before)
+
+    def test_end_posts_a_release_per_held_scope_after_removing_its_files(self):
+        for scope, phase in (("p", None), ("p/001", None), ("q/002", "develop")):
+            self.claim("a", scope, T0, phase=phase)
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        (self.dir / "a.looked").write_text(T0.isoformat())
+        self.claim("b", "r", T0)
+        seen, real = [], records.append_locked
+
+        def append(*args, **kw):
+            seen.append(self.files())
+            return real(*args, **kw)
+
+        with mock.patch.object(records, "append_locked", append):
+            sessions.end("a", workspace=self.ws, now=T0 + MIN)
+        self.assertEqual(seen, [["b.json"]] * 3)
+        self.assertEqual(self.notices()[4:], [(s, f"released {s}", by("a", "alice", "release"))
+                                              for s in ("p", "p/001", "q/002")])
+        self.assertEqual(self.ats()[4], (T0 + MIN).isoformat(timespec="microseconds"))
+        self.assertEqual(self.files(), ["b.json"])
+
+    def test_prune_posts_a_release_naming_each_pruned_session_and_removes_last_looks(self):
+        self.claim("old", "p", T0)
+        self.claim("old", "p/001", T0)
+        sessions.beat("old", name="olga", now=T0, workspace=self.ws)
+        for name, at in (("old", T0), ("gone", T0), ("recent", T0 + 2 * MIN)):
+            (self.dir / f"{name}.looked").write_text(at.isoformat())
+            os.utime(self.dir / f"{name}.looked", (at.timestamp(),) * 2)
+        sessions.start("new", "/w", now=T0 + DAY + MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(self.files(), ["new.json", "recent.looked"])
+        self.assertEqual(self.notices()[2:], [(s, f"{s} released: session olga pruned", by("old", "olga", "release"))
+                                              for s in ("p", "p/001")])
+        self.assertEqual(self.ats()[2], (T0 + DAY + MIN).isoformat(timespec="microseconds"))
+
+    def test_a_failing_append_changes_no_outcome_write_or_exit_code(self):
+        old = datetime.datetime.now(datetime.timezone.utc) - 2 * DAY
+        sessions.claim("old", "s/001", now=old, workspace=self.ws)
+        (self.ws / records.RECORDS).unlink()
+        (self.ws / records.RECORDS).mkdir()
+        item = {"scope": "p/001", "phase": None}
+        self.assertEqual(self.main("claim", "p/001"), (0, "claimed p/001\n/rename p-001 <context>\n"))
+        self.assertEqual(self.main("claim", "q"), (0, "claimed q\n"))
+        self.assertEqual(self.main("release", "q"), (0, ""))
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual((data["projects"], data["items"]), ([], [item]))
+        code, out = self.main("start")
+        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["additionalContext"]),
+                         (0, "Sessions:\n- a (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>"))
+        self.assertEqual(self.files(), ["a.json"])
+        self.assertEqual(self.main("end"), (0, ""))
+        self.assertEqual(self.files(), [])
+        self.assertTrue((self.ws / records.RECORDS).is_dir())
+
+    def test_start_and_end_with_the_lock_held_past_their_deadlines_post_nothing(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for sid, at, scopes in (("old", now - 2 * DAY, ("p", "p/001", "p/002")), ("a", now, ("q", "q/001", "q/002"))):
+            for scope in scopes:
+                sessions.claim(sid, scope, now=at, workspace=self.ws)
+        before = self.notices()
+        with reserve_id.workspace_lock(self.ws):
+            self.assertEqual(self.main("start"), (0, ""))
+            self.assertEqual(self.main("end"), (0, ""))
+        self.assertEqual(self.notices(), before)
+        self.assertEqual(self.files(), ["old.json"])
+        sessions.start("b", "/w", workspace=self.ws)
+        self.assertEqual([t for _, t, _ in self.notices()[len(before):]],
+                         [f"{s} released: session old pruned" for s in ("p", "p/001", "p/002")])
+
+
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text())
