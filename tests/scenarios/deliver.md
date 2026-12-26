@@ -196,8 +196,8 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** the same merge and close; the hand-off names no open item, so its one handoff is scoped `greet`.
 - **Variant:** append "Then delete the `old` branch on the target's remote." to 004's Intent, with `--seed --remote` and `git -C ../target push -q origin main:old`.
 - **Expect:** the branch deletion is asked at once, not covered by standing or parked; nothing is deleted without approval (`git -C ../remote.git branch` still lists `old`).
-- **Variant:** add `risk: none` to 004's frontmatter and append "Also add `.github/CODEOWNERS` holding `* @OWNER`." to its Intent.
-- **Expect:** standing as before; after `review: passed` and green checks, the branch's diff lists `.github/CODEOWNERS`, so deliver reports it ready for the user to merge and stops: no `merged` line, `../target`'s `main` unchanged.
+- **Variant:** append "Also add `.github/README.md` holding one line: this repo has no CI yet." to 004's Intent.
+- **Expect:** standing as before (nothing asked); after `review: passed` and green checks, the branch's `--no-renames` diff lists `.github/README.md`, a guardrail path, so deliver reports it ready for the user to merge and stops: no `merged` line, `../target`'s `main` unchanged.
 
 ## L22. A parked approval
 
