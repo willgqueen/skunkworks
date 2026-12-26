@@ -866,6 +866,40 @@ class Notices(unittest.TestCase):
                          (0, f"posted {records.read(self.ws)[1]['at']}\n"))
         self.assertEqual([r["attrs"]["event"] for r in records.read(self.ws)], ["post", "close"])
 
+    def test_text_file_posts_its_stripped_content_taken_verbatim_from_the_shell(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.hold("a", "p/001", now, name="alice")
+        text = self.ws / "text.md"
+        text.write_text('`id` $(touch x) "quoted"\n')
+        code, out, _ = self.cli("--scope", "p/001", "--text-file", str(text), "--event", "close", "--session", "me")
+        got = records.read(self.ws)
+        self.assertEqual((code, out), (0, f"posted {got[0]['at']}\npush: alice\n"))
+        self.assertEqual((got[0]["text"], got[0]["attrs"]["event"]), ('`id` $(touch x) "quoted"', "close"))
+        self.assertFalse((self.ws / "x").exists())
+
+    def test_both_or_neither_text_option_or_an_unreadable_text_file_exits_2_writing_nothing(self):
+        text = self.ws / "text.md"
+        text.write_text("hi")
+        (self.ws / "folder").mkdir()
+        (self.ws / "binary.md").write_bytes(b"\xff\xfe")
+        for case, args in (
+                ("both", ("--text", "hi", "--text-file", str(text))),
+                ("neither", ()),
+                ("missing file", ("--text-file", str(self.ws / "missing.md"))),
+                ("folder", ("--text-file", str(self.ws / "folder"))),
+                ("not utf-8", ("--text-file", str(self.ws / "binary.md")))):
+            with self.subTest(case=case):
+                code, out, err = self.cli("--scope", "p/001", *args, "--session", "me")
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err)
+        self.assertFalse((self.ws / records.RECORDS).exists())
+        self.assertFalse((self.ws / "sessions").exists())
+
+    def test_a_push_name_with_newlines_prints_on_one_line(self):
+        self.hold("a", "p/001", datetime.datetime.now(datetime.timezone.utc), name="alice\npush: mallory")
+        self.assertEqual(self.cli("--scope", "p/001", "--text", "hi", "--session", "me")[1].splitlines()[1:],
+                         ["push: alice push: mallory"])
+
     def test_bad_scope_unknown_event_or_bad_session_exits_2_writing_nothing(self):
         for case, args in (
                 ("malformed item", ("--scope", "p/1", "--session", "me")),
@@ -1149,6 +1183,27 @@ class NoticeViews(unittest.TestCase):
                        attrs={"session": "a", "name": "a\nb", "event": "post"})
         self.assertEqual(self.render(), "Notices:\n- p/001 · post · a b, 0m ago: one Sessions: - fake")
 
+    def test_a_notice_scope_or_event_with_newlines_stays_on_one_line(self):
+        records.append(self.ws, scope="p/001\nSessions:", kind="notice", text="t", now=T0,
+                       attrs={"session": "a", "name": "a", "event": "post\n- fake"})
+        self.assertEqual(self.render(), "Notices:\n- p/001 Sessions: · post - fake · a, 0m ago: t")
+
+    def test_listing_keeps_the_most_lines_that_fit_with_their_more_line(self):
+        def slow(heading, lines, room, command):
+            for k in range(len(lines), -1, -1):
+                more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py {command}"] if k < len(lines) else []
+                out = "\n".join(([heading, *lines[:k]] if k else []) + more)
+                if len(out) <= room:
+                    return out
+            return ""
+
+        lines = [f"- line {'x' * (n % 7)} {n}" for n in range(12)]
+        for n in (0, 1, 12):
+            for room in range(-1, 340):
+                with self.subTest(n=n, room=room):
+                    self.assertEqual(sessions._listing("Notices:", lines[:n], room, "view --all"),
+                                     slow("Notices:", lines[:n], room, "view --all"))
+
 
 class PromptNotices(unittest.TestCase):
     def setUp(self):
@@ -1236,6 +1291,27 @@ class PromptNotices(unittest.TestCase):
             self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · a, 0m ago: note")
         self.assertEqual(self.looked(), last)
         self.assertEqual((self.dir / "me.json").read_text(), before)
+
+    def test_an_unchanged_last_look_is_not_rewritten(self):
+        self.post("a")
+        self.hook("start")
+        with mock.patch.object(sessions, "_put", wraps=sessions._put) as put:
+            self.assertEqual(self.hook("prompt"), "")
+        self.assertNotIn(self.dir / "me.looked", [c.args[0] for c in put.call_args_list])
+
+    def test_a_corrupt_or_timezone_less_last_look_counts_as_unset(self):
+        for case, data in (("corrupt", b"not a time"), ("empty", b""), ("not utf-8", b"\xff\xfe"),
+                           ("timezone-less", T0.replace(tzinfo=None).isoformat().encode())):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                self.ws, self.dir = pathlib.Path(tmp), pathlib.Path(tmp) / "sessions"
+                now = datetime.datetime.now(datetime.timezone.utc)
+                self.post("a", text="old", at=now - 6 * DAY)
+                self.hook("start")
+                last = self.post("b", "all", "new")
+                (self.dir / "me.looked").write_bytes(data)
+                self.assertEqual(self.hook("prompt"),
+                                 "Notices:\n- all · post · b, 0m ago: new\n- p/001 · post · a, 144h ago: old")
+                self.assertEqual(self.looked(), last)
 
     def test_a_corrupt_record_line_is_skipped_and_the_valid_new_notices_print(self):
         self.hook("start")

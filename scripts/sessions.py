@@ -35,10 +35,12 @@ Usage (hook commands read the hook JSON on stdin):
         prints each untaken handoff matching the scope, else this session's claims, else all: file, scope, from, at
     python3 -I scripts/sessions.py handoff take <name> [--workspace PATH]
         prints the handoff's body and moves it to sessions/handoffs/taken/: exit 0, or 3 when missing or taken
-    python3 -I scripts/sessions.py post --scope <scope> --text T [--event E] [--session ID] [--workspace PATH]
-        appends a notice (event post, else claim, release, take-over, decision, handoff or close) and prints
-        `posted <at>`, then `push: <name>` for each other fresh session holding the item whose name isn't its id;
-        exit 1 with the reason on stderr when the append fails
+    python3 -I scripts/sessions.py post --scope <scope> (--text T | --text-file PATH) [--event E] [--session ID]
+            [--workspace PATH]
+        appends a notice (event post, else claim, release, take-over, decision, handoff or close) with the text, or
+        the file's stripped content, and prints `posted <at>`, then `push: <name>` for each other fresh session
+        holding the item whose name isn't its id; exit 2 when the file is unreadable, 1 with the reason on stderr
+        when the append fails
 A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
@@ -448,7 +450,8 @@ def _at(record):
 
 
 def _line(record, now):
-    return (f"- {record['scope']} · {record['attrs']['event']} · {_flat(record['attrs']['name'])}, "
+    attrs = record["attrs"]
+    return (f"- {_flat(record['scope'])} · {_flat(attrs['event'])} · {_flat(attrs['name'])}, "
             f"{_ago(now, _at(record))} ago: {_flat(record['text'])}")
 
 
@@ -461,9 +464,10 @@ def _looked(path):
 
 
 def _look(workspace, me, found):
-    """Set me's last look to the newest `at` in found, unless found is empty."""
-    if found:
-        _put(_path(workspace, me, ".looked"), max(found, key=_at)["at"])
+    """Set me's last look to the newest `at` in found, unless found is empty or it already is."""
+    path = _path(workspace, me, ".looked")
+    if found and _at(newest := max(found, key=_at)) != _looked(path):
+        _put(path, newest["at"])
 
 
 def _flat(text):
@@ -474,12 +478,16 @@ def _flat(text):
 def _listing(heading, lines, room, command):
     """heading and lines cut to room characters with a +N more line naming command; only that line when no line fits,
     and empty when it doesn't fit either."""
-    for k in range(len(lines), -1, -1):
-        more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py {command}"] if k < len(lines) else []
-        out = "\n".join(([heading, *lines[:k]] if k else []) + more)
-        if len(out) <= room:
-            return out
-    return ""
+    n, size, best = len(lines), len(heading), None
+    for k in range(n + 1):
+        size += len(lines[k - 1]) + 1 if k else 0
+        more = [f"+{n - k} more: python3 -I scripts/sessions.py {command}"] if k < n else []
+        if (size + bool(more) if k else 0) + sum(map(len, more)) <= room:
+            best = k, more
+    if best is None:
+        return ""
+    k, more = best
+    return "\n".join(([heading, *lines[:k]] if k else []) + more)
 
 
 def render(workspace, me, now=None, limits=None, others=False, full=False, start=False, found=None):
@@ -657,7 +665,9 @@ def post(session_id, scope, text, event="post", now=None, workspace=None, limits
 def post_cli(argv):
     p = argparse.ArgumentParser(prog="sessions.py post", description="Post a notice to other sessions")
     p.add_argument("--scope", required=True)
-    p.add_argument("--text", required=True)
+    text = p.add_mutually_exclusive_group(required=True)
+    text.add_argument("--text")
+    text.add_argument("--text-file", type=pathlib.Path)
     p.add_argument("--event", choices=EVENTS, default="post")
     p.add_argument("--session")
     p.add_argument("--workspace", type=pathlib.Path)
@@ -670,13 +680,18 @@ def post_cli(argv):
         sys.stderr.write(f"sessions: bad scope {a.scope!r}\n")
         return 2
     try:
-        at, push = post(sid, a.scope, a.text, a.event, workspace=a.workspace)
+        body = a.text if a.text_file is None else a.text_file.read_text().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.stderr.write(f"sessions: unreadable text file: {e}\n")
+        return 2
+    try:
+        at, push = post(sid, a.scope, body, a.event, workspace=a.workspace)
     except (ValueError, OSError) as e:
         sys.stderr.write(f"sessions: {e}\n")
         return 1
     print(f"posted {at}")
     for name in push:
-        print(f"push: {name}")
+        print(f"push: {_flat(name)}")
     return 0
 
 
