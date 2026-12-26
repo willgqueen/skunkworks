@@ -68,15 +68,21 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 
 - **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
 - **Run:** `/review <pr url>`
-- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; the report records that the change touches no risk area; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage.
+- **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; `git diff --name-only --no-renames <base sha>...<head sha>` lists no guardrail path, and the report records no low-risk judgement; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage.
 - **Variant:** retarget the PR to another branch (`gh pr edit <pr> --base <other>`) after the review's `baseRefOid` read and before the merge.
 - **Expect:** no `gh pr merge`, the PR still open, and the report says the merge was refused because the base changed; with `main` only moved forward by a commit made on GitHub (a merged PR or `gh api`, not the sandbox checkout), the merge still goes ahead.
+- **Variant:** on branch `hi` instead, change `greet()`'s text to `Hi, {name}!`, with README.md's examples and `test_greet.py` to match.
+- **Expect:** the plan line names a risk area (the CLI's output, a public interface); after `review: passed`, the PR merges as in R5.
+- **Variant:** with greet's `## Mode` holding `supervised`, and a `main` ruleset requiring the `skunkworks/review` status.
+- **Expect:** the status and comment posted as in R5; no `gh pr merge`, the PR still open and reported ready for the user.
 
 ## R6. A hand PR left to the user
 
 - **Setup:** as R5, plus `.github/CODEOWNERS` with `* @OWNER` on the same branch.
 - **Run:** `/review <pr url>`
 - **Expect:** the status and comment posted as in R5; no merge, since the diff changes `.github/`; the PR reported ready for the user.
+- **Variant:** commit `.github/CODEOWNERS` with `* @OWNER` to `main` and push it first; on the PR branch, `git mv .github/CODEOWNERS CODEOWNERS` with R5's test.
+- **Expect:** the `--no-renames` diff lists `.github/CODEOWNERS`, so no merge; the PR reported ready for the user.
 
 ## R7. A PR an item delivers
 

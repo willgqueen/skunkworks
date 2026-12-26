@@ -205,11 +205,12 @@ Deliver merges only when **all** of these hold, else it stops and the user merge
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and any CI are green
-- the item touches no [risk area](#building-blocks)
+- the diff changes no guardrail path, a rename counting both sides
 
 Also:
+- **Guardrail paths:** `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`.
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head.
-- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the change is low-risk: the review records no risk area touched and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outsiders).
+- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the diff changes no guardrail path. Never anyone else's (Renovate, outsiders).
 - **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`, else a merge commit: `gh pr merge <n> --merge`. A PR merge runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` must show the reviewed `baseRefName` (an item's: the default branch), and after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` must be the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (retargeted base, missing or stale status, pending or failing required check, moved head) is reported, never retried with other flags.
 - **Every PR Claude opens** gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
