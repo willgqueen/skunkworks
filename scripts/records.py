@@ -4,7 +4,9 @@ The record kinds live in docs/workspace.md#record-kinds.
 
 Usage:
     python3 -I scripts/records.py append --scope S --kind K --text T [--affects A ...] [--until DATE] [--attrs JSON]
-        prints the record's at; a failed compaction after the write is reported on stderr and still exits 0
+            [--lock-wait SECONDS]
+        prints the record's at; a failed compaction after the write is reported on stderr and still exits 0;
+        the workspace lock still busy after --lock-wait seconds exits 1, writing nothing
     python3 -I scripts/records.py read [--prefix P]
         prints one JSON line per record
     python3 -I scripts/records.py compact
@@ -152,9 +154,7 @@ def _after(at):
         return None
 
 
-def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, registry=None, now=None):
-    """Append one record and return its at, strictly later than every earlier record's.
-    Once the record is written, a failed compaction is reported on stderr rather than raised."""
+def _prepare(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, registry=None, now=None):
     record = {"scope": scope, "kind": kind, "text": text,
               "affects": list(affects) if isinstance(affects, tuple) else affects,
               "until": until, "attrs": {} if attrs is None else attrs}
@@ -165,24 +165,41 @@ def append(workspace, *, scope, kind, text, affects=(), until=None, attrs=None, 
         raise ValueError(error)
     if not workspace.is_dir():
         raise ValueError(f"no workspace: {workspace}")
-    now = _utc(now)
+    return workspace, record, known, _utc(now)
+
+
+def _write_locked(workspace, record, known, now):
     path, mark = workspace / RECORDS, workspace / MARK
-    with reserve_id.workspace_lock(workspace):
-        data = path.read_bytes() if path.exists() else b""
-        earlier = [_at(r.get("at")) for r in _lines(data.decode(errors="replace"))]
-        if mark.exists():
-            earlier.append(_at(mark.read_text().strip()))
-        later = [_after(t) for t in earlier if t]
-        at = max([now] + [t for t in later if t]).isoformat(timespec="microseconds")
-        mark.write_text(at + "\n")
-        line = json.dumps({"at": at, **record}, ensure_ascii=False) + "\n"
-        with open(path, "ab") as f:
-            f.write((b"\n" if data and not data.endswith(b"\n") else b"") + line.encode())
-        try:
-            _compact_locked(workspace, known, now)
-        except OSError as err:
-            sys.stderr.write(f"records: appended, but compaction failed: {err}\n")
+    data = path.read_bytes() if path.exists() else b""
+    earlier = [_at(r.get("at")) for r in _lines(data.decode(errors="replace"))]
+    if mark.exists():
+        earlier.append(_at(mark.read_text().strip()))
+    later = [_after(t) for t in earlier if t]
+    at = max([now] + [t for t in later if t]).isoformat(timespec="microseconds")
+    mark.write_text(at + "\n")
+    line = json.dumps({"at": at, **record}, ensure_ascii=False) + "\n"
+    with open(path, "ab") as f:
+        f.write((b"\n" if data and not data.endswith(b"\n") else b"") + line.encode())
+    try:
+        _compact_locked(workspace, known, now)
+    except OSError as err:
+        sys.stderr.write(f"records: appended, but compaction failed: {err}\n")
     return at
+
+
+def append_locked(workspace, **fields):
+    """append without taking the lock; the caller holds the workspace lock."""
+    return _write_locked(*_prepare(workspace, **fields))
+
+
+def append(workspace, *, lock_wait=None, **fields):
+    """Append one record and return its at, strictly later than every earlier record's.
+    Fields are scope, kind, text, affects, until, attrs, registry and now. lock_wait=None blocks on the
+    workspace lock; a number of seconds raises TimeoutError once passed, writing nothing.
+    Once the record is written, a failed compaction is reported on stderr rather than raised."""
+    prepared = _prepare(workspace, **fields)
+    with reserve_id.workspace_lock(prepared[0], wait=lock_wait):
+        return _write_locked(*prepared)
 
 
 def _valid(rec, known):
@@ -338,6 +355,7 @@ def main(argv=None):
     a.add_argument("--affects", nargs="+", default=[])
     a.add_argument("--until")
     a.add_argument("--attrs", type=json.loads)
+    a.add_argument("--lock-wait", type=float)
     r = sub.add_parser("read", parents=[common])
     r.add_argument("--prefix", default="")
     sub.add_parser("compact", parents=[common])
@@ -353,7 +371,7 @@ def main(argv=None):
     try:
         if args.command == "append":
             print(append(workspace, scope=args.scope, kind=args.kind, text=args.text, affects=args.affects,
-                         until=args.until, attrs=args.attrs, registry=args.registry))
+                         until=args.until, attrs=args.attrs, registry=args.registry, lock_wait=args.lock_wait))
         elif args.command == "compact":
             compact(workspace, args.registry)
         else:

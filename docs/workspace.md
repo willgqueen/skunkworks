@@ -16,6 +16,7 @@ workspace/
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line
+    <session id>.looked       # its last look at notices: the newest notice `at` it has read, written by sessions.py start and prompt, removed with its presence or pruned
     handoffs/
       <stamp>-<scope>.md      # one per hand-off (UTC stamp; / in the scope as -), frontmatter scope, from, at; written by sessions.py handoff write, listed by /hq (process.md#hand-off); start moves a leftover workspace/handoff.md here, scoped all
       taken/                  # handoffs a session took at its claim (process.md#resolve-the-item), pruned past the pruning age
@@ -102,6 +103,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 |---|---|---|---|---|
 | `brief` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
 | `report` | action | `scope`, `text`, `attrs` | 90 | the coordinator: the open-runs and render commands |
+| `notice` | session | `scope`, `text`, `attrs` | 7 | sessions.py's views and prompt hook |
 
 `brief` and `report` are the agent log, written by `scripts/agent_log.py` (commands in its docstring), one record per state change, scoped `<project>/<id>`. Their attrs hold `run` (`<agent>-<n>` per item and phase), `agent`, `phase` and `round` (the review folder or `wave-<n>`); `text` is the brief's objective or the report's summary. A refute run's `brief` adds its `candidates` (`id` `C<n>`, numbered per round, `severity`, `location`, `issue`, `scenario`), which its re-briefs keep. A `report` adds the envelope's `status` (`completed`, `failed`, `input-required`), `artifacts`, `coverage` and `open`, a failed parse's `reason`, and the parsed body: the verifier's `results` (`ac`, `result`, `detail`), a finder's `findings` (`severity`, `location`, `issue`, `scenario`) or a refute run's `verdicts` (`id`, `verdict`, `why`).
 

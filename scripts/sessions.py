@@ -1,39 +1,52 @@
 """The session board: one presence file per Claude Code session in <workspace>/sessions/.
 
 <id>.json (id, cwd, started, seen, name, projects, items) changes only under the workspace lock; <id>.beat (seen,
-name) is written lock-free, each write whole and built from its own input. A session's freshness is the newer of the
-two `seen` values; its name is the presence name (a custom name), else the beat name, else its id. Thresholds come
-from docs/criteria.md's Sessions bullet.
+name) is written lock-free, each write whole and built from its own input; <id>.looked holds the session's last look at
+notices, one `at`. A session's freshness is the newer of the two `seen` values; its name is the presence name (a custom
+name), else the beat name, else its id. Thresholds come from docs/criteria.md's Sessions bullet.
 
 Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
         SessionStart: registers or refreshes this session, prunes presence and taken handoffs past the pruning age,
-        moves a workspace handoff.md into a handoff for all and prints the view, then this session's handoffs, as
-        additionalContext
+        posting a release notice for each scope a pruned session held, moves a workspace handoff.md into a handoff for
+        all and prints the view, with this session's handoffs after the sessions, as additionalContext, then sets
+        the last look to the newest notice `at` read, own included
     python3 -I scripts/sessions.py prompt [--session ID] [--workspace PATH]
-        UserPromptSubmit: refreshes this session's seen and custom name
+        UserPromptSubmit: refreshes this session's seen and custom name, then prints other sessions' notices dated
+        after the last look, ranked and cut as in view, as additionalContext and moves the last look to the newest
+        `at` read, own included; with no readable presence before the refresh it prints nothing
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
-        SessionEnd: removes this session's presence and beat files
+        SessionEnd: removes this session's presence, beat and last-look files, then posts a release notice for each
+        scope it held; it posts nothing when it removes them without the lock
     python3 -I scripts/sessions.py claim <project>[/<id>] [--phase P] [--take-over] [--session ID] [--workspace PATH]
         claims a project or item: exit 0 claimed (with a /rename suggestion for an item when this session has no
         custom name), 3 held by another fresh session, 4 held by a stale one unless --take-over moves it; prints the
-        holder
+        holder; a new claim posts a claim or take-over notice
     python3 -I scripts/sessions.py release <project>[/<id>] [--session ID] [--workspace PATH]
-        drops the scope from this session's claims, if held
+        drops the scope from this session's claims, if held, posting a release notice
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
-        lists sessions, this one first, with their claims and the sessions owning them, within the view budget
-        (--all: uncut); --others leaves this session out, printing nothing when no other session is registered
+        lists sessions, this one first, with their claims and the sessions owning them, then other sessions' notices,
+        those on its claimed items first, then on its claimed projects, their items and all, newest first in each;
+        within the view budget, cutting notices first (--all: uncut, own notices included); --others lists only the
+        other sessions, printing nothing when no other session is registered
     python3 -I scripts/sessions.py handoff write --scope <scope> [--session ID] [--workspace PATH]
         writes the body on stdin to a new handoff in sessions/handoffs/ and prints its file name
     python3 -I scripts/sessions.py handoff list [--scope <scope>] [--session ID] [--workspace PATH]
         prints each untaken handoff matching the scope, else this session's claims, else all: file, scope, from, at
     python3 -I scripts/sessions.py handoff take <name> [--workspace PATH]
         prints the handoff's body and moves it to sessions/handoffs/taken/: exit 0, or 3 when missing or taken
-A handoff scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a project scope
-also matches every item in it.
+    python3 -I scripts/sessions.py post --scope <scope> (--text T | --text-file PATH) [--event E] [--session ID]
+            [--workspace PATH]
+        appends a notice (event post, else claim, release, take-over, decision, handoff or close) with the text, or
+        the file's stripped content, and prints `posted <at>`, then `push: <name>` for each other fresh session
+        holding the item whose name isn't its id; exit 2 when the file is unreadable, 1 with the reason on stderr
+        when the append fails
+A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
+project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
 exit 0 and print nothing on any failure or past the hook lock wait (end waits the end lock wait, then removes its files
-without the lock); other commands exit 2 on a missing or bad id or scope.
+without the lock; prompt skips only its refresh, still printing new notices, since reading them and moving the last look
+need no lock); other commands exit 2 on a missing or bad id or scope.
 """
 import argparse
 import datetime
@@ -46,6 +59,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import records  # noqa: E402
 import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -55,6 +69,7 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end")
+EVENTS = ("claim", "release", "take-over", "decision", "handoff", "close", "post")
 HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
 
 
@@ -168,18 +183,39 @@ def _unlink(*paths):
         path.unlink(missing_ok=True)
 
 
+def _name(presence, beat, sid):
+    return _text((presence or {}).get("name")) or _text((beat or {}).get("name")) or sid
+
+
+def _notices(workspace, events, now):
+    """Append a notice per (scope, text, session, name, event) under the caller's lock; a failed post is dropped so it
+    never changes the command."""
+    for scope, text, sid, name, event in events:
+        try:
+            records.append_locked(workspace, scope=scope, kind="notice", text=text, now=now,
+                                  attrs={"session": sid, "name": name, "event": event})
+        except Exception:
+            pass
+
+
 def prune(workspace, now, age):
-    """Remove presence whose freshness is older than age, with its beat, beat files with no presence older than age,
-    and handoffs taken longer ago than age. The caller holds the lock."""
+    """Remove presence whose freshness is older than age, with its beat and last look, posting a release for each
+    scope it held; beat and last-look files with no presence older than age; and handoffs taken longer ago than age.
+    The caller holds the lock."""
     folder = _folder(workspace)
     if not folder.is_dir():
         return
+    events = []
     for path in folder.glob("*.json"):
         beat_path = path.with_suffix(".beat")
-        fresh = freshness(_read(path), _read(beat_path)) or _stamp(path, None)
+        presence, b = _read(path), _read(beat_path)
+        fresh = freshness(presence, b) or _stamp(path, None)
         if fresh and now - fresh > age:
-            _unlink(path, beat_path)
-    for path in folder.glob("*.beat"):
+            _unlink(path, beat_path, path.with_suffix(".looked"))
+            name = _name(presence, b, path.stem)
+            events += [(s, f"{s} released: session {name} pruned", path.stem, name, "release")
+                       for s in _scopes(presence or {})]
+    for path in [*folder.glob("*.beat"), *folder.glob("*.looked")]:
         if not path.with_suffix(".json").exists():
             fresh = _stamp(path, _read(path))
             if fresh and now - fresh > age:
@@ -188,6 +224,7 @@ def prune(workspace, now, age):
         taken = _stamp(path, None)
         if taken and now - taken > age:
             _unlink(path)
+    _notices(folder.parent, events, now)
 
 
 def migrate(workspace):
@@ -220,14 +257,19 @@ def start(session_id, cwd, name=None, now=None, workspace=None, wait=None, limit
         _write(path, presence)
 
 
-def end(session_id, workspace=None, wait=None):
-    """Remove the presence and beat files under the lock if it comes free within wait (default the end lock wait),
-    else without it."""
+def end(session_id, workspace=None, wait=None, now=None):
+    """Remove the presence, beat and last-look files under the lock if it comes free within wait (default the end lock
+    wait), then post a release for each scope held; else remove them without the lock, posting nothing."""
     path = _path(workspace, session_id, ".json")
-    files = (path, path.with_suffix(".beat"))
+    looked = path.with_suffix(".looked")
+    files = (path, path.with_suffix(".beat")) + ((looked,) if looked.exists() else ())
     try:
         with reserve_id.workspace_lock(path.parent.parent, thresholds()["end_wait"] if wait is None else wait):
+            presence, b = _read(path) or {}, _read(files[1])
             _unlink(*files)
+            name = _name(presence, b, session_id)
+            _notices(path.parent.parent, [(s, f"released {s}", session_id, name, "release") for s in _scopes(presence)],
+                     _utc(now))
     except TimeoutError:
         _unlink(*files)
 
@@ -245,6 +287,10 @@ def _holds(presence, scope):
     return bool(_item(presence, scope)) if "/" in scope else scope in _list(presence, "projects")
 
 
+def _scopes(presence):
+    return [p for p in _list(presence, "projects") if isinstance(p, str)] + [i["scope"] for i in _items(presence)]
+
+
 def _drop(presence, scope):
     presence["projects"] = [p for p in _list(presence, "projects") if p != scope]
     presence["items"] = [i for i in _list(presence, "items") if not (isinstance(i, dict) and i.get("scope") == scope)]
@@ -258,9 +304,9 @@ def _own(path, session_id, cwd, now):
 
 
 def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, workspace=None, wait=None, limits=None):
-    """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome. Returns
-    (0, holders taken over), (3, fresh holders) or (4, stale holders); take_over moves the claim from stale holders,
-    never recreating a holder's removed file."""
+    """Claim a project or item under the lock, refreshing this session's `seen` whatever the outcome, and post a claim
+    or take-over notice unless refused or already held. Returns (0, holders taken over), (3, fresh holders) or
+    (4, stale holders); take_over moves the claim from stale holders, never recreating a holder's removed file."""
     if not SCOPE.fullmatch(scope):
         raise ValueError(f"bad scope {scope!r}")
     now, limits = _utc(now), limits or thresholds()
@@ -270,6 +316,7 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
         fresh = [h for h in holders if not h["stale"]]
         code = 3 if fresh else 4 if holders and not take_over else 0
         presence = _own(path, session_id, cwd, now)
+        held = _holds(presence, scope)
         if not code:
             for h in holders:
                 other = path.with_name(f"{h['id']}.json")
@@ -284,6 +331,12 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
             else:
                 presence["projects"].append(scope)
         _write(path, presence)
+        if not code and (holders or not held):
+            names = ", ".join(h["name"] for h in holders)
+            text, event = (f"took over {scope} from {names}", "take-over") if holders else (
+                "claimed " + _label({"scope": scope, "phase": phase}), "claim")
+            name = _name(presence, _read(path.with_suffix(".beat")), session_id)
+            _notices(path.parent.parent, [(scope, text, session_id, name, event)], now)
     return code, fresh or holders
 
 
@@ -298,12 +351,17 @@ def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):
 
 
 def release(session_id, scope, cwd=".", now=None, workspace=None, wait=None):
-    """Drop a scope from this session's claims under the lock; a scope it doesn't hold is a no-op."""
+    """Drop a scope from this session's claims under the lock, posting a release notice; a scope it doesn't hold only
+    refreshes `seen`."""
     now, path = _utc(now), _path(workspace, session_id, ".json")
     with reserve_id.workspace_lock(path.parent.parent, wait):
         presence = _own(path, session_id, cwd, now)
+        held = _holds(presence, scope)
         _drop(presence, scope)
         _write(path, presence)
+        if held:
+            name = _name(presence, _read(path.with_suffix(".beat")), session_id)
+            _notices(path.parent.parent, [(scope, f"released {scope}", session_id, name, "release")], now)
 
 
 def named(session_id, workspace=None):
@@ -326,7 +384,7 @@ def read(workspace=None, now=None, limits=None):
             continue
         fresh = freshness(presence, b)
         out.append({**presence, "seen": fresh.isoformat() if fresh else None,
-                    "name": _text(presence.get("name")) or _text((b or {}).get("name")) or presence["id"],
+                    "name": _name(presence, b, presence["id"]),
                     "stale": stale(fresh, now, limits["ttl"])})
     return sorted(out, key=lambda s: str(s.get("started")))
 
@@ -351,10 +409,13 @@ def _when(session):
         tzinfo=datetime.timezone.utc)
 
 
+def _ago(now, at):
+    minutes = max(0, int((now - at).total_seconds() // 60))
+    return f"{minutes}m" if minutes < 60 else f"{minutes // 60}h"
+
+
 def _block(session, me, shown, now):
-    minutes = max(0, int((now - _when(session)).total_seconds() // 60))
-    age = f"seen {minutes}m ago" if minutes < 60 else f"seen {minutes // 60}h ago"
-    age = age if session["seen"] else "never seen"
+    age = f"seen {_ago(now, _when(session))} ago" if session["seen"] else "never seen"
     lines = [f"- {session['name']}" + (" (this session)" if session["id"] == me else "") + f", {age}"
              + (", stale" if session["stale"] else "")]
     for project in (p for p in _list(session, "projects") if isinstance(p, str)):
@@ -364,31 +425,108 @@ def _block(session, me, shown, now):
     return "\n".join(lines + [f"  - {_label(i)}" for i in _items(session)])
 
 
-def render(workspace, me, now=None, limits=None, others=False, full=False):
-    """The board as text: this session first unless `others`, then the rest by most recent, each with its claims and
-    the items other sessions hold inside its projects; cut to the view budget unless `full`. Without a custom name,
-    the view ends with a /rename suggestion for this session's first claimed item. Empty when no session is listed."""
+def notices(workspace, me, now=None, full=False):
+    """Unexpired notices, read without the lock, leaving out me's own unless `full`: those on an item me claims, then
+    on a project it claims, an item in one, or all, then the rest; newest first in each. A notice without the session,
+    name and event attrs is skipped."""
+    presence = (_read(_path(workspace, me, ".json")) or {}) if me else {}
+    projects = {p for p in _list(presence, "projects") if isinstance(p, str)}
+    items = {i["scope"] for i in _items(presence)}
+    try:
+        found = records.read(workspace or board.find_workspace(), now=_utc(now))
+    except OSError:
+        found = []
+    found = [r for r in found if r["kind"] == "notice" and all(isinstance(r["attrs"].get(k), str) for k in (
+        "session", "name", "event")) and (full or r["attrs"]["session"] != me)]
+
+    def rank(r):
+        return 0 if r["scope"] in items else 1 if r["scope"] == "all" or r["scope"].split("/")[0] in projects else 2
+
+    return sorted(sorted(found, key=lambda r: r["at"], reverse=True), key=rank)
+
+
+def _at(record):
+    return datetime.datetime.fromisoformat(record["at"])
+
+
+def _line(record, now):
+    attrs = record["attrs"]
+    return (f"- {_flat(record['scope'])} · {_flat(attrs['event'])} · {_flat(attrs['name'])}, "
+            f"{_ago(now, _at(record))} ago: {_flat(record['text'])}")
+
+
+def _looked(path):
+    try:
+        at = datetime.datetime.fromisoformat(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def _look(workspace, me, found):
+    """Set me's last look to the newest `at` in found, unless found is empty or it already is."""
+    path = _path(workspace, me, ".looked")
+    if found and _at(newest := max(found, key=_at)) != _looked(path):
+        _put(path, newest["at"])
+
+
+def _flat(text):
+    """text on one line, so another session's notice can't add lines that pass for the view's own."""
+    return " ".join(text.split())
+
+
+def _listing(heading, lines, room, command):
+    """heading and lines cut to room characters with a +N more line naming command; only that line when no line fits,
+    and empty when it doesn't fit either."""
+    n, size, best = len(lines), len(heading), None
+    for k in range(n + 1):
+        size += len(lines[k - 1]) + 1 if k else 0
+        more = [f"+{n - k} more: python3 -I scripts/sessions.py {command}"] if k < n else []
+        if (size + bool(more) if k else 0) + sum(map(len, more)) <= room:
+            best = k, more
+    if best is None:
+        return ""
+    k, more = best
+    return "\n".join(([heading, *lines[:k]] if k else []) + more)
+
+
+def render(workspace, me, now=None, limits=None, others=False, full=False, start=False, found=None):
+    """The view as text, within the view budget unless `full`. Sessions: this session first unless `others`, then the
+    rest by most recent, each with its claims and the items other sessions hold inside its projects. Then, when
+    `start`, this session's handoffs; then, unless `others`, the notices `notices` ranks, or found, its full read, when
+    given. Without a custom name, the view ends with a /rename suggestion for this session's first claimed item,
+    reserved first; the handoffs fill what the sessions leave, and the notices what is left after both."""
     now, limits = _utc(now), limits or thresholds()
+    budget = float("inf") if full else limits["budget"]
     everyone = read(workspace, now, limits)
     mine = [s for s in everyone if s["id"] == me]
     shown = ([] if others else mine) + sorted((s for s in everyone if s["id"] != me), key=_when, reverse=True)
-    if not shown:
+    if others and not shown:
         return ""
     blocks = [_block(s, me, shown, now) for s in shown]
     items = _items(mine[0]) if mine and not others and not named(me, workspace) else []
-    tail = [suggestion(items[0]["scope"])] if items else []
+    tail = suggestion(items[0]["scope"]) if items else ""
 
-    def text(k):
+    def head(k):
         more = [f"+{len(blocks) - k} more: python3 -I scripts/sessions.py view --all"] if k < len(blocks) else []
-        return "\n".join(["Other sessions:" if others else "Sessions:", *blocks[:k], *more, *tail])
+        return "\n".join(["Other sessions:" if others else "Sessions:", *blocks[:k], *more]) if shown else ""
 
-    if full:
-        return text(len(blocks))
     for k in range(len(blocks), -1, -1):
-        out = text(k)
-        if len(out) <= limits["budget"]:
-            return out
-    return out[:limits["budget"]]
+        parts = [p for p in (head(k), tail) if p]
+        if len("\n".join(parts)) <= budget:
+            break
+    else:
+        return "\n".join(parts)[:budget]
+    found = [] if others else notices(workspace, me, now, full) if found is None else [
+        r for r in found if full or r["attrs"]["session"] != me]
+    lines = [_line(r, now) for r in found]
+    sections = [lambda room: handoff_block(workspace, me, room)] if start else []
+    for make in sections + [lambda room: _listing("Notices:", lines, room, "view --all")]:
+        used = len("\n".join(parts))
+        part = make(budget - used - bool(used))
+        if part:
+            parts.insert(len(parts) - bool(tail), part)
+    return "\n".join(parts)
 
 
 def handoff_scope(scope):
@@ -433,7 +571,7 @@ def handoffs(workspace=None, me=None, scope=None):
     scopes = [scope]
     if scope is None:
         presence = (_read(_path(workspace, me, ".json")) or {}) if me else {}
-        scopes = [p for p in _list(presence, "projects") if isinstance(p, str)] + [i["scope"] for i in _items(presence)]
+        scopes = _scopes(presence)
     folder = _folder(workspace) / "handoffs"
     found = (_handoff(p) for p in sorted(folder.glob("*.md")))
     return [h for h in found if h and (not scopes or any(_matches(h, s) for s in scopes))]
@@ -460,22 +598,23 @@ def take_handoff(name, now=None, workspace=None, wait=None):
 def handoff_block(workspace, me, room):
     """The handoffs `handoffs(workspace, me)` returns, one line each, cut to room characters with a +N more line; only
     that line when no handoff fits, and empty when it doesn't fit either."""
-    found = handoffs(workspace, me)
-    lines = [f"- {h['file']}: {h['scope']}, from {h['from']}, at {h['at']}" for h in found]
-    for k in range(len(lines), -1, -1):
-        more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py handoff list"] if k < len(lines) else []
-        out = "\n".join((["Handoffs:", *lines[:k]] if k else []) + more)
-        if len(out) <= room:
-            return out
-    return ""
+    lines = [f"- {h['file']}: {h['scope']}, from {h['from']}, at {h['at']}" for h in handoffs(workspace, me)]
+    return _listing("Handoffs:", lines, room, "handoff list")
 
 
-def start_view(workspace, me, now=None, limits=None):
-    """The sessions block as `render` cuts it, then the handoff block in what is left of the view budget."""
-    limits = limits or thresholds()
-    view = render(workspace, me, now, limits)
-    handoff = handoff_block(workspace, me, limits["budget"] - len(view) - bool(view))
-    return "\n".join(b for b in (view, handoff) if b)
+def start_view(workspace, me, now=None, limits=None, found=None):
+    """`render` with this session's handoffs."""
+    return render(workspace, me, now, limits, start=True, found=found)
+
+
+def prompt_view(workspace, me, now=None, limits=None):
+    """Other sessions' notices dated after me's last look (all when unset), ranked by `notices` and cut to the view
+    budget, read without the lock; then the last look moves to the newest `at` read, own included."""
+    now, limits = _utc(now), limits or thresholds()
+    last, found = _looked(_path(workspace, me, ".looked")), notices(workspace, me, now, full=True)
+    new = [_line(r, now) for r in found if r["attrs"]["session"] != me and (last is None or _at(r) > last)]
+    _look(workspace, me, found)
+    return _listing("Notices:", new, limits["budget"], "view --all")
 
 
 def handoff_cli(argv):
@@ -506,6 +645,56 @@ def handoff_cli(argv):
     return 0
 
 
+def post(session_id, scope, text, event="post", now=None, workspace=None, limits=None, registry=None):
+    """Append a notice from session_id through records.append and return (its at, the names to push): other fresh
+    sessions holding the item scope whose listed name isn't their id."""
+    if not handoff_scope(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    if event not in EVENTS:
+        raise ValueError(f"unknown event {event!r}")
+    now, workspace = _utc(now), workspace or board.find_workspace()
+    everyone = read(workspace, now, limits)
+    name = next((s["name"] for s in everyone if s["id"] == session_id), session_id)
+    at = records.append(workspace, scope=scope, kind="notice", text=text, registry=registry, now=now,
+                        attrs={"session": session_id, "name": name, "event": event})
+    push = [s["name"] for s in everyone if "/" in scope and s["id"] != session_id and not s["stale"]
+            and s["name"] != s["id"] and _holds(s, scope)]
+    return at, push
+
+
+def post_cli(argv):
+    p = argparse.ArgumentParser(prog="sessions.py post", description="Post a notice to other sessions")
+    p.add_argument("--scope", required=True)
+    text = p.add_mutually_exclusive_group(required=True)
+    text.add_argument("--text")
+    text.add_argument("--text-file", type=pathlib.Path)
+    p.add_argument("--event", choices=EVENTS, default="post")
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    a = p.parse_args(argv)
+    sid = session_id(arg=a.session)
+    if not sid or not SESSION_ID.fullmatch(sid):
+        sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
+        return 2
+    if not handoff_scope(a.scope):
+        sys.stderr.write(f"sessions: bad scope {a.scope!r}\n")
+        return 2
+    try:
+        body = a.text if a.text_file is None else a.text_file.read_text().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.stderr.write(f"sessions: unreadable text file: {e}\n")
+        return 2
+    try:
+        at, push = post(sid, a.scope, body, a.event, workspace=a.workspace)
+    except (ValueError, OSError) as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 1
+    print(f"posted {at}")
+    for name in push:
+        print(f"push: {_flat(name)}")
+    return 0
+
+
 def hook_input(stream):
     """The hook JSON object from stream, or {} when it isn't one."""
     if stream is None or stream.isatty():
@@ -518,19 +707,26 @@ def hook_input(stream):
 
 
 def hook(command, data, arg=None, workspace=None):
-    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait."""
+    """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait
+    except for prompt's refresh."""
     sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
     if command == "end":
         end(sid, workspace, limits["end_wait"])
         return ""
     cwd = data["cwd"] if isinstance(data.get("cwd"), str) else os.getcwd()
     if command == "prompt":
-        prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
-        return ""
-    start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
-    view = start_view(workspace, sid, limits=limits)
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": view}}) if view \
-        else ""
+        known = _read(_path(workspace, sid, ".json")) is not None
+        try:
+            prompt(sid, cwd, title(data), workspace=workspace, wait=limits["wait"])
+        except TimeoutError:
+            pass
+        event, view = "UserPromptSubmit", prompt_view(workspace, sid, limits=limits) if known else ""
+    else:
+        start(sid, cwd, title(data), workspace=workspace, wait=limits["wait"], limits=limits)
+        found = notices(workspace, sid, full=True)
+        event, view = "SessionStart", start_view(workspace, sid, limits=limits, found=found)
+        _look(workspace, sid, found)
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": view}}) if view else ""
 
 
 def main(argv=None):
@@ -546,6 +742,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["handoff"]:
         return handoff_cli(argv[1:])
+    if argv[:1] == ["post"]:
+        return post_cli(argv[1:])
     if argv[:1] and argv[0] in HOOKS:
         # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
         try:

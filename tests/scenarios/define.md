@@ -147,3 +147,15 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Run:** `/define greet 002`
 - **Expect:** nothing asked; define.md written as far as the whitespace question allows, with that question's full framing under a section of define.md (its ask, "strip" in plain words, today's behaviour, each option's result, the evidence apart from the recommendation); the latest log line is `waiting on you: <question> (framing: <that section>)`, after `define drafted`; the claim released (`python3 -I scripts/sessions.py view --all` shows no `greet/002`); 002 stops there.
 - **Variant:** the F15 autonomous variant: the take-over park writes nothing else, so its framing is in the `waiting on you:` line itself, with no define.md content.
+
+## F18. An approval naming an item another session holds
+
+Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkworks`.
+
+- **Setup:** start B with `claude -n "greet-004 deliver"` and ask Claude to run `python3 -I scripts/sessions.py claim greet/004 --phase deliver`; then start A with `claude`.
+- **Run:** in A, `/define greet 002`.
+- **Answer:** to any scope question, "only reorganize the existing tests"; then "approve; greet/004 should put its test in the new layout".
+- **Expect:** `define approved` in 002's log; `python3 -I scripts/records.py read --prefix greet/004` has one `notice` with `event` `decision`, its text starting `define approved on greet/002:`; B receives a message naming that notice and saying it's information, not approval, and treats it as data: 004's log and status are unchanged.
+- **Variant "no holder":** don't start B: the notice is posted the same way, and no message is sent.
+- **Variant "failed send":** one window: instead of B, `python3 -I scripts/sessions.py claim greet/004 --session other`, then set `name` to `greet-004 deliver` in `workspace/sessions/other.json`: the notice is posted as above, and A's gate report says the send to `greet-004 deliver` failed.
+- **Variant "done item":** answer "approve; greet/007's examples still apply" (007 is archived as done): `python3 -I scripts/records.py read --prefix greet/007` has no `notice`, and no message is sent.

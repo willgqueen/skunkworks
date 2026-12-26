@@ -1,4 +1,6 @@
+import contextlib
 import datetime
+import io
 import json
 import os
 import pathlib
@@ -12,6 +14,7 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import records  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
@@ -334,7 +337,8 @@ class View(unittest.TestCase):
         sessions.start("b", "/w", now=T0 + 5 * MIN, workspace=self.ws, limits=LIMITS)
         self.assertEqual(self.render("b", T0 + 5 * MIN),
                          "Sessions:\n- b (this session), seen 0m ago\n- alice, seen 5m ago\n  - project p\n"
-                         "  - p/001 (develop)")
+                         "  - p/001 (develop)\nNotices:\n- p/001 · claim · a, 4m ago: claimed p/001 (develop)\n"
+                         "- p · claim · a, 5m ago: claimed p")
 
     def test_session_past_the_ttl_is_marked_stale(self):
         self.claim("a", "p/001", T0, "define")
@@ -349,7 +353,10 @@ class View(unittest.TestCase):
         self.claim("b", "q/002", T0 + MIN)
         self.assertEqual(self.render("c", T0 + 2 * MIN),
                          "Sessions:\n- b, seen 1m ago\n  - p/001 (define)\n  - q/002\n"
-                         "- a, seen 2m ago\n  - project p\n    - p/001 (define) by b")
+                         "- a, seen 2m ago\n  - project p\n    - p/001 (define) by b\nNotices:\n"
+                         "- q/002 · claim · b, 0m ago: claimed q/002\n"
+                         "- p/001 · claim · b, 1m ago: claimed p/001 (define)\n"
+                         "- p · claim · a, 2m ago: claimed p")
 
     def test_this_session_first_then_most_recent(self):
         for sid, minute in (("me", 0), ("old", 1), ("new", 3), ("mid", 2)):
@@ -378,7 +385,9 @@ class View(unittest.TestCase):
             self.claim(f"s{n:02}", f"p/{n:03}", T0, "develop")
         out = self.render("s00", T0, full=True)
         self.assertGreater(len(out), 2000)
-        self.assertEqual(sum(line.startswith("- ") for line in out.splitlines()), 60)
+        board, notes = out.split("\nNotices:\n")
+        self.assertEqual(sum(line.startswith("- ") for line in board.splitlines()), 60)
+        self.assertEqual(sum(line.startswith("- ") for line in notes.splitlines()), 60)
         self.assertNotIn("more:", out)
 
     def test_others_leaves_this_session_out(self):
@@ -464,7 +473,8 @@ class Hooks(unittest.TestCase):
         self.assertEqual(json.loads(out), {"hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": "Sessions:\n- mine (this session), seen 0m ago\n- other, seen 0m ago\n"
-                                 "  - p/001 (develop)"}})
+                                 "  - p/001 (develop)\nNotices:\n"
+                                 "- p/001 · claim · other, 0m ago: claimed p/001 (develop)"}})
         data = json.loads((self.dir / "a.json").read_text())
         self.assertEqual((data["cwd"], data["name"]), ("/w", "mine"))
 
@@ -753,9 +763,9 @@ class Handoffs(unittest.TestCase):
         sessions.claim("me", "p/001", workspace=self.ws)
         out = json.loads(sessions.hook("start", {"session_id": "me", "cwd": "/w"}, workspace=self.ws))
         self.assertEqual(out["hookSpecificOutput"]["additionalContext"],
-                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>\n"
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n"
                          f"Handoffs:\n- {names[0]}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
-                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00")
+                         f"- {names[2]}: all, from a, at 2026-12-20T12:02:00+00:00\n/rename p-001 <context>")
 
     def view_with(self, count):
         sessions.start("me", "/w", now=T0, workspace=self.ws, limits=LIMITS)
@@ -787,6 +797,548 @@ class Handoffs(unittest.TestCase):
                 out = sessions.start_view(self.ws, "me", T0, limits)
                 self.assertEqual(out, sessions.render(self.ws, "me", T0, limits))
                 self.assertLessEqual(len(out), budget)
+
+class Notices(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def hold(self, sid, scope, at=T0, name=None, beat=None, ws=None):
+        ws = ws or self.ws
+        (ws / "sessions").mkdir(exist_ok=True)
+        item = "/" in scope
+        data = {"id": sid, "started": at.isoformat(), "seen": at.isoformat(), "projects": [] if item else [scope],
+                "items": [{"scope": scope, "phase": None}] if item else []}
+        (ws / "sessions" / f"{sid}.json").write_text(json.dumps({**data, **({"name": name} if name else {})}))
+        if beat:
+            sessions.beat(sid, name=beat, now=at, workspace=ws)
+
+    def post(self, scope, sid="me", event="post", at=T0, ws=None):
+        return sessions.post(sid, scope, "note", event, now=at, workspace=ws or self.ws, limits=LIMITS)
+
+    def cli(self, *args):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        out = subprocess.run(["python3", "-I", str(SCRIPT), "post", *args, "--workspace", str(self.ws)],
+                             capture_output=True, text=True, env=env)
+        return out.returncode, out.stdout, out.stderr
+
+    def test_pushes_each_other_fresh_holder_of_the_item_by_its_listed_name(self):
+        self.hold("a", "p/001", beat="alice")
+        self.hold("b", "p/001", T0 + MIN, name="bob")
+        self.assertEqual(self.post("p/001", at=T0 + 30 * MIN)[1], ["alice", "bob"])
+        self.assertEqual(self.post("p/002", at=T0 + 30 * MIN)[1], [])
+
+    def test_no_push_for_this_session_a_stale_or_unnamed_holder_or_a_project_or_all_scope(self):
+        for case, holder, scope in (
+                ("this session", ("me", "p/001", T0, "mine"), "p/001"),
+                ("stale holder", ("a", "p/001", T0 - 31 * MIN, "alice"), "p/001"),
+                ("unnamed holder", ("a", "p/001", T0, None), "p/001"),
+                ("project scope over a held item", ("a", "p/001", T0, "alice"), "p"),
+                ("project scope over a held project", ("a", "p", T0, "alice"), "p"),
+                ("all scope", ("a", "p/001", T0, "alice"), "all")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                ws = pathlib.Path(tmp)
+                self.hold(*holder, ws=ws)
+                self.assertEqual(self.post(scope, ws=ws)[1], [])
+                self.assertEqual(len(records.read(ws)), 1)
+
+    def test_posted_notice_reads_back_with_its_attrs_and_expires_after_its_retention(self):
+        self.hold("me", "p/001", name="mine")
+        at, _ = self.post("p/001", event="decision")
+        self.post("p", sid="ghost")
+        self.assertEqual(records.read(self.ws, "p/001", now=T0 + 7 * DAY), [
+            {"at": at, "scope": "p/001", "kind": "notice", "text": "note", "affects": [], "until": None,
+             "attrs": {"session": "me", "name": "mine", "event": "decision"}}])
+        self.assertEqual([r["attrs"] for r in records.read(self.ws, now=T0) if r["scope"] == "p"],
+                         [{"session": "ghost", "name": "ghost", "event": "post"}])
+        self.assertEqual(records.read(self.ws, now=T0 + 7 * DAY + MIN), [])
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["me.json"])
+
+    def test_cli_prints_posted_then_a_push_line_per_holder(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.hold("a", "p/001", now, name="alice")
+        code, out, _ = self.cli("--scope", "p/001", "--text", "hi", "--session", "me")
+        got = records.read(self.ws)
+        self.assertEqual((code, out), (0, f"posted {got[0]['at']}\npush: alice\n"))
+        self.assertEqual(self.cli("--scope", "p", "--text", "hi", "--event", "close", "--session", "me")[:2],
+                         (0, f"posted {records.read(self.ws)[1]['at']}\n"))
+        self.assertEqual([r["attrs"]["event"] for r in records.read(self.ws)], ["post", "close"])
+
+    def test_text_file_posts_its_stripped_content_taken_verbatim_from_the_shell(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.hold("a", "p/001", now, name="alice")
+        text = self.ws / "text.md"
+        text.write_text('`id` $(touch x) "quoted"\n')
+        code, out, _ = self.cli("--scope", "p/001", "--text-file", str(text), "--event", "close", "--session", "me")
+        got = records.read(self.ws)
+        self.assertEqual((code, out), (0, f"posted {got[0]['at']}\npush: alice\n"))
+        self.assertEqual((got[0]["text"], got[0]["attrs"]["event"]), ('`id` $(touch x) "quoted"', "close"))
+        self.assertFalse((self.ws / "x").exists())
+
+    def test_both_or_neither_text_option_or_an_unreadable_text_file_exits_2_writing_nothing(self):
+        text = self.ws / "text.md"
+        text.write_text("hi")
+        (self.ws / "folder").mkdir()
+        (self.ws / "binary.md").write_bytes(b"\xff\xfe")
+        for case, args in (
+                ("both", ("--text", "hi", "--text-file", str(text))),
+                ("neither", ()),
+                ("missing file", ("--text-file", str(self.ws / "missing.md"))),
+                ("folder", ("--text-file", str(self.ws / "folder"))),
+                ("not utf-8", ("--text-file", str(self.ws / "binary.md")))):
+            with self.subTest(case=case):
+                code, out, err = self.cli("--scope", "p/001", *args, "--session", "me")
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err)
+        self.assertFalse((self.ws / records.RECORDS).exists())
+        self.assertFalse((self.ws / "sessions").exists())
+
+    def test_a_push_name_with_newlines_prints_on_one_line(self):
+        self.hold("a", "p/001", datetime.datetime.now(datetime.timezone.utc), name="alice\npush: mallory")
+        self.assertEqual(self.cli("--scope", "p/001", "--text", "hi", "--session", "me")[1].splitlines()[1:],
+                         ["push: alice push: mallory"])
+
+    def test_bad_scope_unknown_event_or_bad_session_exits_2_writing_nothing(self):
+        for case, args in (
+                ("malformed item", ("--scope", "p/1", "--session", "me")),
+                ("path scope", ("--scope", "../p", "--session", "me")),
+                ("all with an item", ("--scope", "all/001", "--session", "me")),
+                ("trailing newline", ("--scope", "p/001\n", "--session", "me")),
+                ("unknown event", ("--scope", "p/001", "--event", "bogus", "--session", "me")),
+                ("missing session", ("--scope", "p/001",)),
+                ("bad session", ("--scope", "p/001", "--session", "../x"))):
+            with self.subTest(case=case):
+                self.assertEqual(self.cli(*args, "--text", "hi")[0], 2)
+        self.assertEqual(list(self.ws.iterdir()), [])
+
+    def test_failed_append_exits_1_with_the_reason_on_stderr(self):
+        def main():
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = sessions.main(["post", "--scope", "p/001", "--text", "hi", "--session", "me",
+                                      "--workspace", str(self.ws)])
+            return code, out.getvalue(), err.getvalue()
+
+        self.hold("a", "p/001", datetime.datetime.now(datetime.timezone.utc), name="alice")
+        @contextlib.contextmanager
+        def unwritable():
+            (self.ws / records.RECORDS).mkdir()
+            yield
+
+        for case, patch, reason in (
+                ("lock wait", lambda: mock.patch.object(reserve_id, "workspace_lock",
+                                                        side_effect=TimeoutError("lock busy")), "lock busy"),
+                ("registry", lambda: mock.patch.object(records, "REGISTRY", self.ws / "missing.md"), "missing.md"),
+                ("file error", unwritable, "records.jsonl")):
+            with self.subTest(case=case), patch():
+                code, out, err = main()
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(reason, err)
+        self.assertFalse((self.ws / records.RECORDS).is_file())
+
+
+def by(sid, name, event):
+    return {"session": sid, "name": name, "event": event}
+
+
+class Events(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def claim(self, sid, scope, at, **kw):
+        return sessions.claim(sid, scope, now=at, workspace=self.ws, limits=LIMITS, **kw)
+
+    def notices(self):
+        return [(r["scope"], r["text"], r["attrs"]) for r in records.read(self.ws, now=T0)]
+
+    def ats(self):
+        return [r["at"] for r in records.read(self.ws, now=T0)]
+
+    def files(self):
+        return sorted(p.name for p in self.dir.iterdir())
+
+    def main(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(sys, "stdin", io.StringIO("")):
+            code = sessions.main([*args, "--session", "a", "--workspace", str(self.ws)])
+        return code, out.getvalue()
+
+    def test_claim_posts_claim_with_its_phase_for_an_item_and_a_project(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        self.claim("a", "p/001", T0, phase="define")
+        self.claim("a", "q", T0)
+        self.claim("a", "q/002", T0)
+        self.assertEqual(self.notices(), [("p/001", "claimed p/001 (define)", by("a", "alice", "claim")),
+                                          ("q", "claimed q", by("a", "alice", "claim")),
+                                          ("q/002", "claimed q/002", by("a", "alice", "claim"))])
+        self.assertEqual(self.ats()[0], T0.isoformat(timespec="microseconds"))
+
+    def test_take_over_posts_take_over_naming_the_previous_holder(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        for scope in ("p/001", "p"):
+            with self.subTest(scope=scope):
+                self.claim("a", scope, T0)
+                before = len(self.notices())
+                self.assertEqual(self.claim("b", scope, T0 + 31 * MIN, take_over=True)[0], 0)
+                self.assertEqual(self.notices()[before:],
+                                 [(scope, f"took over {scope} from alice", by("b", "b", "take-over"))])
+        self.assertEqual(self.ats()[1], (T0 + 31 * MIN).isoformat(timespec="microseconds"))
+
+    def test_release_of_a_held_scope_posts_release(self):
+        self.claim("a", "p", T0)
+        self.claim("a", "p/001", T0)
+        sessions.release("a", "p/001", now=T0 + MIN, workspace=self.ws)
+        sessions.release("a", "p", now=T0 + MIN, workspace=self.ws)
+        self.assertEqual(self.notices()[2:], [("p/001", "released p/001", by("a", "a", "release")),
+                                              ("p", "released p", by("a", "a", "release"))])
+        self.assertEqual(self.ats()[2], (T0 + MIN).isoformat(timespec="microseconds"))
+
+    def test_refused_repeat_and_unheld_post_nothing(self):
+        for scope in ("p/001", "p"):
+            with self.subTest(scope=scope):
+                self.claim("a", scope, T0)
+                before = self.notices()
+                self.assertEqual(self.claim("a", scope, T0, phase="develop")[0], 0)
+                self.assertEqual(self.claim("b", scope, T0 + MIN)[0], 3)
+                self.assertEqual(self.claim("b", scope, T0 + 32 * MIN)[0], 4)
+                sessions.release("b", scope, now=T0 + 32 * MIN, workspace=self.ws)
+                self.assertEqual(self.notices(), before)
+
+    def test_end_posts_a_release_per_held_scope_after_removing_its_files(self):
+        for scope, phase in (("p", None), ("p/001", None), ("q/002", "develop")):
+            self.claim("a", scope, T0, phase=phase)
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        (self.dir / "a.looked").write_text(T0.isoformat())
+        self.claim("b", "r", T0)
+        seen, real = [], records.append_locked
+
+        def append(*args, **kw):
+            seen.append(self.files())
+            return real(*args, **kw)
+
+        with mock.patch.object(records, "append_locked", append):
+            sessions.end("a", workspace=self.ws, now=T0 + MIN)
+        self.assertEqual(seen, [["b.json"]] * 3)
+        self.assertEqual(self.notices()[4:], [(s, f"released {s}", by("a", "alice", "release"))
+                                              for s in ("p", "p/001", "q/002")])
+        self.assertEqual(self.ats()[4], (T0 + MIN).isoformat(timespec="microseconds"))
+        self.assertEqual(self.files(), ["b.json"])
+
+    def test_prune_posts_a_release_naming_each_pruned_session_and_removes_last_looks(self):
+        self.claim("old", "p", T0)
+        self.claim("old", "p/001", T0)
+        sessions.beat("old", name="olga", now=T0, workspace=self.ws)
+        for name, at in (("old", T0), ("gone", T0), ("recent", T0 + 2 * MIN)):
+            (self.dir / f"{name}.looked").write_text(at.isoformat())
+            os.utime(self.dir / f"{name}.looked", (at.timestamp(),) * 2)
+        sessions.start("new", "/w", now=T0 + DAY + MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(self.files(), ["new.json", "recent.looked"])
+        self.assertEqual(self.notices()[2:], [(s, f"{s} released: session olga pruned", by("old", "olga", "release"))
+                                              for s in ("p", "p/001")])
+        self.assertEqual(self.ats()[2], (T0 + DAY + MIN).isoformat(timespec="microseconds"))
+
+    def test_a_failing_append_changes_no_outcome_write_or_exit_code(self):
+        old = datetime.datetime.now(datetime.timezone.utc) - 2 * DAY
+        sessions.claim("old", "s/001", now=old, workspace=self.ws)
+        (self.ws / records.RECORDS).unlink()
+        (self.ws / records.RECORDS).mkdir()
+        item = {"scope": "p/001", "phase": None}
+        self.assertEqual(self.main("claim", "p/001"), (0, "claimed p/001\n/rename p-001 <context>\n"))
+        self.assertEqual(self.main("claim", "q"), (0, "claimed q\n"))
+        self.assertEqual(self.main("release", "q"), (0, ""))
+        data = json.loads((self.dir / "a.json").read_text())
+        self.assertEqual((data["projects"], data["items"]), ([], [item]))
+        code, out = self.main("start")
+        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["additionalContext"]),
+                         (0, "Sessions:\n- a (this session), seen 0m ago\n  - p/001\n/rename p-001 <context>"))
+        self.assertEqual(self.files(), ["a.json"])
+        self.assertEqual(self.main("end"), (0, ""))
+        self.assertEqual(self.files(), [])
+        self.assertTrue((self.ws / records.RECORDS).is_dir())
+
+    def test_start_and_end_with_the_lock_held_past_their_deadlines_post_nothing(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for sid, at, scopes in (("old", now - 2 * DAY, ("p", "p/001", "p/002")), ("a", now, ("q", "q/001", "q/002"))):
+            for scope in scopes:
+                sessions.claim(sid, scope, now=at, workspace=self.ws)
+        before = self.notices()
+        with reserve_id.workspace_lock(self.ws):
+            self.assertEqual(self.main("start"), (0, ""))
+            self.assertEqual(self.main("end"), (0, ""))
+        self.assertEqual(self.notices(), before)
+        self.assertEqual(self.files(), ["old.json"])
+        sessions.start("b", "/w", workspace=self.ws)
+        self.assertEqual([t for _, t, _ in self.notices()[len(before):]],
+                         [f"{s} released: session old pruned" for s in ("p", "p/001", "p/002")])
+
+
+class NoticeViews(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def claim(self, sid, scope, at=T0):
+        self.assertEqual(sessions.claim(sid, scope, now=at, workspace=self.ws, limits=LIMITS)[0], 0)
+
+    def post(self, sid, scope, at, text="note"):
+        sessions.post(sid, scope, text, now=at, workspace=self.ws, limits=LIMITS)
+
+    def render(self, at=T0, **kw):
+        return sessions.render(self.ws, "me", at, kw.pop("limits", LIMITS), **kw)
+
+    def notice_lines(self, out):
+        return [line for line in out.split("\nNotices:\n")[1].splitlines() if line.startswith("- ")]
+
+    def test_notices_follow_the_sessions_in_three_groups_newest_first_leaving_out_own(self):
+        self.claim("me", "q")
+        self.claim("me", "p/001")
+        for n, scope in enumerate(("r/001", "p/001", "q/005", "all", "p/002", "q", "p/001"), 1):
+            self.post("a", scope, T0 + n * MIN, f"note {n}")
+        self.post("me", "p/001", T0 + 8 * MIN)
+        self.assertEqual(self.render(T0 + 10 * MIN),
+                         "Sessions:\n- me (this session), seen 10m ago\n  - project q\n  - p/001\nNotices:\n"
+                         "- p/001 · post · a, 3m ago: note 7\n- p/001 · post · a, 8m ago: note 2\n"
+                         "- q · post · a, 4m ago: note 6\n- all · post · a, 6m ago: note 4\n"
+                         "- q/005 · post · a, 7m ago: note 3\n"
+                         "- p/002 · post · a, 5m ago: note 5\n- r/001 · post · a, 9m ago: note 1\n"
+                         "/rename p-001 <context>")
+
+    def test_start_view_orders_sessions_handoffs_notices_then_the_rename_line(self):
+        self.claim("me", "p/001")
+        name = sessions.write_handoff("a", "p/001", "body", now=T0, workspace=self.ws)
+        self.post("a", "p/001", T0)
+        self.assertEqual(sessions.start_view(self.ws, "me", T0, LIMITS),
+                         "Sessions:\n- me (this session), seen 0m ago\n  - p/001\n"
+                         f"Handoffs:\n- {name}: p/001, from a, at 2026-12-20T12:00:00+00:00\n"
+                         "Notices:\n- p/001 · post · a, 0m ago: note\n/rename p-001 <context>")
+
+    def test_cut_drops_the_oldest_of_the_lowest_group_first_after_the_handoffs_within_the_budget(self):
+        self.claim("me", "p/001")
+        name = sessions.write_handoff("a", "p/001", "body", now=T0, workspace=self.ws)
+        self.post("a", "p/001", T0, "oldest, on my item")
+        for n in range(80):
+            self.post("a", f"r/{n:03}", T0, f"note {n}")
+        every = [line for line in self.notice_lines(self.render(T0 + MIN, full=True)) if " · me, " not in line]
+        out = sessions.start_view(self.ws, "me", T0 + MIN, LIMITS)
+        lines, shown = out.splitlines(), self.notice_lines(out)
+        self.assertLessEqual(len(out), 2000)
+        self.assertGreater(len(out), 2000 - 60)
+        self.assertIn(f"- {name}: p/001, from a, at 2026-12-20T12:00:00+00:00", lines)
+        self.assertEqual(shown, every[:len(shown)])
+        self.assertEqual(shown[0], "- p/001 · post · a, 0m ago: oldest, on my item")
+        self.assertEqual(lines[-2:], [f"+{81 - len(shown)} more: python3 -I scripts/sessions.py view --all",
+                                      "/rename p-001 <context>"])
+        self.assertLess(len(shown), 81)
+
+    def test_no_room_left_for_notices_gets_only_the_more_line_or_nothing(self):
+        self.claim("me", "p/001")
+        for n in range(3):
+            self.post("a", "r", T0)
+        block, tail = "Sessions:\n- me (this session), seen 0m ago\n  - p/001", "/rename p-001 <context>"
+        more = "+3 more: python3 -I scripts/sessions.py view --all"
+        room = len(block) + 1 + len(tail)
+        for budget, want in ((room + 1 + len(more), f"{block}\n{more}\n{tail}"),
+                             (room + len(more), f"{block}\n{tail}"), (room, f"{block}\n{tail}")):
+            with self.subTest(budget=budget):
+                self.assertEqual(self.render(limits={**LIMITS, "budget": budget}), want)
+
+    def test_all_lists_every_notice_uncut_own_included_in_the_same_order(self):
+        self.claim("me", "p/001")
+        for n in range(60):
+            self.post("a", f"r/{n:03}", T0)
+        self.post("me", "all", T0)
+        out = self.render(T0, full=True)
+        self.assertGreater(len(out), 2000)
+        self.assertNotIn("more:", out)
+        self.assertEqual([line.split(",")[0] for line in self.notice_lines(out)], [
+            "- p/001 · claim · me", "- all · post · me", *(f"- r/{n:03} · post · a" for n in range(59, -1, -1))])
+        self.assertEqual(out.splitlines()[-1], "/rename p-001 <context>")
+        cut = self.notice_lines(self.render())
+        self.assertEqual(cut, [line for line in self.notice_lines(out) if " · me, " not in line][:len(cut)])
+
+    def test_others_is_unchanged_by_notices(self):
+        self.post("a", "all", T0)
+        self.assertEqual(self.render(others=True), "")
+        self.claim("me", "p/001")
+        self.assertEqual(self.render(others=True), "")
+        self.claim("fresh", "p/002")
+        self.post("fresh", "p/001", T0)
+        self.assertEqual(self.render(others=True), "Other sessions:\n- fresh, seen 0m ago\n  - p/002")
+
+    def test_a_notice_without_its_session_name_and_event_is_skipped(self):
+        for attrs in ({"session": "a"}, {"session": "a", "name": 3, "event": "post"}):
+            records.append(self.ws, scope="p/001", kind="notice", text="bad", attrs=attrs, now=T0)
+        self.post("a", "p/001", T0)
+        self.assertEqual([r["text"] for r in sessions.notices(self.ws, "me", T0)], ["note"])
+        self.assertEqual(self.render(), "Notices:\n- p/001 · post · a, 0m ago: note")
+
+    def test_a_notice_text_or_name_with_newlines_stays_on_one_line(self):
+        records.append(self.ws, scope="p/001", kind="notice", text="one\nSessions:\n- fake", now=T0,
+                       attrs={"session": "a", "name": "a\nb", "event": "post"})
+        self.assertEqual(self.render(), "Notices:\n- p/001 · post · a b, 0m ago: one Sessions: - fake")
+
+    def test_a_notice_scope_or_event_with_newlines_stays_on_one_line(self):
+        records.append(self.ws, scope="p/001\nSessions:", kind="notice", text="t", now=T0,
+                       attrs={"session": "a", "name": "a", "event": "post\n- fake"})
+        self.assertEqual(self.render(), "Notices:\n- p/001 Sessions: · post - fake · a, 0m ago: t")
+
+    def test_listing_keeps_the_most_lines_that_fit_with_their_more_line(self):
+        def slow(heading, lines, room, command):
+            for k in range(len(lines), -1, -1):
+                more = [f"+{len(lines) - k} more: python3 -I scripts/sessions.py {command}"] if k < len(lines) else []
+                out = "\n".join(([heading, *lines[:k]] if k else []) + more)
+                if len(out) <= room:
+                    return out
+            return ""
+
+        lines = [f"- line {'x' * (n % 7)} {n}" for n in range(12)]
+        for n in (0, 1, 12):
+            for room in range(-1, 340):
+                with self.subTest(n=n, room=room):
+                    self.assertEqual(sessions._listing("Notices:", lines[:n], room, "view --all"),
+                                     slow("Notices:", lines[:n], room, "view --all"))
+
+
+class PromptNotices(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+
+    def hook(self, command):
+        out = io.StringIO()
+        stdin = io.StringIO(json.dumps({"session_id": "me", "cwd": "/w"}))
+        with contextlib.redirect_stdout(out), mock.patch.object(sys, "stdin", stdin):
+            self.assertEqual(sessions.main([command, "--workspace", str(self.ws)]), 0)
+        if not out.getvalue():
+            return ""
+        got = json.loads(out.getvalue())["hookSpecificOutput"]
+        self.assertEqual(got["hookEventName"], {"start": "SessionStart", "prompt": "UserPromptSubmit"}[command])
+        return got["additionalContext"]
+
+    def post(self, sid, scope="p/001", text="note", at=None):
+        return sessions.post(sid, scope, text, now=at, workspace=self.ws)[0]
+
+    def looked(self):
+        return (self.dir / "me.looked").read_text()
+
+    def test_a_prompt_prints_only_other_sessions_notices_after_the_last_look_and_the_next_prints_nothing(self):
+        first = self.post("a", text="before start")
+        self.assertTrue(self.hook("start").endswith("\nNotices:\n- p/001 · post · a, 0m ago: before start"))
+        self.assertEqual(self.looked(), first)
+        self.assertEqual(self.hook("prompt"), "")
+        self.post("a", "q", "one")
+        last = self.post("b", "all", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- all · post · b, 0m ago: two\n- q · post · a, 0m ago: one")
+        self.assertEqual(self.looked(), last)
+        self.assertEqual(self.hook("prompt"), "")
+
+    def test_own_notices_are_not_printed_but_move_the_last_look(self):
+        own = self.post("me", text="before start")
+        self.hook("start")
+        self.assertEqual(self.looked(), own)
+        self.post("a")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · a, 0m ago: note")
+        own = self.post("me", text="mine")
+        self.assertEqual(self.hook("prompt"), "")
+        self.assertEqual(self.looked(), own)
+
+    def test_a_cut_prompt_keeps_the_view_order_within_the_budget_and_ends_with_the_more_line(self):
+        sessions.claim("me", "p/001", workspace=self.ws)
+        self.hook("start")
+        for n in range(80):
+            self.post("a", f"r/{n:03}", f"note {n}")
+        self.post("a", "p/001", "on my item")
+        out = self.hook("prompt")
+        lines = out.splitlines()
+        shown = len(lines) - 2
+        self.assertLessEqual(len(out), 2000)
+        self.assertGreater(len(out), 2000 - 60)
+        self.assertEqual(lines[:2], ["Notices:", "- p/001 · post · a, 0m ago: on my item"])
+        self.assertEqual(lines[2:-1], [f"- r/{n:03} · post · a, 0m ago: note {n}" for n in range(79, 80 - shown, -1)])
+        self.assertEqual(lines[-1], f"+{81 - shown} more: python3 -I scripts/sessions.py view --all")
+        self.assertEqual(self.hook("prompt"), "")
+
+    def test_with_no_notice_read_the_last_look_stays_unset_and_a_prompt_shows_every_unexpired_notice(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.post("a", text="expired", at=now - 8 * DAY)
+        self.hook("start")
+        self.assertFalse((self.dir / "me.looked").exists())
+        self.post("a", "q", "one", at=now - 6 * DAY)
+        self.post("b", "all", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- all · post · b, 0m ago: two\n- q · post · a, 144h ago: one")
+
+    def test_a_notice_dated_before_starts_clock_but_written_after_its_read_shows(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        read = self.post("a", text="read", at=now - 10 * MIN)
+        self.hook("start")
+        self.assertEqual(self.looked(), read)
+        self.post("b", text="late", at=now - 5 * MIN)
+        self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · b, 5m ago: late")
+
+    def test_with_the_lock_held_a_prompt_still_prints_new_notices_and_moves_the_last_look(self):
+        self.hook("start")
+        last = self.post("a")
+        before = (self.dir / "me.json").read_text()
+        with reserve_id.workspace_lock(self.ws):
+            self.assertEqual(self.hook("prompt"), "Notices:\n- p/001 · post · a, 0m ago: note")
+        self.assertEqual(self.looked(), last)
+        self.assertEqual((self.dir / "me.json").read_text(), before)
+
+    def test_an_unchanged_last_look_is_not_rewritten(self):
+        self.post("a")
+        self.hook("start")
+        with mock.patch.object(sessions, "_put", wraps=sessions._put) as put:
+            self.assertEqual(self.hook("prompt"), "")
+        self.assertNotIn(self.dir / "me.looked", [c.args[0] for c in put.call_args_list])
+
+    def test_a_corrupt_or_timezone_less_last_look_counts_as_unset(self):
+        for case, data in (("corrupt", b"not a time"), ("empty", b""), ("not utf-8", b"\xff\xfe"),
+                           ("timezone-less", T0.replace(tzinfo=None).isoformat().encode())):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                self.ws, self.dir = pathlib.Path(tmp), pathlib.Path(tmp) / "sessions"
+                now = datetime.datetime.now(datetime.timezone.utc)
+                self.post("a", text="old", at=now - 6 * DAY)
+                self.hook("start")
+                last = self.post("b", "all", "new")
+                (self.dir / "me.looked").write_bytes(data)
+                self.assertEqual(self.hook("prompt"),
+                                 "Notices:\n- all · post · b, 0m ago: new\n- p/001 · post · a, 144h ago: old")
+                self.assertEqual(self.looked(), last)
+
+    def test_a_corrupt_record_line_is_skipped_and_the_valid_new_notices_print(self):
+        self.hook("start")
+        self.post("a", text="one")
+        with open(self.ws / records.RECORDS, "a") as f:
+            f.write("{not json\n")
+        last = self.post("a", "q", "two")
+        self.assertEqual(self.hook("prompt"), "Notices:\n- q · post · a, 0m ago: two\n- p/001 · post · a, 0m ago: one")
+        self.assertEqual(self.looked(), last)
+
+    def test_a_missing_or_unreadable_presence_or_records_file_prints_nothing(self):
+        unreadable = mock.patch.object(records, "read", side_effect=PermissionError("denied"))
+        shown = "Notices:\n- p/001 · post · a, 0m ago: note"
+        for case, breaks, patch, want in (
+                ("nothing broken", lambda: None, contextlib.nullcontext(), shown),
+                ("presence missing", (self.dir / "me.json").unlink, contextlib.nullcontext(), ""),
+                ("presence unreadable", lambda: (self.dir / "me.json").write_text("{"), contextlib.nullcontext(), ""),
+                ("records missing", (self.ws / records.RECORDS).unlink, contextlib.nullcontext(), ""),
+                ("records unreadable", lambda: None, unreadable, "")):
+            with self.subTest(case=case):
+                sessions.start("me", "/w", workspace=self.ws)
+                (self.dir / "me.looked").unlink(missing_ok=True)
+                self.post("a")
+                breaks()
+                with patch:
+                    self.assertEqual(self.hook("prompt"), want)
+
 
 class Registered(unittest.TestCase):
     def test_hooks_and_status_line_refresh(self):
