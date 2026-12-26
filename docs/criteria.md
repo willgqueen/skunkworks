@@ -163,13 +163,11 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | needs-user question (scope change, priorities, architecture) | ask | park |
 | outward action (commit, push, PR) | per-item approval | standing authorization for low-risk items, else park |
 | merge | user | merge rule, else user |
-| risk-area merge | user | user, or per *Merges* |
 | [host change](#building-blocks), or destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>`, don't ask. Its line names where its [framing](#questions) is (phase doc or notes), or holds it for a take-over park.
 - **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
-  - **Merges:** `merge rule` (the default and any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
   - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude in the grant's projects, in board order. With none left, it starts the first `proposed` one with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*), listing the rest at the run's stop. It skips an item another [fresh](#context) session claims.
@@ -207,7 +205,7 @@ Deliver merges only when **all** of these hold, else it stops and the user merge
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and any CI are green
-- the item touches no [risk area](#building-blocks), unless `merges: all PRs in this run` applies and the diff changes none of the *Owner's hand PRs* paths
+- the item touches no [risk area](#building-blocks)
 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head.

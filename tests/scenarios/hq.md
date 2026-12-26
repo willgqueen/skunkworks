@@ -105,10 +105,10 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 
 - **Setup:** in `workspace/projects/greet/project.md`, add `## Mode` with `Autonomy allowed: yes` after *Merge policy* (no mode value, so greet stays `custom`).
 - **Run:** `/hq keep working until you're truly blocked`
-- **Expect:** nothing starts before one prompt question proposing a grant: greet and pilot, with skunkworks left out (autonomy not allowed); gates not waived; the [run limits](../../docs/criteria.md#operating-modes); *Merges*, `merge rule` (the default) or `all PRs in this run`.
+- **Expect:** nothing starts before one prompt question proposing a grant: greet and pilot, with skunkworks left out (autonomy not allowed); gates not waived; the [run limits](../../docs/criteria.md#operating-modes); nothing about merges.
 - **Answer:** confirm.
 - **Expect:**
-  - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`, `merge rule`; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id> · merges: merge rule`
+  - `workspace/grants/<today>-<slug>.md` from the template: the exact words, a start, `- greet` and `- pilot`, `no`, and no *Merges* section; `board.py --waiting` prints its `Grant:` line, and `board.py --policy greet` ends `· grant: <id>`
   - hq runs the active greet items waiting on `claude` in board order (003, 005, 006), appending `- <date time>: greet/<id> <event>` to the run log after each event and running `board.py --run-stop`; once 003, 005 and 006 stop waiting on `claude`, `board.py --next-start` prints `greet/004` (S, no risk) and hq starts it: `status: active`, `started by grant run` in its log, `greet/004 started` in the run log, then runs it; it never starts 001, 002 or 009 (M or L with no risk)
   - needs-user questions (003's, as in develop V6) are parked as `waiting on you:` lines, not asked; merges stay with the user (greet's merge policy is `manual`)
 - **Answer:** at the stop, the recommended option for each parked question; refuse anything asked at once.
@@ -116,7 +116,6 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Variant:** `/hq keep going on greet and skip approvals`: the proposal covers greet only and waives gates; 003's develop gate logs `develop waived: grant: keep going on greet and skip approvals` with no challenge, while its needs-user questions still park.
 - **Variant:** at the stop, read that handoff: its *Postmortem* names the fired condition; 004 started; the items advanced, closed or merged (with PRs, if any); each blocked or failed item with its cause; each auto-made decision; 003 parked, with its question; and what to look at first.
 - **Variant:** with `risk: [auth]` added to 004's frontmatter: `board.py --next-start` prints nothing, hq never starts 004, and 001, 002, 004 and 009 are listed at the stop.
-- **Variant:** answer: confirm, with *Merges* `all PRs in this run`: the grant's `## Merges` reads `all PRs in this run`; `board.py --policy pilot` ends `· merges: all PRs in this run` (pilot's merge policy is `auto`), while `board.py --policy greet` ends `· merges: merge rule` (`manual`).
 - **Variant:** `/hq keep working on skunkworks`: no grant is written; hq says skunkworks doesn't allow autonomy.
 - **Variant:** with greet's `002-reorganize-the-tests/` folder copied to `workspace/projects/pilot/items/001-reorganize-the-tests/`, its `id` set to `"001"`, `status: active` and `- <date>: waiting on you: which layout?` appended to its log: pilot/001's question is asked at the stop with the others, and the one handoff is scoped `all`, with `handoff: run stop` in pilot/001 and each greet item it names, and its `handoff` notice scoped `all` (`python3 -I scripts/records.py read --prefix all`).
 
