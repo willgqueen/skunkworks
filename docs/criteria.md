@@ -211,9 +211,9 @@ Deliver merges only when **all** of these hold, else it stops and the user merge
 
 Also:
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head.
-- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the change is low-risk: the review records no risk area touched and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outside contributors).
+- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the change is low-risk: the review records no risk area touched and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outsiders).
 - **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`, else a merge commit: `gh pr merge <n> --merge`. A PR merge runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` must show the reviewed `baseRefName` (an item's: the default branch), and after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` must be the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (retargeted base, missing or stale status, pending or failing required check, moved head) is reported, never retried with other flags.
-- **Every PR Claude opens**, anywhere and by any path, gets a full `/review` at its head before it's reported ready or merged, and after every later push.
+- **Every PR Claude opens** gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
 ### Deferring a check
 
@@ -234,14 +234,14 @@ Also:
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)* for what sessions load: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
   - Only a breach binds: a change breaching a cap first condenses the file, in its item (or a `depends_on` one, if bigger than one task); a warning only flags it.
-  - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row summarizing it.
+  - Raise a cap only if an [audit](contributing.md#condensing-at-a-size-cap) finds the file "as concise as possible" and the user approves (ask or park), in that item, with a [calibration](#calibration) row, its Change reading `<file> size budget <old> → <new>`.
 - **Hand off** to a fresh session ([procedure](process.md#hand-off)): always at **item close** (in a [grant](#operating-modes) run, at its stop: `run stop`); or when the user corrects the same issue **2** times (`corrections`), a fix leaves `define.md`'s ACs or `deliver.md` out of date (`stale spec`), or user-reported context fill reaches **50%** (`fill`) *(provisional)*. Behavioural and fill triggers hand off at the next gate hq carries on from or item close, never mid-task.
 
 ## Testing
 
 - **Scenario budget** ([testing.md](testing.md#skill-scenarios)): about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
 - **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs a test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
-- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion (with its reason), or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
+- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
@@ -284,7 +284,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 
 Calibrate provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never do it. The only other calibration is a [size cap raise](#context).
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never do it. The only other calibration, a [size cap raise](#context), doesn't restart the clock.
 
 **How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number are recalibrated the same way when evidence shows they misclassify work.
 
@@ -297,7 +297,7 @@ Calibrate provisional numbers from completed items, not intuition.
 | 2026-10-24 | Every provisional number kept | 15 single-repo items in one day, no splits or re-sizes: too little spread (tidy) |
 | 2026-10-24 | Deliver logs files and lines changed per task | No item recorded them, so the S file cap and ~300-line task size were unchecked (tidy) |
 | 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees numbers in this file (tidy) |
-| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point from that tidy, decided while building the skill test harness |
+| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | an open review point, decided while building the skill test harness |
 | 2026-12-11 | S file cap 3 → 6 files in one module; any number for a uniform mechanical edit | 4 of 10 S items had 4–9 files (mechanical swaps, or code plus tests and docs); none needed re-sizing (tidy) |
 | 2026-12-11 | The ~6 (L) and ~8 (split) task thresholds count planned tasks, not review-fix tasks | Review-fix tasks inflated totals; planned counts stayed within caps (tidy) |
 | 2026-12-11 | Calibration trigger 10 → 20 items done, and at least 14 days since the last calibration | Calibrations ran at 15 and 28 items done; 11 items once closed in a day (tidy) |

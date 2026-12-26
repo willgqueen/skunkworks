@@ -422,6 +422,24 @@ class CalibrationDue(unittest.TestCase):
         self.item(("2026-10-22", "done"))
         self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
 
+    def test_size_budget_row_does_not_restart_the_clock(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-21", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
+
+    def test_size_budget_row_on_the_date_of_another_row_still_restarts_the_clock(self):
+        self.criteria.write_text(self.CRITERIA + "| 2026-10-29 | Kept | none |\n| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-28", "done"))
+        self.item(("2026-10-29", "done"))
+        self.assertEqual(self.due(), [])
+
+    def test_only_size_budget_rows_behave_like_no_history(self):
+        self.criteria.write_text(self.CRITERIA.split("\n\n")[0] + "\n\n| 2026-10-29 | criteria.md size budget 1 → 2 characters | none |\n")
+        self.item(("2026-10-01", "done"))
+        self.item(("2026-10-22", "done"))
+        self.assertEqual(self.due(), ["2 items done since 0000-00-00"])
+
     def test_invalid_history_date(self):
         self.criteria.write_text(self.CRITERIA + "| 2026-12-32 | Bad | none |\n")
         self.assertEqual(self.problems(), ["bad calibration date '2026-12-32' in docs/criteria.md#calibration"])
@@ -853,6 +871,42 @@ class ItemRisk(unittest.TestCase):
 
     def test_no_tickets_in_template(self):
         self.assertEqual(board.tickets(self.parse_template("T")["tickets"]), ([], None))
+
+
+class ParentCycles(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name) / "workspace"
+
+    def item(self, n, parent=None):
+        folder = self.workspace / f"projects/p/items/{n}-x"
+        folder.mkdir(parents=True)
+        line = f'parent: "{parent}"\n' if parent else ""
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: active\nphase: define\n'
+                                        f'size: M\n{line}created: 2026-12-01\n---\n\n## Log\n- 2026-12-01: created\n')
+
+    def collect(self):
+        items, problems = board.collect(self.workspace, board.datetime.date(2026, 12, 1),
+                                        ROOT / "tests/fixtures/criteria-stale.md")
+        return items, [p for p in problems if "parent cycle" in p]
+
+    def test_cycle_and_self_parent_listed_once_at_top(self):
+        self.item("001", "002")
+        self.item("002", "001")
+        self.item("003", "003")
+        items, problems = self.collect()
+        self.assertEqual([(i["id"], i["depth"]) for i in items], [("001", 0), ("002", 0), ("003", 0)])
+        self.assertEqual(problems, ["parent cycle: p/001", "parent cycle: p/002", "parent cycle: p/003"])
+        self.assertNotIn("children", items[2]["next"])
+
+    def test_child_of_cycle_member_nests_without_problem(self):
+        self.item("001", "002")
+        self.item("002", "001")
+        self.item("003", "001")
+        items, problems = self.collect()
+        self.assertEqual([(i["id"], i["depth"]) for i in items], [("001", 0), ("003", 1), ("002", 0)])
+        self.assertNotIn("parent cycle: p/003", problems)
 
 
 class Tickets(unittest.TestCase):
@@ -1290,7 +1344,7 @@ class ProjectPolicy(unittest.TestCase):
         self.ws = pathlib.Path(tmp.name)
         self.criteria = self.ws / "criteria.md"
         self.criteria.write_text("- **Run limits:** stops after **3** results in a row (K), **5** items (N) or "
-                                 "**2** hours (T) *(provisional)*.\n")
+                                 "**2** hours (T), **3** parks (park breaker), **5** starts (starts cap).\n")
 
     def project(self, body, name="p"):
         (self.ws / f"projects/{name}").mkdir(parents=True)
@@ -1441,6 +1495,18 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
         self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
         self.expect("supervised", "manual", "manual", allowed=True)
+
+    def test_unstated_limits_are_problems_while_a_grant_is_active(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        self.criteria.write_text("- **Run limits:** **3** results (K), **0** items (N), **2** hours (T), "
+                                 "**3** parks (park breaker).\n")
+        self.assertEqual(self.collect_problems(), [])
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertEqual(self.collect_problems(),
+                         ["run limit N not stated in docs/criteria.md#operating-modes; using 15",
+                          "run limit starts cap not stated in docs/criteria.md#operating-modes; using 5"])
+        self.assertEqual(board.run_limits(self.criteria), [3, 15, 2])
+        self.assertEqual(board.run_caps(self.criteria), [3, 5])
 
     def test_waiting_prints_active_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")

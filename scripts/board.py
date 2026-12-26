@@ -40,6 +40,7 @@ RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?
               (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(T\)", 12))
 RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
             (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(starts cap\)", 5))
+RUN_NAMES = ("K", "N", "T", "park breaker", "starts cap")
 
 
 def item_paths(workspace, archived=True):
@@ -161,7 +162,8 @@ def calibration_due(workspace, criteria_path, today=None, problems=None):
     """docs/criteria.md#calibration. Reads its thresholds from criteria.md; unreadable ones are appended to `problems`."""
     problems = problems if problems is not None else []
     text = criteria_path.read_text() if criteria_path.exists() else ""
-    dates = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \|", text, re.M)
+    rows = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \| ([^|]*)", text, re.M)
+    dates = [d for d, change in rows if "size budget" not in change]
     done_at = re.search(r"after (\d+) items have reached `done`", text)
     days_at = re.search(r"at least (\d+) days have passed", text)
     fired_at = re.search(r"trigger has fired (\d+) times", text)
@@ -508,6 +510,12 @@ def run_caps(criteria_path):
     return [threshold(criteria_path, pattern) or default for pattern, default in RUN_CAPS]
 
 
+def unstated_limits(criteria_path):
+    """(name, fallback) of each run limit the criteria leave out or state as 0."""
+    return [(name, default) for name, (pattern, default) in zip(RUN_NAMES, RUN_LIMITS + RUN_CAPS)
+            if not threshold(criteria_path, pattern)]
+
+
 def unclaimed(workspace, items, me=None, now=None):
     """Items less the active and proposed ones another fresh session claims (scripts/sessions.py); all with no me."""
     if not me:
@@ -587,7 +595,8 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
                 action, waiting = f"Wait for items {', '.join(pending)}", "items"
             else:
                 action += f" · after {', '.join(pending)}"
-        kids = [s for (proj, _), (s, parent) in statuses.items() if proj == project and parent == meta["id"].zfill(3)]
+        own = meta["id"].zfill(3)
+        kids = [s for (proj, kid), (s, parent) in statuses.items() if proj == project and parent == own and kid != own]
         if kids:
             action += f" · children: {sum(s in closed for s in kids)}/{len(kids)}"
         last = max([d for d, text in log if not text.startswith("handoff:")] or [meta.get("created", "")])
@@ -611,11 +620,14 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     items.sort(key=lambda i: (i["project"], ORDER[i["group"]], i["id"]))
     active = grants(workspace)
     policies(workspace, problems, active, now, criteria_path)
+    if active:
+        problems += [f"run limit {name} not stated in docs/criteria.md#operating-modes; using {default}"
+                     for name, default in unstated_limits(criteria_path)]
     if len(active) > 1:
         problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
     problems += [f"grants: {g['id']} has lapsed ({why}); end it"
                  for g in active if (why := lapse(g, now, criteria_path))]
-    return nest(items), problems
+    return nest(items, problems), problems
 
 
 TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
@@ -776,15 +788,32 @@ def pr_item(workspace, url):
     return None
 
 
-def nest(items):
-    """Children follow their open parent, in board order."""
-    open_ids = {(i["project"], i["id"]) for i in items}
-    top = [i for i in items if (i["project"], i["parent"]) not in open_ids]
-    out = []
+def nest(items, problems=None):
+    """Children follow their open parent, in board order. Items in a parent cycle (or their own parent) sit at top
+    level once, with a `parent cycle` problem."""
+    parents = {(i["project"], i["id"]): (i["project"], i["parent"]) for i in items}
+    def cyclic(key):
+        seen, at = set(), parents[key]
+        while at in parents and at not in seen:
+            if at == key:
+                return True
+            seen.add(at)
+            at = parents[at]
+        return False
+    loop = {key for key in parents if cyclic(key)}
+    if problems is not None:
+        problems += [f"parent cycle: {project}/{i}" for project, i in sorted(loop)]
+    top = [i for i in items if (i["project"], i["parent"]) not in parents or (i["project"], i["id"]) in loop]
+    out, placed = [], set()
     def place(item, depth):
+        key = (item["project"], item["id"])
+        if key in placed:
+            return
+        placed.add(key)
         item["depth"] = depth
         out.append(item)
-        for child in (c for c in items if c["parent"] == item["id"] and c["project"] == item["project"]):
+        for child in (c for c in items if c["parent"] == item["id"] and c["project"] == item["project"]
+                      and (c["project"], c["id"]) not in loop):
             place(child, depth + 1)
     for item in top:
         place(item, 0)
