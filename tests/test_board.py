@@ -1365,11 +1365,10 @@ class ProjectPolicy(unittest.TestCase):
     def collect_problems(self):
         return board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[1]
 
-    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False, merges="merge rule"):
+    def expect(self, mode, gate, merge, allowed=False, grant=None, problems=0, waives=False):
         policy, found = self.policy()
         self.assertEqual(policy, {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto",
-                                  "autonomy_allowed": allowed, "grant": grant, "waives": waives}
-                         | ({"merges": merges} if grant else {}))
+                                  "autonomy_allowed": allowed, "grant": grant, "waives": waives})
         self.assertEqual(len(found), problems, found)
         return found
 
@@ -1423,36 +1422,18 @@ class ProjectPolicy(unittest.TestCase):
                 self.expect("supervised", "manual", "manual", allowed=True)
                 self.assertEqual(self.collect_problems(), [f"grants: 2026-12-15-run has lapsed ({why}); end it"])
 
-    def test_grant_merges(self):
+    def test_old_merges_section_ignored(self):
         self.project("## Mode\nautonomous\nAutonomy allowed: yes\n")
-        for text, merges in (("all PRs in this run", "all PRs in this run"),
-                             ("All prs IN this run, once review passes", "all PRs in this run"),
-                             ("MERGE RULE", "merge rule"), (None, "merge rule"),
-                             ("every PR", "merge rule (unrecognized: every PR)")):
+        observe = lambda: (board.project_policy(self.ws, "p", criteria_path=self.criteria), self.run_main("--policy", "p"),
+                           self.run_main("--json")[1], board.collect(self.ws, criteria_path=self.criteria)[1])
+        self.grant("2026-12-15-run", self.recent(), ["p"])
+        plain = observe()
+        self.assertEqual((plain[0]["grant"], plain[3]), ("2026-12-15-run", []))
+        for text in ("all PRs in this run", "merge rule", "every PR"):
             with self.subTest(text=text):
-                self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"], merges=text)
-                self.expect("autonomous", "auto", "auto", allowed=True, grant="2026-12-15-run", merges=merges)
-
-    def test_grant_merges_need_an_auto_merge_policy(self):
-        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
-        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"], merges="all PRs in this run")
-        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-run", merges="merge rule")
-
-    def test_grant_merges_only_while_it_applies(self):
-        self.project("## Mode\nautonomous\nAutonomy allowed: yes\n")
-        for start, projects in (("2026-12-15 09:00", ["p"]), ("2026-12-15 10:00", ["q"])):
-            with self.subTest(start=start, projects=projects):
-                self.grant("2026-12-15-run", start, projects, merges="all PRs in this run")
-                self.assertNotIn("merges", self.policy()[0])
-
-    def test_grants_read_merges(self):
-        for text, merges, odd in (("all PRs in this run", "all PRs in this run", None), ("merge rule", "merge rule", None),
-                                  (None, "merge rule", None), ("", "merge rule", None), ("maybe", "merge rule", "maybe"),
-                                  ("`all PRs in this run`", "all PRs in this run", None)):
-            with self.subTest(text=text):
-                self.grant("a", "2026-12-15 10:00", ["p"], merges=text)
-                grant = board.grants(self.ws)[0]
-                self.assertEqual((grant["merges"], grant["merges_unrecognized"]), (merges, odd))
+                self.grant("2026-12-15-run", self.recent(), ["p"], merges=text)
+                self.assertFalse({"merges", "merges_unrecognized"} & board.grants(self.ws)[0].keys())
+                self.assertEqual(observe(), plain)
 
     def test_waiver_needs_an_applying_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1549,19 +1530,19 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-run", self.recent(), ["p"])
         self.assertEqual(self.run_main("--policy", "p")[1],
                          "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
-                         " · grant: 2026-12-15-run · merges: merge rule\n")
+                         " · grant: 2026-12-15-run\n")
         self.assertEqual(json.loads(self.run_main("--json")[1])["policy"], {"p": {
             "mode": "custom", "gate": "auto", "merge": "manual", "standing": True, "autonomy_allowed": True,
-            "grant": "2026-12-15-run", "waives": False, "merges": "merge rule"}})
+            "grant": "2026-12-15-run", "waives": False}})
         self.grant("2026-12-15-run", self.recent(), ["p"], waives="yes")
         self.assertEqual(self.run_main("--policy", "p")[1],
                          "mode: custom · gate: auto · merge: manual · standing: yes · autonomy allowed: yes"
-                         " · grant: 2026-12-15-run · waives gates: yes · merges: merge rule\n")
+                         " · grant: 2026-12-15-run · waives gates: yes\n")
         self.project("## Mode\nautonomous\nAutonomy allowed: yes\n", name="q")
-        self.grant("2026-12-15-run", self.recent(), ["q"], merges="All PRs in this run")
+        self.grant("2026-12-15-run", self.recent(), ["q"])
         self.assertEqual(self.run_main("--policy", "q")[1],
                          "mode: autonomous · gate: auto · merge: auto · standing: yes · autonomy allowed: yes"
-                         " · grant: 2026-12-15-run · merges: all PRs in this run\n")
+                         " · grant: 2026-12-15-run\n")
 
     def test_unknown_project(self):
         self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))

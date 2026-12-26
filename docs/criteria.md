@@ -163,13 +163,11 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | needs-user question (scope change, priorities, architecture) | ask | park |
 | outward action (commit, push, PR) | per-item approval | standing authorization for low-risk items, else park |
 | merge | user | merge rule, else user |
-| risk-area merge | user | user, or per *Merges* |
 | [host change](#building-blocks), or destructive or [hard-to-reverse](#building-blocks) operation | stop and ask now | stop and ask now |
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>`, don't ask. Its line names where its [framing](#questions) is (phase doc or notes), or holds it for a take-over park.
 - **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
-  - **Merges:** `merge rule` (the default and any other value) or `all PRs in this run`, which lifts the [merge rule](#merge-rule)'s risk-area condition.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, needs-user questions still park.
   - Run log events: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
   - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude in the grant's projects, in board order. With none left, it starts the first `proposed` one with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*), listing the rest at the run's stop. It skips an item another [fresh](#context) session claims.
@@ -207,11 +205,12 @@ Deliver merges only when **all** of these hold, else it stops and the user merge
 - the effective merge policy ([operating modes](#operating-modes)) is `auto`
 - the latest [review](review-rubric.md#verdict) verdict, for the final pushed head, is `review: passed` (full coverage), and no Blocking finding was accepted without a fix
 - local checks and any CI are green
-- the item touches no [risk area](#building-blocks), unless `merges: all PRs in this run` applies and the diff changes none of the *Owner's hand PRs* paths
+- the diff changes no guardrail path, a rename counting both sides
 
 Also:
+- **Guardrail paths:** `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`.
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it (`review_status.py required`), merging needs `skunkworks/review` `success` at the head.
-- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the change is low-risk: the review records no risk area touched and the diff changes none of `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`. Never anyone else's (Renovate, outsiders).
+- **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers (`board.py --pr` finds none) when the review passed at the head, CI is green, the merge policy is `auto` and the diff changes no guardrail path. Never anyone else's (Renovate, outsiders).
 - **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`, else a merge commit: `gh pr merge <n> --merge`. A PR merge runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` must show the reviewed `baseRefName` (an item's: the default branch), and after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` must be the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (retargeted base, missing or stale status, pending or failing required check, moved head) is reported, never retried with other flags.
 - **Every PR Claude opens** gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
