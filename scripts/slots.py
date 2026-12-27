@@ -27,12 +27,17 @@ Usage:
         sets every row's owner to this session, once grant.py owner set made it the active grant's owner
     python3 -I scripts/slots.py owner
         prints this session's row's owner, `<id> <name or id>`; exit 1 without a row
-This session is CLAUDE_CODE_SESSION_ID. Every command but plan and owner writes, and is owner-only: it passes only when this
-session owns the active grant, or, with none, owns a row of the newest ended grant, and then only for that grant's
-rows; else exit 1. add, plan, next and adopt need the active grant: exit 3 without one. Exit 2 when --session is passed, the
-variable is unset or invalid, the record is unreadable, or an argument is bad (a sid not in the record, a name
-without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH]. Each write re-reads the record
-under the workspace lock and replaces the file atomically. The launch wait comes from docs/criteria.md's Slots bullet.
+    python3 -I scripts/slots.py table
+        prints the active grant's (else the newest ended grant's) slots not replaced, each with its item's phase and
+        waiting on (board items), its `claude agents --json` state and status, and its session files' freshness;
+        `missing` where either has none. Exit 2 when the listing fails. Needs no session id
+This session is CLAUDE_CODE_SESSION_ID. Every command but plan, owner and table writes, and is owner-only: it
+passes only when this session owns the active grant, or, with none, owns a row of the newest ended grant, and then
+only for that grant's rows; else exit 1. add, plan, next and adopt need the active grant: exit 3 without one. Exit 2
+when --session is passed, the variable is unset or invalid, the record is unreadable, or an argument is bad (a sid
+not in the record, a name without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH]. Each
+write re-reads the record under the workspace lock and replaces the file atomically. The launch wait comes from
+docs/criteria.md's Slots bullet.
 """
 import argparse
 import datetime
@@ -282,6 +287,31 @@ def owner(workspace, sid):
     return found and found["owner"]
 
 
+def table(workspace, listing, now=None, criteria_path=CRITERIA):
+    """The grant's slots, as a markdown table, joined to the listing, the session files and board items."""
+    if not isinstance(listing, list):
+        raise ValueError("claude agents --json gave no listing")
+    found = board.grants(workspace, include_ended=True)
+    shown = next((g["id"] for g in found if not g["ended"]), found and found[0]["id"])
+    rows = {sid: r for sid, r in load(workspace)["rows"].items() if r["grant"] == shown and not r["replaced"]}
+    if not rows:
+        return "No slots."
+    agents = {e["sessionId"]: e for e in listing if isinstance(e, dict) and isinstance(e.get("sessionId"), str)}
+    now = sessions._utc(now)
+    seen = {s["id"]: s for s in sessions.read(workspace, now)}
+    items = {ref(i): i for i in board.collect(workspace, criteria_path=criteria_path)[0]}
+    out = ["| Slot | Item | Phase | State | Status | Seen | Waiting on |", "|---|---|---|---|---|---|---|"]
+    for sid, r in sorted(rows.items(), key=lambda kv: (kv[1]["project"], kv[1]["number"])):
+        agent, s, item = agents.get(sid), seen.get(sid), items.get(r["item"])
+        state, status = (agent.get("state", "-"), agent.get("status", "-")) if agent else ("missing", "missing")
+        fresh = "missing" if not s else "never" if not s["seen"] else \
+            f"{sessions._ago(now, datetime.datetime.fromisoformat(s['seen']))} ago"
+        out.append(f"| {r['name']}{' (ending)' * r['ending']} | {r['item'] or '-'} | "
+                   f"{item['phase'] if item else 'not open' if r['item'] else '-'} | {state} | {status} | "
+                   f"{fresh}{' (stale)' * bool(s and s['stale'])} | {item['waiting_on'] if item else '-'} |")
+    return "\n".join(out)
+
+
 def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workspace", type=pathlib.Path)
@@ -301,12 +331,16 @@ def main(argv=None):
         sub.add_parser(command, parents=[common]).add_argument("sid")
     sub.add_parser("adopt", parents=[common])
     sub.add_parser("owner", parents=[common])
+    sub.add_parser("table", parents=[common])
     args = p.parse_args(argv)
     if args.session is not None:
         sys.stderr.write("slots: --session isn't accepted; this session is CLAUDE_CODE_SESSION_ID\n")
         return 2
     workspace = args.workspace or board.find_workspace()
     try:
+        if args.command == "table":
+            print(table(workspace, sessions.agents()))
+            return 0
         sid = grant.me()
         if args.command == "add":
             new = add(workspace, sid, args.name, args.item, args.replaces, args.renames)

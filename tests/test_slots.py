@@ -394,6 +394,74 @@ class Next(Picks):
         self.assertEqual(run(self.ws, "next", "a", sid="hq").returncode, 3)
 
 
+class Table(Picks):
+    def stamp(self, sid, minutes_ago):
+        seen = (self.NOW - datetime.timedelta(minutes=minutes_ago)).astimezone(datetime.timezone.utc).isoformat()
+        (self.ws / f"sessions/{sid}.json").write_text(json.dumps({"id": sid, "started": seen, "seen": seen}))
+
+    def table(self, listing):
+        return slots.table(self.ws, listing, self.NOW, self.criteria)
+
+    def test_joins_the_listing_session_files_and_board_items(self):
+        self.item("001")
+        self.item("002", line="waiting on you: which store?", phase="define")
+        self.claim("a", "skunkworks/001")
+        self.claim("b", "skunkworks/002")
+        self.stamp("c", 40)
+        self.claim("d")
+        self.claim("e")
+        self.record({"a": row(name="sk-1 · 001 develop", item="skunkworks/001"),
+                     "b": row(number=2, name="sk-2 · 002 define", item="skunkworks/002"),
+                     "c": row(number=3, item="skunkworks/155"),
+                     "d": row(number=4, item=None, ending=True),
+                     "e": row(number=5, item="skunkworks/099"),
+                     "old": row(number=1, item="skunkworks/001", replaced=True),
+                     "x": row(grant="other", number=6)})
+        listing = [{"sessionId": "a", "name": "sk-1 · 001 develop", "state": "working", "status": "busy"},
+                   {"sessionId": "b", "name": "sk-2 · 002 define", "state": "idle", "status": "waiting"},
+                   {"sessionId": "d", "state": "stopped", "status": "done"},
+                   {"sessionId": "e", "state": "failed"},
+                   {"sessionId": "f", "name": "stray", "state": "working", "status": "busy"}]
+        self.assertEqual(self.table(listing).splitlines(), [
+            "| Slot | Item | Phase | State | Status | Seen | Waiting on |",
+            "|---|---|---|---|---|---|---|",
+            "| sk-1 · 001 develop | skunkworks/001 | develop | working | busy | 5m ago | claude |",
+            "| sk-2 · 002 define | skunkworks/002 | define | idle | waiting | 5m ago | you |",
+            "| sk-3 · 155 deliver | skunkworks/155 | not open | missing | missing | 40m ago (stale) | - |",
+            "| sk-4 · 155 deliver (ending) | - | - | stopped | done | 5m ago | - |",
+            "| sk-5 · 155 deliver | skunkworks/099 | not open | failed | - | 5m ago | - |"])
+        (self.ws / "sessions/a.json").unlink()
+        self.assertIn("| sk-1 · 001 develop | skunkworks/001 | develop | missing | missing | missing | claude |",
+                      self.table([]))
+
+    def test_stopped_session_left_the_listing_shows_missing(self):
+        self.item("001")
+        self.claim("a", "skunkworks/001")
+        self.record({"a": row(name="sk-1 · 001 develop", item="skunkworks/001")})
+        self.assertEqual(self.table([{"sessionId": "z", "state": "working"}]).splitlines()[2],
+                         "| sk-1 · 001 develop | skunkworks/001 | develop | missing | missing | 5m ago | claude |")
+
+    def test_the_ended_grants_rows_and_no_slots(self):
+        self.assertEqual(self.table([]), "No slots.")
+        self.record({"a": row(item=None)})
+        self.end_grant()
+        self.assertIn("| sk-1 · 155 deliver | - | - | missing | missing | missing | - |", self.table([]))
+        self.grant("next", "2026-12-27 10:30", "hq (hq one)")
+        self.assertEqual(self.table([]), "No slots.")
+
+    def test_cli_is_read_only_needs_no_session_and_fails_without_a_listing(self):
+        self.record({"a": row()})
+        before = slots.path(self.ws).read_bytes()
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for listing, code in (([{"sessionId": "a", "state": "working", "status": "busy"}], 0), (None, 2)):
+            with self.subTest(listing=listing), mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(slots.sessions, "agents", return_value=listing), \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(slots.main(["table", "--workspace", str(self.ws)]), code)
+                self.assertEqual("| working | busy |" in stdout.getvalue(), code == 0)
+        self.assertEqual(slots.path(self.ws).read_bytes(), before)
+
+
 class Atomic(SlotsCase):
     def test_writes_replace_the_file_whole(self):
         self.record({"a": row(), "b": row(number=2)})

@@ -14,7 +14,8 @@ Usage:
     python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any
     python3 -I scripts/board.py --session <id>       with --run-stop or --next-start: this session's id, else
                                                      $CLAUDE_CODE_SESSION_ID; items another fresh session claims
-                                                     don't wait on Claude
+                                                     don't wait on Claude, but for --run-stop those the grant's slots
+                                                     (workspace/slots.json) hold or are assigned
     python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
@@ -520,16 +521,33 @@ def unstated_limits(criteria_path):
             if not threshold(criteria_path, pattern)]
 
 
-def unclaimed(workspace, items, me=None, now=None):
-    """Items less the active and proposed ones another fresh session claims (scripts/sessions.py); all with no me."""
+def unclaimed(workspace, items, me=None, now=None, own=()):
+    """Items less the active and proposed ones another fresh session claims (scripts/sessions.py), but for those in
+    own; all with no me."""
     if not me:
         return items
     if str(ROOT / "scripts") not in sys.path:
         sys.path.insert(0, str(ROOT / "scripts"))
     import sessions  # here, not at the top: sessions imports board
-    taken = sessions.claimed_elsewhere(workspace, me, now)
+    taken = sessions.claimed_elsewhere(workspace, me, now) - set(own)
     return [i for i in items
             if i["status"] not in ("active", "proposed") or f"{i['project']}/{i['id'].zfill(3)}" not in taken]
+
+
+def slot_items(workspace, grant):
+    """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
+    record."""
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import sessions, slots  # here, not at the top: both import board
+    try:
+        rows = slots.load(workspace)["rows"]
+    except ValueError:
+        return set()
+    mine = {sid: r for sid, r in rows.items()
+            if isinstance(r, dict) and r.get("grant") == grant.get("id") and not r.get("replaced")}
+    return {r.get("item") for r in mine.values()} | {
+        i["scope"] for s in sessions.read(workspace) if s["id"] in mine for i in sessions._items(s)}
 
 
 def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md", me=None, now=None):
@@ -547,8 +565,8 @@ def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md
 
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md", me=None):
     """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None. Items another fresh
-    session claims don't wait on Claude."""
-    items = unclaimed(workspace, items, me, now)
+    session claims don't wait on Claude, unless the grant's slots hold or are assigned them."""
+    items = unclaimed(workspace, items, me, now, me and slot_items(workspace, grant))
     k, n, _ = run_limits(criteria_path)
     parks = run_caps(criteria_path)[0]
     if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
