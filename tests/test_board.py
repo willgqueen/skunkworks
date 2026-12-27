@@ -1552,6 +1552,29 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
         self.assertEqual(self.run_main("--run-stop"), (0, "no active item waiting on Claude\n", ""))
 
+    def test_unparsed_run_log_lines_warn_once_per_mode_and_do_not_count(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        (self.ws / "projects/p/items/001-x").mkdir(parents=True)
+        (self.ws / "projects/p/items/001-x/item.md").write_text(
+            '---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: S\ncreated: 2026-12-01\n'
+            "---\n\n## Log\n- 2026-12-01: created\n")
+        t = self.recent()
+        valid = [f"- {t}: p/001 blocked", f"- {t}: p/001 failed", f"- {t}: p/001 blocked"]
+        bad = [f"- {t}: p/001 advanced extra", f"- {t}: p/001 finished"]
+        modes = (("--run-stop",), ("--next-start",), (), ("--json",), ("--waiting",))
+        self.grant("2026-12-15-run", t, ["p"], log="\n".join(valid) + "\n")
+        clean = {m: self.run_main(*m) for m in modes}
+        self.assertEqual(clean[("--run-stop",)], (0, "3 blocked or failed in a row\n", ""))
+        self.grant("2026-12-15-run", t, ["p"], log="<!-- - YYYY-MM-DD HH:MM: <project>/<id> <event> -->\n"
+                   + "\n".join([valid[0], bad[0], valid[1], bad[1], valid[2]]) + "\n")
+        warnings = (f"warning: 2026-12-15-run run log line 2 not counted: {bad[0]}\n"
+                    f"warning: 2026-12-15-run run log line 4 not counted: {bad[1]}\n")
+        for mode in modes:
+            with self.subTest(mode=mode):
+                code, out, err = self.run_main(*mode)
+                self.assertEqual((code, out, err), clean[mode][:2] + (warnings,))
+        self.assertEqual(board.grants(self.ws)[0]["log"], [(t, "p/001", e) for e in ("blocked", "failed", "blocked")])
+
 
 class PrItem(unittest.TestCase):
     URL = "https://github.com/o/r/pull/12"
