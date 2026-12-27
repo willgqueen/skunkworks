@@ -22,7 +22,7 @@ SCRIPT = ROOT / "scripts/sessions.py"
 T0 = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
 MIN = datetime.timedelta(minutes=1)
 DAY = datetime.timedelta(days=1)
-LIMITS = {"ttl": 30 * MIN, "budget": 2000, "wait": 1, "end_wait": 0.25, "prune": DAY}
+LIMITS = {"ttl": 30 * MIN, "beat": 60, "budget": 2000, "wait": 1, "end_wait": 0.25, "prune": DAY}
 RACER = ("import sys, time; sys.path.insert(0, sys.argv[1]); import sessions; ws = sys.argv[3]; "
          "time.sleep(max(0, float(sys.argv[2]) - time.time()))\n")
 
@@ -527,7 +527,7 @@ class Hooks(unittest.TestCase):
 
     def test_held_lock_returns_within_the_wait_printing_nothing_and_end_after_the_end_lock_wait(self):
         limits = sessions.thresholds()
-        for command in sessions.HOOKS:
+        for command in (c for c in sessions.HOOKS if c != "tool"):
             with self.subTest(command=command):
                 sessions.start("a", "/w", workspace=self.ws)
                 sessions.beat("a", workspace=self.ws)
@@ -544,6 +544,145 @@ class Hooks(unittest.TestCase):
                     self.assertGreaterEqual(took, limits["wait"] * 0.9)
                     self.assertLess(took, limits["wait"] + 1.5)
                     self.assertEqual((self.dir / "a.json").read_text(), before)
+
+
+class Tool(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        self.dir = self.ws / "sessions"
+        self.dir.mkdir()
+        self.path = self.dir / "a.beat"
+
+    def hook(self, data, ws=None):
+        return Hooks.hook(self, "tool", json.dumps(data), ws=ws)
+
+    def call(self, **kw):
+        return {"session_id": "a", "cwd": "/w", "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}, **kw}
+
+    def age(self, seconds):
+        at = time.time() - seconds
+        os.utime(self.path, (at, at))
+
+    def seen(self):
+        return json.loads(self.path.read_text())["seen"]
+
+    def test_own_subagent_and_failed_calls_beat(self):
+        for case, data in (("own", self.call()),
+                           ("subagent", self.call(agent_id="sub-1", agent_type="researcher")),
+                           ("failed", {**self.call(hook_event_name="PostToolUseFailure", error="exit 1"),
+                                       "tool_response": None})):
+            with self.subTest(case=case):
+                self.path.unlink(missing_ok=True)
+                self.assertEqual(self.hook(data)[:2], (0, ""))
+                self.assertEqual(sessions.read(self.ws), [])
+                self.assertEqual(json.loads(self.path.read_text())["name"], None)
+                self.assertLess(datetime.datetime.now(datetime.timezone.utc)
+                                - datetime.datetime.fromisoformat(self.seen()), MIN)
+
+    def test_beat_keeps_presence_fresh_past_the_ttl(self):
+        sessions.start("a", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        sessions.tool("a", now=T0 + 25 * MIN, workspace=self.ws, interval=60)
+        self.assertFalse(sessions.read(self.ws, now=T0 + 40 * MIN, limits=LIMITS)[0]["stale"])
+
+    def test_writes_only_after_the_interval(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        self.age(59)
+        sessions.tool("a", workspace=self.ws, interval=60)
+        self.assertEqual(self.seen(), T0.isoformat())
+        self.age(61)
+        sessions.tool("a", workspace=self.ws, interval=60)
+        self.assertNotEqual(self.seen(), T0.isoformat())
+
+    def test_keeps_the_beat_name(self):
+        sessions.beat("a", name="alice", now=T0, workspace=self.ws)
+        self.age(120)
+        self.assertEqual(self.hook(self.call())[:2], (0, ""))
+        self.assertEqual(json.loads(self.path.read_text())["name"], "alice")
+        self.assertNotEqual(self.seen(), T0.isoformat())
+
+    def test_creates_a_missing_beat(self):
+        sessions.tool("a", now=T0, workspace=self.ws)
+        self.assertEqual(json.loads(self.path.read_text()), {"seen": T0.isoformat(), "name": None})
+
+    def test_no_sessions_folder_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = pathlib.Path(tmp)
+            self.assertEqual(self.hook(self.call(), ws=ws)[:2], (0, ""))
+            self.assertEqual(list(ws.iterdir()), [])
+
+    def test_stale_after_the_ttl_with_no_calls(self):
+        sessions.start("a", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        sessions.tool("a", now=T0 + MIN, workspace=self.ws, interval=60)
+        self.assertFalse(sessions.read(self.ws, now=T0 + 31 * MIN, limits=LIMITS)[0]["stale"])
+        self.assertTrue(sessions.read(self.ws, now=T0 + 32 * MIN, limits=LIMITS)[0]["stale"])
+
+    def test_held_lock_beats_at_once(self):
+        with reserve_id.workspace_lock(self.ws):
+            code, out, took = self.hook(self.call())
+        self.assertEqual((code, out), (0, ""))
+        self.assertLess(took, sessions.thresholds()["wait"])
+        self.assertTrue(self.path.exists())
+
+    def test_hook_beat_is_fresh_on_the_board(self):
+        sessions.start("a", "/w", now=T0, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(self.hook(self.call())[:2], (0, ""))
+        got = sessions.read(self.ws, limits=LIMITS)[0]
+        self.assertFalse(got["stale"])
+        self.assertEqual(got["seen"], self.seen())
+
+    def test_hook_takes_session_and_workspace_flags(self):
+        args = ["python3", "-I", str(SCRIPT), "tool", "--session", "a", f"--workspace={self.ws}"]
+        out = subprocess.run(args, input="{}", capture_output=True, text=True, timeout=30)
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""))
+        self.assertTrue(self.path.exists())
+
+    def test_hook_skips_the_heavy_imports(self):
+        out = subprocess.run(["python3", "-I", "-X", "importtime", str(SCRIPT), "tool", "--workspace", str(self.ws)],
+                             input=json.dumps(self.call()), capture_output=True, text=True, timeout=30)
+        loaded = {line.split("|")[-1].strip() for line in out.stderr.splitlines()}
+        self.assertTrue(self.path.exists())
+        self.assertFalse(loaded & {"argparse", "datetime", "pathlib", "tempfile", "board", "records", "reserve_id"})
+
+    def test_beat_interval_matches_thresholds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "criteria.md"
+            for text in ("- **Sessions:** stale after **30** minutes (claim TTL); beats every **1,5** seconds "
+                         "(beat interval); views fit in **2,000** characters (view budget).\n",
+                         "- **Sessions:** beats every **0.5** seconds (beat interval).\n",
+                         "- **Sessions:** stale after **30** minutes (claim TTL).\n",
+                         "- beats every **90** seconds (beat interval).\n", None):
+                with self.subTest(text=text):
+                    path.unlink(missing_ok=True)
+                    if text:
+                        path.write_text(text)
+                    self.assertEqual(sessions.beat_interval(path), sessions.thresholds(path)["beat"])
+        self.assertEqual(sessions.beat_interval(sessions.CRITERIA), sessions.thresholds()["beat"])
+
+    def test_find_workspace_matches_board(self):
+        import board
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve() / "a/b"
+            root.mkdir(parents=True)
+            for made in (None, "a/workspace/projects", "a/b/workspace/projects"):
+                with self.subTest(made=made):
+                    if made:
+                        (pathlib.Path(tmp).resolve() / made).mkdir(parents=True)
+                    self.assertEqual(sessions.find_workspace(str(root)), str(board.find_workspace(root)))
+
+    def test_valid_id(self):
+        for sid in ("a", "A-1_b", "0"):
+            self.assertTrue(sessions.valid_id(sid), sid)
+        for sid in ("", "_a", "-a", "../x", "a b", "a.b", "\u00e9", "a\n", 3, None):
+            self.assertFalse(sessions.valid_id(sid), sid)
+
+    def test_failed_write_exits_0_printing_nothing(self):
+        self.dir.chmod(0o500)
+        self.addCleanup(self.dir.chmod, 0o700)
+        self.assertEqual(self.hook(self.call())[:2], (0, ""))
+        self.assertEqual(list(self.dir.iterdir()), [])
 
 
 class Handoffs(unittest.TestCase):
@@ -1351,6 +1490,8 @@ class Registered(unittest.TestCase):
         self.assertEqual(commands("SessionStart", "startup|resume|clear|compact"), [run + "start"])
         self.assertEqual(commands("UserPromptSubmit"), [run + "prompt"])
         self.assertEqual(commands("SessionEnd"), [run + "end"])
+        self.assertEqual(commands("PostToolUse"), [run + "tool"])
+        self.assertEqual(commands("PostToolUseFailure"), [run + "tool"])
         self.assertEqual(settings["statusLine"]["refreshInterval"], 60)
 
 

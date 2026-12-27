@@ -1,9 +1,10 @@
 """The session board: one presence file per Claude Code session in <workspace>/sessions/.
 
 <id>.json (id, cwd, started, seen, name, projects, items) changes only under the workspace lock; <id>.beat (seen,
-name) is written lock-free, each write whole and built from its own input; <id>.looked holds the session's last look at
-notices, one `at`. A session's freshness is the newer of the two `seen` values; its name is the presence name (a custom
-name), else the beat name, else its id. Thresholds come from docs/criteria.md's Sessions bullet.
+name) is written lock-free, each write whole, by the status line from its own input and by the tool hook keeping the
+beat's name; <id>.looked holds the session's last look at notices, one `at`. A session's freshness is the newer of the
+two `seen` values; its name is the presence name (a custom name), else the beat name, else its id. Thresholds come
+from docs/criteria.md's Sessions bullet.
 
 Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py start [--session ID] [--workspace PATH]
@@ -15,6 +16,9 @@ Usage (hook commands read the hook JSON on stdin):
         UserPromptSubmit: refreshes this session's seen and custom name, then prints other sessions' notices dated
         after the last look, ranked and cut as in view, as additionalContext and moves the last look to the newest
         `at` read, own included; with no readable presence before the refresh it prints nothing
+    python3 -I scripts/sessions.py tool [--session ID] [--workspace PATH]
+        PostToolUse and PostToolUseFailure: when sessions/ exists, rewrites this session's beat, keeping its name,
+        unless the beat file is newer than the beat interval; takes no lock
     python3 -I scripts/sessions.py end [--session ID] [--workspace PATH]
         SessionEnd: removes this session's presence, beat and last-look files, then posts a release notice for each
         scope it held; it posts nothing when it removes them without the lock
@@ -48,14 +52,111 @@ exit 0 and print nothing on any failure or past the hook lock wait (end waits th
 without the lock; prompt skips only its refresh, still printing new notices, since reading them and moving the last look
 need no lock); other commands exit 2 on a missing or bad id or scope.
 """
-import argparse
-import datetime
 import json
 import os
-import pathlib
-import re
 import sys
-import tempfile
+import time
+
+BEAT_INTERVAL = 60
+ID_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+
+
+def valid_id(sid):
+    return isinstance(sid, str) and sid[:1] not in ("", "_", "-") and ID_CHARS.issuperset(sid)
+
+
+def find_workspace(root):
+    """board.find_workspace without its imports."""
+    folder = root
+    while not os.path.isdir(os.path.join(folder, "workspace", "projects")):
+        if os.path.dirname(folder) == folder:
+            return os.path.join(root, "workspace")
+        folder = os.path.dirname(folder)
+    return os.path.join(folder, "workspace")
+
+
+def beat_interval(criteria):
+    """thresholds()'s beat interval by string search, so the tool hook's fast path skips re."""
+    try:
+        with open(criteria) as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):
+        return BEAT_INTERVAL
+    for line in lines:
+        start, end = line.find("Sessions:**") + len("Sessions:**"), line.find("(beat interval)")
+        close = line.rfind("**", start, end)
+        left = line.rfind("**", start, close)
+        if start < len("Sessions:**") or end < 0 or left < 0 or "*" in line[close + 2:end]:
+            continue
+        value = line[left + 2:close].replace(",", "")
+        try:
+            return float(value) if "." in value else int(value)
+        except ValueError:
+            return BEAT_INTERVAL
+    return BEAT_INTERVAL
+
+
+def refresh(folder, sid, now, seen, interval):
+    """Rewrite <folder>/<sid>.beat whole as seen and its old name when folder exists and the file is missing or at least
+    interval seconds older than the timestamp now."""
+    if not valid_id(sid):
+        raise ValueError(f"bad session id {sid!r}")
+    path = os.path.join(folder, sid + ".beat")
+    if not os.path.isdir(folder):
+        return
+    try:
+        if now - os.stat(path).st_mtime < interval:
+            return
+    except FileNotFoundError:
+        pass
+    try:
+        with open(path) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = None
+    name = old.get("name") if isinstance(old, dict) else None
+    tmp = os.path.join(folder, f".{sid}.beat.{os.urandom(6).hex()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump({"seen": seen, "name": name if isinstance(name, str) and name.strip() else None}, f)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def fast_tool(argv, stdin, env):
+    """The tool hook without the module's other imports, since it runs on every tool call."""
+    opts = {}
+    while argv:
+        key, _, value = argv.pop(0).partition("=")
+        if key not in ("--session", "--workspace"):
+            return
+        opts[key] = value or argv.pop(0)
+    data = {} if stdin.isatty() else json.loads(stdin.read() or "null")
+    data = data if isinstance(data, dict) else {}
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    workspace = opts.get("--workspace") or find_workspace(root)
+    now = time.time()
+    seen = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now)) + f".{int(now % 1 * 1e6):06d}+00:00"
+    refresh(os.path.join(workspace, "sessions"), data.get("session_id") or opts.get("--session")
+            or env.get("CLAUDE_CODE_SESSION_ID"), now, seen, beat_interval(os.path.join(root, "docs", "criteria.md")))
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["tool"]:
+    # A hook's nonzero exit can block the call, so any failure exits 0.
+    try:
+        fast_tool(sys.argv[2:], sys.stdin, os.environ)
+    except BaseException:
+        pass
+    sys.exit(0)
+
+import argparse  # noqa: E402
+import datetime  # noqa: E402
+import pathlib  # noqa: E402
+import re  # noqa: E402
+import tempfile  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
@@ -64,18 +165,18 @@ import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRITERIA = ROOT / "docs/criteria.md"
-DEFAULTS = {"claim TTL": 30, "view budget": 2000, "hook lock wait": 1, "end lock wait": 0.25, "pruning": 1}
-SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+DEFAULTS = {"claim TTL": 30, "beat interval": BEAT_INTERVAL, "view budget": 2000, "hook lock wait": 1,
+            "end lock wait": 0.25, "pruning": 1}
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?")
 TITLE = "session_title"
-HOOKS = ("start", "prompt", "end")
+HOOKS = ("start", "prompt", "end", "tool")
 EVENTS = ("claim", "release", "take-over", "decision", "handoff", "close", "post")
 HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
 
 
 def thresholds(criteria=CRITERIA):
-    """ttl and prune as timedeltas, wait and end_wait in seconds, budget in characters; each unreadable value takes its
-    default."""
+    """ttl and prune as timedeltas, beat, wait and end_wait in seconds, budget in characters; each unreadable value
+    takes its default."""
     try:
         text = pathlib.Path(criteria).read_text()
     except (OSError, UnicodeDecodeError):
@@ -85,8 +186,8 @@ def thresholds(criteria=CRITERIA):
         m = re.search(rf"Sessions:\*\*.*?\*\*(\d[\d,]*(?:\.\d+)?)\*\*[^*\n]*\({label}\)", text)
         value = m and m[1].replace(",", "")
         got[label] = default if not m else float(value) if "." in value else int(value)
-    return {"ttl": datetime.timedelta(minutes=got["claim TTL"]), "budget": got["view budget"],
-            "wait": got["hook lock wait"], "end_wait": got["end lock wait"],
+    return {"ttl": datetime.timedelta(minutes=got["claim TTL"]), "beat": got["beat interval"],
+            "budget": got["view budget"], "wait": got["hook lock wait"], "end_wait": got["end lock wait"],
             "prune": datetime.timedelta(days=got["pruning"])}
 
 
@@ -112,7 +213,7 @@ def _folder(workspace):
 
 
 def _path(workspace, sid, ext):
-    if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
+    if not valid_id(sid):
         raise ValueError(f"bad session id {sid!r}")
     return _folder(workspace) / f"{sid}{ext}"
 
@@ -161,11 +262,19 @@ def stale(fresh, now=None, ttl=None):
 
 
 def beat(session_id, name=None, now=None, workspace=None):
-    """Write the beat file whole and without the lock: never read back, so a concurrent writer can't restore older
-    values."""
+    """Write the beat file whole and without the lock. Only `refresh` reads it back, for the name alone, so a concurrent
+    writer can't restore an older `seen`."""
     path = _path(workspace, session_id, ".beat")
     if path.parent.parent.is_dir():
         _write(path, {"seen": _utc(now).isoformat(), "name": name})
+
+
+def tool(session_id, now=None, workspace=None, interval=None):
+    """Rewrite the beat, keeping its name, when sessions/ exists and the beat file is missing or older than interval
+    seconds (default the beat interval)."""
+    now = _utc(now)
+    refresh(str(_folder(workspace)), session_id, now.timestamp(), now.isoformat(),
+            thresholds()["beat"] if interval is None else interval)
 
 
 def _stamp(path, data):
@@ -673,7 +782,7 @@ def post_cli(argv):
     p.add_argument("--workspace", type=pathlib.Path)
     a = p.parse_args(argv)
     sid = session_id(arg=a.session)
-    if not sid or not SESSION_ID.fullmatch(sid):
+    if not valid_id(sid):
         sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
         return 2
     if not handoff_scope(a.scope):
@@ -710,6 +819,9 @@ def hook(command, data, arg=None, workspace=None):
     """Run a hook command and return its output ("" for none); raises on any failure, TimeoutError past the wait
     except for prompt's refresh."""
     sid, workspace, limits = session_id(data, arg), workspace or board.find_workspace(), thresholds()
+    if command == "tool":
+        tool(sid, workspace=workspace, interval=limits["beat"])
+        return ""
     if command == "end":
         end(sid, workspace, limits["end_wait"])
         return ""
@@ -731,7 +843,7 @@ def hook(command, data, arg=None, workspace=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("command", choices=("start", "prompt", "end", "claim", "release", "view"))
+    p.add_argument("command", choices=(*HOOKS, "claim", "release", "view"))
     p.add_argument("scope", nargs="?")
     p.add_argument("--phase")
     p.add_argument("--take-over", action="store_true")
@@ -758,7 +870,7 @@ def main(argv=None):
         return 0
     a = p.parse_args(argv)
     sid = session_id(arg=a.session)
-    if not sid or not SESSION_ID.fullmatch(sid):
+    if not valid_id(sid):
         sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
         return 2
     if (a.command in ("claim", "release")) != bool(a.scope) or (a.scope and not SCOPE.fullmatch(a.scope)):

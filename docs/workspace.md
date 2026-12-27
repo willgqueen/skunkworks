@@ -15,7 +15,7 @@ workspace/
   .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py and scripts/sessions.py
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
-    <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line
+    <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line and by sessions.py tool, which keeps the name
     <session id>.looked       # its last look at notices: the newest notice `at` it has read, written by sessions.py start and prompt, removed with its presence or pruned
     handoffs/
       <stamp>-<scope>.md      # one per hand-off (UTC stamp; / in the scope as -), frontmatter scope, from, at; written by sessions.py handoff write, listed by /hq (process.md#hand-off); start moves a leftover workspace/handoff.md here, scoped all
