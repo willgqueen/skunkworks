@@ -981,7 +981,7 @@ class Notices(unittest.TestCase):
                 ws = pathlib.Path(tmp)
                 self.hold(*holder, ws=ws)
                 self.assertEqual(self.post(scope, ws=ws)[1], [])
-                self.assertEqual(len(records.read(ws)), 1)
+                self.assertEqual(len(records.read(ws, now=T0)), 1)
 
     def test_posted_notice_reads_back_with_its_attrs_and_expires_after_its_retention(self):
         self.hold("me", "p/001", name="mine")
