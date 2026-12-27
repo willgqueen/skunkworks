@@ -1,6 +1,6 @@
 # Criteria
 
-The single source for every condition that skills and the process branch on.
+The single source for every condition skills and the process branch on.
 
 Numbers marked *(provisional)* are starting guesses to be [calibrated](#calibration) against real work.
 
@@ -216,8 +216,8 @@ Also:
 
 ### Deferring a check
 
-- A check may be deferred only when it **can't be run in the current environment** (it needs an unavailable tool, service, session or person). A failing or slow check is never deferred.
-- Move it to a named follow-up item: an existing one covering it, or a new one made with new-item.
+- A check may be deferred only when it **can't run in the current environment** (it needs an unavailable tool, service, session or person). A failing or slow check is never deferred.
+- Move it to a named follow-up item: an existing one covering it, or a new one from new-item.
 - Any other pending check keeps the item open.
 
 ## Context
@@ -229,7 +229,7 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries, or an entry has an `on:` date older than **14** days. Entries kept within the last **30** days (`kept:` date) count toward neither; undated ones count only toward the entry count. The board flags it *(provisional)*.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Sessions:** a session silent for **30** minutes is stale, with its claims (claim TTL); a tool call refreshes its beat at most every **60** seconds (beat interval); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips locked writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes unlocked (end lock wait); stale presence and taken handoffs are pruned after **1** day (pruning) *(provisional)*.
-- **Slots:** a launched slot must list within **30** seconds (launch wait) *(provisional)*.
+- **Slots:** a launched slot must list within **30** seconds (launch wait); a slot number gets **3** replacements (restart budget) per **60** minutes (restart window) *(provisional)*.
 - **Stalled agent run:** no report **30** minutes after its brief *(provisional)*.
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)* for what sessions load: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
@@ -284,7 +284,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 
 Calibrate provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never do it. The only other calibration, a [size cap raise](#context), doesn't restart the clock.
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or when the same re-size trigger has fired 3 times. Skills seeing either suggest calibrating, never do it. The only other calibration, a [size cap raise](#context), doesn't restart the clock.
 
 **How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number are recalibrated the same way when evidence shows they misclassify work.
 

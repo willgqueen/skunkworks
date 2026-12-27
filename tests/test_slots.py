@@ -12,17 +12,19 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import sessions  # noqa: E402
 import slots  # noqa: E402
 
 SCRIPT = ROOT / "scripts/slots.py"
+SESSIONS = ROOT / "scripts/sessions.py"
 TEMPLATE = (ROOT / "templates/workspace/grant.md").read_text()
 COMMENT = "<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->"
 NAME = "sk-1 · 155 deliver"
 
 
-def run(ws, *args, sid=None):
+def run(ws, *args, sid=None, script=SCRIPT):
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
-    return subprocess.run(["python3", "-I", str(SCRIPT), *args, "--workspace", str(ws)], capture_output=True,
+    return subprocess.run(["python3", "-I", str(script), *args, "--workspace", str(ws)], capture_output=True,
                           text=True, env={**env, "CLAUDE_CODE_SESSION_ID": sid} if sid is not None else env)
 
 
@@ -84,13 +86,21 @@ class Names(SlotsCase):
         self.assertEqual(slots.free_number({"rows": {}}, "skunkworks"), 1)
 
     def test_launch_wait_from_criteria(self):
-        self.assertEqual(slots.numbers(), {"launch wait": 30})
+        defaults = {"launch wait": 30, "restart budget": 3, "restart window": 60}
+        self.assertEqual(slots.numbers(), defaults)
         crit = self.ws / "criteria.md"
         crit.write_text("- **Slots:** a launched slot must list within **2.5** seconds (launch wait).\n")
-        self.assertEqual(slots.numbers(crit), {"launch wait": 2.5})
+        self.assertEqual(slots.numbers(crit), {**defaults, "launch wait": 2.5})
         crit.write_text("- **Sessions:** within **9** seconds (launch wait).\n")
-        self.assertEqual(slots.numbers(crit), {"launch wait": 30})
-        self.assertEqual(slots.numbers(self.ws / "missing.md"), {"launch wait": 30})
+        self.assertEqual(slots.numbers(crit), defaults)
+        self.assertEqual(slots.numbers(self.ws / "missing.md"), defaults)
+
+    def test_restart_budget_from_criteria(self):
+        crit = self.ws / "criteria.md"
+        crit.write_text("- **Slots:** a launched slot must list within **30** seconds (launch wait); a slot "
+                        "number gets **2** replacements (restart budget) per **15** minutes (restart window) "
+                        "*(provisional)*.\n")
+        self.assertEqual(slots.numbers(crit), {"launch wait": 30, "restart budget": 2, "restart window": 15})
 
 
 class Add(SlotsCase):
@@ -460,6 +470,293 @@ class Table(Picks):
                 self.assertEqual(slots.main(["table", "--workspace", str(self.ws)]), code)
                 self.assertEqual("| working | busy |" in stdout.getvalue(), code == 0)
         self.assertEqual(slots.path(self.ws).read_bytes(), before)
+
+
+HELD = {"scope": "skunkworks/155", "phase": "deliver"}
+
+
+class Slots(Picks):
+    def hold(self, sid, *scopes, ago=5):
+        seen = self.ago(ago)
+        items = [{"scope": s, "phase": "deliver"} for s in scopes]
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        (self.ws / f"sessions/{sid}.json").write_text(json.dumps(
+            {"id": sid, "started": seen, "seen": seen, "projects": [], "items": items}))
+
+    def items(self, sid):
+        p = self.ws / f"sessions/{sid}.json"
+        return json.loads(p.read_text())["items"] if p.exists() else None
+
+    def notices(self):
+        return [(r["scope"], r["text"], r["attrs"]["session"], r["attrs"]["event"])
+                for r in sessions.notices(self.ws, None, self.NOW, full=True)]
+
+    def snapshot(self):
+        return {p.name: p.read_bytes() for p in [slots.path(self.ws), *self.ws.glob("sessions/*.json")]
+                } | {"records": [r["text"] for r in sessions.notices(self.ws, None, self.NOW, full=True)]}
+
+    def check(self, listing):
+        return slots.check(self.ws, listing, self.NOW, self.criteria)
+
+    def ago(self, minutes):
+        return (self.NOW - datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).isoformat()
+
+
+class Check(Slots):
+    def test_dead_or_alive_per_state(self):
+        self.item("001")
+        rows = {sid: row(number=k, item="skunkworks/001") for k, sid in enumerate("abcdefg", 1)}
+        self.record({**rows, "h": row(number=8, item="skunkworks/001", listed=False),
+                     "i": row(number=9, item="skunkworks/001", replaced=True)})
+        listing = [{"sessionId": "a", "state": "working"}, {"sessionId": "b", "state": "blocked"},
+                   {"sessionId": "c", "state": "done"}, {"sessionId": "d", "state": "failed"},
+                   {"sessionId": "e", "state": "stopped"}, {"sessionId": "f"}, {"sessionId": "i", "state": "stopped"}]
+        self.assertEqual(self.check(listing), ["remove d", "replace d skunkworks/001", "remove e",
+                                               "replace e skunkworks/001", "remove g", "replace g skunkworks/001"])
+        listing += [{"sessionId": "g", "state": "working"}, {"sessionId": "h", "state": "failed"}]
+        self.assertEqual(self.check(listing)[4:], ["remove h", "replace h skunkworks/001"])
+
+    def test_dead_rows_decided_from_the_assigned_item(self):
+        for n in ("001", "002", "003"):
+            self.item(n)
+        self.hold("b", "skunkworks/002")
+        self.hold("c", "skunkworks/003")
+        self.record({"a": row(item="skunkworks/001"), "b": row(number=2, item="skunkworks/002", ending=True),
+                     "c": row(number=3, item=None), "d": row(number=4, item="skunkworks/003", ending=True)})
+        self.assertEqual(self.check([]), ["remove a", "replace a skunkworks/001",
+                                          "remove b", "release b skunkworks/002", "drop b",
+                                          "remove c", "release c skunkworks/003", "drop c",
+                                          "remove d", "drop d"])
+
+    def test_item_another_fresh_session_holds_drops_the_row(self):
+        self.item("001")
+        self.hold("a", "skunkworks/001")
+        self.record({"a": row(item="skunkworks/001")})
+        self.assertEqual(self.check([]), ["remove a", "replace a skunkworks/001"])
+        self.hold("other", "skunkworks/001", ago=40)
+        self.assertEqual(self.check([]), ["remove a", "replace a skunkworks/001"])
+        self.hold("other", "skunkworks/001")
+        self.assertEqual(self.check([]), ["remove a", "drop a"])
+
+    def test_item_no_longer_waiting_on_claude_released_and_dropped(self):
+        self.item("001", line="waiting on you: which store?")
+        self.item("002", status="done")
+        self.item("003", status="blocked", line="blocked: no store")
+        self.hold("a", "skunkworks/001")
+        self.record({"a": row(item="skunkworks/001"), "b": row(number=2, item="skunkworks/002"),
+                     "c": row(number=3, item="skunkworks/099"), "d": row(number=4, item="skunkworks/003")})
+        self.assertEqual(self.check([]), ["remove a", "release a skunkworks/001", "drop a", "remove b", "drop b",
+                                          "remove c", "drop c", "remove d", "drop d"])
+
+    def test_restart_budget_under_at_and_over(self):
+        self.item("001")
+        old = [self.ago(61), self.ago(120)]
+        for times, last in (([self.ago(1), self.ago(59)], "replace a skunkworks/001"),
+                            ([self.ago(1), self.ago(30), self.ago(59)], "escalate a skunkworks/001 failed"),
+                            ([self.ago(1), self.ago(2), self.ago(30), self.ago(59)],
+                             "escalate a skunkworks/001 failed"),
+                            ([self.ago(1), "bad", None], "escalate a skunkworks/001 failed")):
+            with self.subTest(times=times):
+                self.record({"a": row(item="skunkworks/001")},
+                            {"skunkworks/1": times + old, "skunkworks/2": [self.ago(1)] * 3,
+                             "other/1": [self.ago(1)] * 3})
+                self.assertEqual(self.check([{"sessionId": "a", "state": "failed"}]), ["remove a", last])
+
+    def test_cli_is_read_only_needs_no_session_and_fails_without_a_listing(self):
+        self.record({"a": row()})
+        before = slots.path(self.ws).read_bytes()
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for listing, code, out in (([{"sessionId": "a", "state": "working"}], 0, ""),
+                                   ([{"sessionId": "a", "state": "stopped"}], 0, "remove a\ndrop a\n"), (None, 2, "")):
+            with self.subTest(listing=listing), mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(slots.sessions, "agents", return_value=listing), \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(slots.main(["check", "--workspace", str(self.ws)]), code)
+                self.assertEqual(stdout.getvalue(), out)
+        self.assertEqual(slots.path(self.ws).read_bytes(), before)
+
+
+class Move(Slots):
+    def setUp(self):
+        super().setUp()
+        self.item("155")
+        self.record({"old": row(replaced=True), "new": row()})
+
+    def move(self, caller="hq", old="old", new="new", item="skunkworks/155"):
+        return sessions.move(caller, old, new, item, now=self.NOW, workspace=self.ws)
+
+    def test_move_before_go_with_the_old_claim_fresh(self):
+        self.hold("old", "skunkworks/155")
+        self.hold("new")
+        self.assertEqual(sessions.claim("new", "skunkworks/155", now=self.NOW, workspace=self.ws)[0], 3)
+        seen = json.loads((self.ws / "sessions/new.json").read_text())["seen"]
+        self.assertEqual(self.move(), (0, []))
+        self.assertEqual((self.items("old"), self.items("new")), ([], [HELD]))
+        self.assertEqual(json.loads((self.ws / "sessions/new.json").read_text())["seen"], seen)
+        self.assertEqual(self.notices(),
+                         [("skunkworks/155", "moved skunkworks/155 from old to new", "hq", "take-over")])
+
+    def test_move_with_the_old_claim_already_released(self):
+        self.assertEqual(self.move(), (0, []))
+        self.assertIsNone(self.items("old"))
+        self.assertEqual(self.items("new"), [{"scope": "skunkworks/155", "phase": None}])
+        self.assertFalse(sessions.read(self.ws, self.NOW)[0]["stale"])
+        self.assertEqual(len(self.notices()), 1)
+
+    def test_refused_when_another_session_holds_the_item(self):
+        self.hold("old", "skunkworks/155")
+        for ago, code in ((5, 3), (40, 4)):
+            with self.subTest(ago=ago):
+                self.hold("other", "skunkworks/155", ago=ago)
+                before = self.snapshot()
+                got = self.move()
+                self.assertEqual((got[0], [h["id"] for h in got[1]]), (code, ["other"]))
+                self.assertEqual(self.snapshot(), before)
+
+    def test_refused_for_a_non_owner_or_rows_not_the_owners_replacement(self):
+        self.hold("old", "skunkworks/155")
+        before = self.snapshot()
+        with self.assertRaises(slots.Refused):
+            self.move(caller="slot")
+        for args in ({"old": "gone"}, {"new": "gone"}, {"old": "new", "new": "old"}, {"item": "skunkworks/156"},
+                     {"item": "skunkworks"}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.move(**args)
+        self.record({"old": row(), "new": row()})
+        with self.assertRaises(ValueError):
+            self.move()
+        self.record({"old": row(replaced=True), "new": row()})
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cli_refuses_the_session_flag_an_unset_variable_and_a_non_owner(self):
+        self.hold("old", "skunkworks/155")
+        before = self.snapshot()
+        move = ("claim", "skunkworks/155", "--replace", "old", "--to", "new")
+        for args, sid, code in ((move + ("--session", "hq"), "hq", 2), (move, None, 2), (move, "slot", 1),
+                                (move + ("--take-over",), "hq", 2), (move[:4], "hq", 2),
+                                (("release", "skunkworks/155", "--holder", "old", "--to", "new"), "hq", 2),
+                                (("release", "skunkworks/155", "--holder", "gone"), "hq", 2),
+                                (("release", "skunkworks/155", "--holder", "old", "--session", "hq"), "hq", 2),
+                                (("release", "skunkworks/155", "--holder", "old"), "slot", 1)):
+            with self.subTest(args=args, sid=sid):
+                out = run(self.ws, *args, sid=sid, script=SESSIONS)
+                self.assertEqual((out.returncode, out.stdout), (code, ""))
+                self.assertTrue(out.stderr)
+        self.assertEqual(self.snapshot(), before)
+        out = run(self.ws, *move, sid="hq", script=SESSIONS)
+        self.assertEqual((out.returncode, out.stdout), (0, "moved skunkworks/155 to new\n"))
+        self.assertEqual(self.items("new"), [HELD])
+
+    def test_replacement_flow_and_the_record_after_each_step(self):
+        self.record({"old": row()})
+        self.hold("old", "skunkworks/155")
+        self.assertEqual(self.check([]), ["remove old", "replace old skunkworks/155"])
+        self.assertEqual(self.add([{"name": NAME, "sessionId": "new"}], replaces="old"), "new")
+        self.assertEqual({k: r["replaced"] for k, r in self.record()["rows"].items()}, {"old": True, "new": False})
+        self.assertEqual(self.check([{"sessionId": "new", "state": "working"}]), [])
+        self.assertEqual(self.move(), (0, []))
+        self.assertEqual((self.items("old"), self.items("new")), ([], [HELD]))
+        slots.drop(self.ws, "hq", "old")
+        self.assertEqual(self.record()["rows"], {"new": row()})
+        self.assertEqual(len(self.record()["relaunches"]["skunkworks/1"]), 1)
+
+    def test_every_other_take_over_unchanged(self):
+        self.hold("old", "skunkworks/155")
+        for caller in ("hq", "x"):
+            with self.subTest(caller=caller):
+                self.assertEqual(sessions.claim(caller, "skunkworks/155", now=self.NOW, workspace=self.ws)[0], 3)
+                late = self.NOW + datetime.timedelta(minutes=40)
+                self.assertEqual(sessions.claim(caller, "skunkworks/155", now=late, workspace=self.ws)[0], 4)
+        self.assertEqual(self.items("old"), [HELD])
+        self.assertEqual(sessions.claim("hq", "skunkworks/155", take_over=True, now=late, workspace=self.ws)[0], 0)
+        self.assertEqual(self.items("old"), [])
+        self.assertIn(("skunkworks/155", "took over skunkworks/155 from old", "hq", "take-over"), self.notices())
+        self.assertEqual(self.record()["rows"], {"old": row(replaced=True), "new": row()})
+
+
+class ReleaseHolder(Slots):
+    def setUp(self):
+        super().setUp()
+        self.record({"a": row()})
+        self.hold("a", "skunkworks/155", "skunkworks/156")
+
+    def test_releases_the_slots_claim_with_a_notice(self):
+        sessions.release_holder("hq", "a", "skunkworks/155", now=self.NOW, workspace=self.ws)
+        self.assertEqual(self.items("a"), [{"scope": "skunkworks/156", "phase": "deliver"}])
+        self.assertEqual(self.notices(), [("skunkworks/155", "released skunkworks/155 from a", "hq", "release")])
+        before = self.snapshot()
+        sessions.release_holder("hq", "a", "skunkworks/155", now=self.NOW, workspace=self.ws)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refused_for_a_non_owner_and_a_sid_not_in_the_record(self):
+        before = self.snapshot()
+        with self.assertRaises(slots.Refused):
+            sessions.release_holder("slot", "a", "skunkworks/155", now=self.NOW, workspace=self.ws)
+        self.hold("b", "skunkworks/157")
+        before = self.snapshot()
+        with self.assertRaises(ValueError):
+            sessions.release_holder("hq", "b", "skunkworks/157", now=self.NOW, workspace=self.ws)
+        self.assertEqual(self.snapshot(), before)
+
+
+class Stop(Slots):
+    def setUp(self):
+        super().setUp()
+        self.record({"a": row(), "b": row(number=2, item="skunkworks/156")})
+        self.hold("a", "skunkworks/155")
+        self.hold("b", "skunkworks/156")
+        self.calls = []
+
+    def stop(self, target, sid="hq"):
+        slots.stop(self.ws, sid, target, run=lambda *args: self.calls.append(args))
+
+    def test_stop_one(self):
+        self.stop("a")
+        self.assertEqual(self.calls, [("stop", "a"), ("rm", "a")])
+        self.assertEqual(self.record()["rows"], {"b": row(number=2, item="skunkworks/156")})
+        self.assertEqual((self.items("a"), len(self.items("b"))), ([], 1))
+        self.assertEqual(self.notices(), [("skunkworks/155", "released skunkworks/155 from a", "hq", "release")])
+
+    def test_stop_all(self):
+        self.stop("all")
+        self.assertEqual(self.calls, [("stop", "a"), ("rm", "a"), ("stop", "b"), ("rm", "b")])
+        self.assertEqual(self.record()["rows"], {})
+        self.assertEqual((self.items("a"), self.items("b")), ([], []))
+        self.assertEqual(len(self.notices()), 2)
+
+    def test_stop_all_after_the_end_takes_only_that_grants_rows(self):
+        self.grant("old", "2026-12-26 10:00", "hq (hq one)", ended=True)
+        self.end_grant()
+        self.record({"x": row(grant="old"), "a": row()})
+        self.stop("all")
+        self.assertEqual(self.calls, [("stop", "a"), ("rm", "a")])
+        self.assertEqual(set(self.record()["rows"]), {"x"})
+
+    def test_refused_for_a_non_owner_the_session_flag_and_a_sid_not_in_the_record(self):
+        before = self.snapshot()
+        with self.assertRaises(slots.Refused):
+            self.stop("all", sid="slot")
+        with self.assertRaises(ValueError):
+            self.stop("gone")
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for args, sid, code in ((("a",), "slot", 1), (("a", "--session", "hq"), "hq", 2), (("a",), None, 2),
+                                (("gone",), "hq", 2)):
+            with self.subTest(args=args, sid=sid), mock.patch.dict(
+                    os.environ, {**env, **({"CLAUDE_CODE_SESSION_ID": sid} if sid else {})}, clear=True), \
+                    mock.patch.object(slots, "claude", side_effect=lambda *a: self.calls.append(a)), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(slots.main(["stop", *args, "--workspace", str(self.ws)]), code)
+        self.assertEqual((self.calls, self.snapshot()), ([], before))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                mock.patch.object(slots, "claude", side_effect=lambda *a: self.calls.append(a)):
+            self.assertEqual(slots.main(["stop", "a", "--workspace", str(self.ws)]), 0)
+        self.assertEqual(self.calls, [("stop", "a"), ("rm", "a")])
+
+    def test_claude_that_cant_run_releases_nothing(self):
+        before = self.snapshot()
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("claude")), self.assertRaises(ValueError):
+            slots.stop(self.ws, "hq", "a")
+        self.assertEqual(self.snapshot(), before)
 
 
 class Atomic(SlotsCase):
