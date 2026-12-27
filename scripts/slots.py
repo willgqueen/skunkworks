@@ -1,0 +1,269 @@
+"""The slot record: hq's background sessions ("slots") in <workspace>/slots.json (docs/process.md#parallel-sessions).
+
+Rows are keyed by session id: project, number, name, item (<project>/<id>, or null), owner {id, name}, grant (the
+grant file's stem), listed, replaced and ending. `relaunches` holds each replacement attempt's UTC time by
+<project>/<number>; `renames` is `on` or `off` for the run. A slot's name is `<prefix>-<k> · <id> <phase>`, the
+prefix `sk` for skunkworks, else the project name; `k` is the lowest number free among the project's rows not
+replaced.
+
+Usage:
+    python3 -I scripts/slots.py add <name> <project>/<id> [--replaces SID | --renames SID]
+        waits up to the launch wait for the name to list in `claude agents --json` under a session id not in the
+        record, then records its row and prints the id; else prints `not listed`, recording no row, exit 4.
+        --replaces records an attempt for the slot's number either way, and marks SID's row replaced once the new
+        slot lists; --renames records the copy without counting
+    python3 -I scripts/slots.py drop <sid>
+        removes the row
+    python3 -I scripts/slots.py end <sid|all>
+        marks the row, or every row this session may write, ending
+    python3 -I scripts/slots.py adopt
+        sets every row's owner to this session, once grant.py owner set made it the active grant's owner
+    python3 -I scripts/slots.py owner
+        prints this session's row's owner, `<id> <name or id>`; exit 1 without a row
+This session is CLAUDE_CODE_SESSION_ID. Every command but owner writes, and is owner-only: it passes only when this
+session owns the active grant, or, with none, owns a row of the newest ended grant, and then only for that grant's
+rows; else exit 1. add and adopt need the active grant: exit 3 without one. Exit 2 when --session is passed, the
+variable is unset or invalid, the record is unreadable, or an argument is bad (a sid not in the record, a name
+without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH]. Each write re-reads the record
+under the workspace lock and replaces the file atomically. The launch wait comes from docs/criteria.md's Slots bullet.
+"""
+import argparse
+import datetime
+import itertools
+import json
+import pathlib
+import re
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import board  # noqa: E402
+import grant  # noqa: E402
+import reserve_id  # noqa: E402
+import sessions  # noqa: E402
+
+CRITERIA = pathlib.Path(__file__).resolve().parent.parent / "docs/criteria.md"
+DEFAULTS = {"launch wait": 30}
+PREFIXES = {"skunkworks": "sk"}
+ITEM = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)/(\d{3,})")
+POLL = 1
+
+
+class Refused(Exception):
+    pass
+
+
+def numbers(criteria=CRITERIA):
+    """The Slots bullet's numbers by label; each unreadable value takes its default."""
+    try:
+        text = pathlib.Path(criteria).read_text()
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    got = {}
+    for label, default in DEFAULTS.items():
+        m = re.search(rf"Slots:\*\*.*?\*\*(\d[\d,]*(?:\.\d+)?)\*\*[^*\n]*\({label}\)", text)
+        value = m and m[1].replace(",", "")
+        got[label] = default if not m else float(value) if "." in value else int(value)
+    return got
+
+
+def prefix(project):
+    return PREFIXES.get(project, project)
+
+
+def slot_name(project, number, item_id, phase):
+    return f"{prefix(project)}-{number} · {item_id} {phase}"
+
+
+def number(project, name):
+    """k from a name `<prefix>-<k> · ...` for the project, else None."""
+    m = re.match(rf"{re.escape(prefix(project))}-([1-9]\d*) · \S", name)
+    return int(m[1]) if m else None
+
+
+def free_number(record, project):
+    used = {r["number"] for r in record["rows"].values() if r["project"] == project and not r["replaced"]}
+    return next(k for k in itertools.count(1) if k not in used)
+
+
+def path(workspace):
+    return pathlib.Path(workspace) / "slots.json"
+
+
+def load(workspace):
+    p = path(workspace)
+    if not p.exists():
+        return {"rows": {}, "relaunches": {}, "renames": "on"}
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError) as err:
+        raise ValueError(f"unreadable slot record: {err}") from None
+    if not (isinstance(data, dict) and isinstance(data.get("rows"), dict) and isinstance(data.get("relaunches"), dict)
+            and data.get("renames") in ("on", "off")):
+        raise ValueError("the slot record isn't {rows, relaunches, renames}")
+    return data
+
+
+def authorize(workspace, record, sid, need_active=False):
+    """The grant whose rows this session may write (every row for the active grant), else Refused or NoGrant."""
+    found = board.grants(workspace, include_ended=True)
+    live = next((g for g in found if not g["ended"]), None)
+    if live:
+        if grant.status(workspace, live, sid) != "mine":
+            raise Refused(f"this session doesn't own grant {live['id']}")
+        return live
+    if need_active:
+        raise grant.NoGrant("no active grant")
+    if not found or not any(r["grant"] == found[0]["id"] and r["owner"]["id"] == sid for r in record["rows"].values()):
+        raise Refused("no active grant, and this session owns no row of the newest ended grant")
+    return found[0]
+
+
+def row(record, owned, sid):
+    found = record["rows"].get(sid)
+    if found is None:
+        raise ValueError(f"{sid} isn't in the slot record")
+    if owned["ended"] and found["grant"] != owned["id"]:
+        raise Refused(f"{sid} isn't a row of grant {owned['id']}")
+    return found
+
+
+def write(workspace, sid, edit, need_active=False):
+    """edit(record, grant) under the workspace lock, after the owner check; returns its result."""
+    with reserve_id.workspace_lock(workspace):
+        record = load(workspace)
+        out = edit(record, authorize(workspace, record, sid, need_active))
+        sessions._write(path(workspace), record)
+    return out
+
+
+def listed(listing, name, known):
+    """The sessionId listed under name and not in known; None for none, or a listing of another shape."""
+    for entry in listing if isinstance(listing, list) else ():
+        if isinstance(entry, dict) and entry.get("name") == name and sessions.valid_id(entry.get("sessionId")) \
+                and entry["sessionId"] not in known:
+            return entry["sessionId"]
+    return None
+
+
+def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, wait=None, sleep=time.sleep,
+        clock=time.monotonic):
+    """The new slot's session id once listed, else None."""
+    m = ITEM.fullmatch(item)
+    if not m:
+        raise ValueError(f"item '{item}' isn't <project>/<NNN>")
+    project, k = m[1], number(m[1], name)
+    if k is None:
+        raise ValueError(f"name '{name}' doesn't start '{prefix(project)}-<k> · '")
+    old = replaces or renames
+
+    def check(record, owned):
+        if old:
+            row(record, owned, old)
+
+    record = load(workspace)
+    check(record, authorize(workspace, record, sid, True))
+    if replaces:
+        def attempt(record, owned):
+            check(record, owned)
+            record["relaunches"].setdefault(f"{project}/{k}", []).append(
+                datetime.datetime.now(datetime.timezone.utc).isoformat())
+        write(workspace, sid, attempt, True)
+    listing = listing or sessions.agents
+    deadline = clock() + (numbers()["launch wait"] if wait is None else wait)
+    while not (new := listed(listing(), name, load(workspace)["rows"])) and clock() < deadline:
+        sleep(max(0, min(POLL, deadline - clock())))
+    if not new:
+        return None
+
+    def put(record, owned):
+        if new in record["rows"]:
+            return None
+        if replaces in record["rows"]:
+            record["rows"][replaces]["replaced"] = True
+        record["rows"][new] = {"project": project, "number": k, "name": name, "item": item,
+                               "owner": dict(owned["owner"]), "grant": owned["id"], "listed": True,
+                               "replaced": False, "ending": False}
+        return new
+    return write(workspace, sid, put, True)
+
+
+def drop(workspace, sid, target):
+    def edit(record, owned):
+        row(record, owned, target)
+        del record["rows"][target]
+    write(workspace, sid, edit)
+
+
+def end(workspace, sid, target):
+    def edit(record, owned):
+        rows = [r for r in record["rows"].values() if not owned["ended"] or r["grant"] == owned["id"]] \
+            if target == "all" else [row(record, owned, target)]
+        for r in rows:
+            r["ending"] = True
+    write(workspace, sid, edit)
+
+
+def adopt(workspace, sid):
+    def edit(record, owned):
+        for r in record["rows"].values():
+            r["owner"] = dict(owned["owner"])
+    write(workspace, sid, edit, True)
+
+
+def owner(workspace, sid):
+    found = load(workspace)["rows"].get(sid)
+    return found and found["owner"]
+
+
+def main(argv=None):
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--workspace", type=pathlib.Path)
+    common.add_argument("--session")
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    a = sub.add_parser("add", parents=[common])
+    a.add_argument("name")
+    a.add_argument("item")
+    old = a.add_mutually_exclusive_group()
+    old.add_argument("--replaces")
+    old.add_argument("--renames")
+    for command in ("drop", "end"):
+        sub.add_parser(command, parents=[common]).add_argument("sid")
+    sub.add_parser("adopt", parents=[common])
+    sub.add_parser("owner", parents=[common])
+    args = p.parse_args(argv)
+    if args.session is not None:
+        sys.stderr.write("slots: --session isn't accepted; this session is CLAUDE_CODE_SESSION_ID\n")
+        return 2
+    workspace = args.workspace or board.find_workspace()
+    try:
+        sid = grant.me()
+        if args.command == "add":
+            new = add(workspace, sid, args.name, args.item, args.replaces, args.renames)
+            print(new or "not listed")
+            return 0 if new else 4
+        if args.command == "owner":
+            found = owner(workspace, sid)
+            if not found:
+                sys.stderr.write("slots: this session has no row\n")
+                return 1
+            print(f"{found['id']} {found['name'] or found['id']}")
+        elif args.command == "adopt":
+            adopt(workspace, sid)
+        else:
+            {"drop": drop, "end": end}[args.command](workspace, sid, args.sid)
+    except Refused as err:
+        sys.stderr.write(f"slots: {err}\n")
+        return 1
+    except grant.NoGrant as err:
+        sys.stderr.write(f"slots: {err}\n")
+        return 3
+    except ValueError as err:
+        sys.stderr.write(f"slots: {err}\n")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

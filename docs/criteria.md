@@ -154,7 +154,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | supervised | manual | manual |
 | autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual`. An invalid value, and autonomous not allowed, are board problems.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
@@ -229,6 +229,7 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries, or an entry has an `on:` date older than **14** days. Entries kept within the last **30** days (`kept:` date) count toward neither; undated ones count only toward the entry count. The board flags it *(provisional)*.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Sessions:** a session silent for **30** minutes is stale, with its claims (claim TTL); a tool call refreshes its beat at most every **60** seconds (beat interval); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips locked writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes unlocked (end lock wait); stale presence and taken handoffs are pruned after **1** day (pruning) *(provisional)*.
+- **Slots:** a launched slot must list within **30** seconds (launch wait) *(provisional)*.
 - **Stalled agent run:** no report **30** minutes after its brief *(provisional)*.
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)* for what sessions load: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
@@ -240,7 +241,7 @@ Also:
 
 - **Scenario budget** ([testing.md](testing.md#skill-scenarios)): about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
 - **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs a test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
-- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
+- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress*, else the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
