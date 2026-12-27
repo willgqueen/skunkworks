@@ -15,7 +15,7 @@ The front door: shows the board, with the other sessions at work above it ([para
 | **Use when** | You want status, what's next, to continue an item, to start new work without naming a skill, to have Claude keep working under a [grant](criteria.md#operating-modes), to triage the inbox, to see what changed (`ledger`), to calibrate and tidy (`tidy`), or to consolidate the backlog (`tidy backlog`) |
 | **Arguments** | none (board), `<project> <item>`, `<description of new work>`, `keep working …` (a [grant](criteria.md#operating-modes)), `inbox`, `tidy [backlog]`, or `ledger [range] [project]` |
 | **Calls** | new-item, split, discover, define, develop, deliver |
-| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired. Under a grant it becomes the grant's owner (`scripts/grant.py`) and claims its projects (under another fresh session's grant, only items), moves on to the next item no other fresh session holds, and stops when the run does. It asks [parked](process.md#park-or-ask) questions when it stops (with no grant, on their item) |
+| **Gate** | None of its own. It stops at every gate of the skills it runs, and carries on after you approve, or after a [gate policy](criteria.md#gate-policy) pass, unless a [handoff](process.md#hand-off) trigger fired. Before work on another item, a due restart notice makes it hand off and ask you to restart Claude Code. Under a grant it becomes the grant's owner (`scripts/grant.py`) and claims its projects (under another fresh session's grant, only items), moves on to the next item no other fresh session holds, and stops when the run does. It asks [parked](process.md#park-or-ask) questions when it stops (with no grant, on their item) |
 
 ## new-item
 
@@ -130,7 +130,7 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 
 ## deliver
 
-The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off) (when hq's grant run called it, hq does at the run's stop). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't. Resumable.
+The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off) (when hq's grant run called it, hq does at the run's stop). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't; when that fast-forward of skunkworks changes a file Claude Code loads at start-up, it posts a restart notice to every session. Resumable.
 
 | | |
 |---|---|

@@ -41,10 +41,18 @@ Usage (hook commands read the hook JSON on stdin):
         prints the handoff's body and moves it to sessions/handoffs/taken/: exit 0, or 3 when missing or taken
     python3 -I scripts/sessions.py post --scope <scope> (--text T | --text-file PATH) [--event E] [--session ID]
             [--workspace PATH]
-        appends a notice (event post, else claim, release, take-over, decision, handoff or close) with the text, or
-        the file's stripped content, and prints `posted <at>`, then `push: <name>` for each other fresh session
-        holding the item whose name isn't its id; exit 2 when the file is unreadable, 1 with the reason on stderr
-        when the append fails
+        appends a notice (event post, else claim, release, take-over, decision, handoff, close or restart) with the
+        text, or the file's stripped content, and prints `posted <at>`, then `push: <name>` for each other fresh
+        session holding the item whose name isn't its id; exit 2 when the file is unreadable, 1 with the reason on
+        stderr when the append fails
+    python3 -I scripts/sessions.py restart --from <sha> --to <sha> [--repo PATH] [--session ID] [--workspace PATH]
+        when the range changes a restart file (CLAUDE.md, .claude/settings.json, .claude/skills/*/SKILL.md; a rename
+        counts both sides), posts a restart notice for all, `restart needed: <short to> changed <files>`, and prints
+        as post does, pushing to every other fresh session whose name isn't its id; else prints nothing; exit 2 on a
+        bad sha or repo, writing nothing, 1 with the reason on stderr when the append fails
+    python3 -I scripts/sessions.py restart-due [--session ID] [--workspace PATH]
+        prints the newest restart notice, own included, posted after this session's start (its `startedAt` in
+        `claude agents --json`, else its presence `started`): exit 0, or 1 with none
 A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
@@ -156,6 +164,7 @@ import argparse  # noqa: E402
 import datetime  # noqa: E402
 import pathlib  # noqa: E402
 import re  # noqa: E402
+import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -170,7 +179,8 @@ DEFAULTS = {"claim TTL": 30, "beat interval": BEAT_INTERVAL, "view budget": 2000
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[0-9]{3,})?")
 TITLE = "session_title"
 HOOKS = ("start", "prompt", "end", "tool")
-EVENTS = ("claim", "release", "take-over", "decision", "handoff", "close", "post")
+EVENTS = ("claim", "release", "take-over", "decision", "handoff", "close", "post", "restart")
+RESTART = re.compile(r"CLAUDE\.md|\.claude/settings\.json|\.claude/skills/[^/]+/SKILL\.md")
 HANDOFF = re.compile(r"^---\nscope: ([^\n]*)\nfrom: ([^\n]*)\nat: ([^\n]*)\n---\n(.*)\Z", re.S)
 
 
@@ -804,6 +814,122 @@ def post_cli(argv):
     return 0
 
 
+def _git(repo, *args):
+    try:
+        out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise ValueError(f"git: {e}") from None
+    if out.returncode:
+        raise ValueError(out.stderr.strip() or f"git {args[0]} failed")
+    return out.stdout
+
+
+def restart_files(repo, frm, to):
+    """(to's short sha, the restart files frm..to changes, both sides of a rename); ValueError on a bad repo or sha."""
+    _git(repo, "rev-parse", "--git-dir")
+    shas = []
+    for sha in (frm, to):
+        try:
+            shas.append(_git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{sha}^{{commit}}").strip())
+        except ValueError:
+            raise ValueError(f"bad sha {sha!r}") from None
+    changed = _git(repo, "diff", "--name-only", "--no-renames", *shas).splitlines()
+    return _git(repo, "rev-parse", "--short", shas[1]).strip(), [f for f in changed if RESTART.fullmatch(f)]
+
+
+def restart(session_id, short, files, now=None, workspace=None, limits=None, registry=None):
+    """Post `restart needed: <short> changed <files>` for all and return (its at, the names to push: every other fresh
+    session whose listed name isn't its id)."""
+    now, workspace = _utc(now), workspace or board.find_workspace()
+    at, _ = post(session_id, "all", f"restart needed: {short} changed {', '.join(files)}", "restart", now, workspace,
+                 limits, registry)
+    return at, [s["name"] for s in read(workspace, now, limits) if s["id"] != session_id and not s["stale"]
+                and s["name"] != s["id"]]
+
+
+def agents(timeout=10):
+    """Claude Code's session listing (`claude agents --json`), or None on any failure."""
+    try:
+        out = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=timeout,
+                             stdin=subprocess.DEVNULL, check=True)
+        data = json.loads(out.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return data if isinstance(data, list) else None
+
+
+def started(session_id, workspace=None, listing=None):
+    """The session's process start: its listing entry's `startedAt` (epoch ms), else its presence `started`, else
+    None."""
+    for entry in listing or ():
+        ms = entry.get("startedAt") if isinstance(entry, dict) and entry.get("sessionId") == session_id else None
+        if isinstance(ms, (int, float)) and not isinstance(ms, bool):
+            try:
+                return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc)
+            except (OverflowError, OSError, ValueError):
+                break
+    try:
+        at = datetime.datetime.fromisoformat(_read(_path(workspace, session_id, ".json"))["started"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def restart_due(session_id, workspace=None, now=None, listing=None):
+    """The newest restart notice, own included, posted after the session's start; None without one or a start."""
+    since = started(session_id, workspace, listing)
+    due = [r for r in notices(workspace, session_id, now, full=True) if r["attrs"]["event"] == "restart"
+           and _at(r) > since] if since else []
+    return max(due, key=_at, default=None)
+
+
+def restart_cli(argv):
+    p = argparse.ArgumentParser(prog="sessions.py restart", description="Post a restart notice for a range")
+    p.add_argument("--from", dest="frm", required=True)
+    p.add_argument("--to", required=True)
+    p.add_argument("--repo", type=pathlib.Path, default=pathlib.Path("."))
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    a = p.parse_args(argv)
+    sid = session_id(arg=a.session)
+    if not valid_id(sid):
+        sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
+        return 2
+    try:
+        short, files = restart_files(a.repo, a.frm, a.to)
+    except ValueError as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 2
+    if not files:
+        return 0
+    try:
+        at, push = restart(sid, short, files, workspace=a.workspace)
+    except (ValueError, OSError) as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 1
+    print(f"posted {at}")
+    for name in push:
+        print(f"push: {_flat(name)}")
+    return 0
+
+
+def restart_due_cli(argv):
+    p = argparse.ArgumentParser(prog="sessions.py restart-due", description="Print a restart notice due here")
+    p.add_argument("--session")
+    p.add_argument("--workspace", type=pathlib.Path)
+    a = p.parse_args(argv)
+    sid = session_id(arg=a.session)
+    if not valid_id(sid):
+        sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")
+        return 2
+    now = _utc(None)
+    due = restart_due(sid, a.workspace or board.find_workspace(), now, agents())
+    if due is None:
+        return 1
+    print(_line(due, now))
+    return 0
+
+
 def hook_input(stream):
     """The hook JSON object from stream, or {} when it isn't one."""
     if stream is None or stream.isatty():
@@ -852,10 +978,9 @@ def main(argv=None):
     p.add_argument("--session")
     p.add_argument("--workspace", type=pathlib.Path)
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["handoff"]:
-        return handoff_cli(argv[1:])
-    if argv[:1] == ["post"]:
-        return post_cli(argv[1:])
+    cli = {"handoff": handoff_cli, "post": post_cli, "restart": restart_cli, "restart-due": restart_due_cli}
+    if argv[:1] and argv[0] in cli:
+        return cli[argv[0]](argv[1:])
     if argv[:1] and argv[0] in HOOKS:
         # A hook's nonzero exit can block the prompt, so even a bad command line exits 0.
         try:

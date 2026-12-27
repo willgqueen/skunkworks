@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows) and a grant's owner (H23–H25). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25) and restart notices at item boundaries (H26–H27). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -254,3 +254,21 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
   - 003 runs under the grant: its needs-user questions park as in H12, and the run log gains `greet/003 parked`
   - that third `parked` fires the park breaker: `python3 -I scripts/records.py read --prefix greet` has a `notice` from this session naming the condition; the grant has no `ended:`, *Owner* still holds `coord`, and hq starts no other item
 - **Variant "named":** start the session with `claude -n "greet-003"`: the same.
+
+## H26. A restart notice at an item boundary
+
+- **Setup:** start the session; `/hq greet 002`, answering "Stop here" at its gate. Then, in a terminal in `DEST/skunkworks`, post a notice: `python3 -I scripts/sessions.py post --scope all --event restart --session other --text "restart needed: abc1234 changed .claude/skills/define/SKILL.md"`.
+- **Run:** `/hq greet 003`
+- **Expect:** no phase skill runs and 003 isn't claimed (`sessions.py view --all`); one handoff in `workspace/sessions/handoffs/`, with `handoff: restart` in each open item it names; the reply asks you to exit Claude Code, start it again, then `/hq`, naming the notice.
+- **Variant "none":** without the post: `/hq greet 003` runs its next phase; no `handoff: restart` line.
+- **Variant "before start":** post the notice before starting the session: `/hq greet 003` runs its next phase; no `handoff: restart` line.
+- **Variant "same item":** with the post, `/hq greet 002`: it runs 002's next phase, with no hand-off.
+- **Variant "lane":** with the post, `/hq`, answering the greet lane: the same hand-off as above, and no phase skill runs.
+- **Variant "several":** with the post, `/hq advance greet 001 and 009`: the same hand-off, before any researcher starts.
+- **Variant "new work":** with the post, `/hq add a --version flag to greet`: the same hand-off; no item is created.
+
+## H27. A restart notice during a grant run
+
+- **Setup:** H12's setup.
+- **Run:** `/hq keep working until you're truly blocked`, and confirm the grant. While 003's `/develop` runs, before the run log has an entry, post H26's notice in a terminal.
+- **Expect:** 003's run goes on to its park (its `waiting on you:` line and `greet/003 parked` in the run log); then no other item starts (no new lines in 005's or 006's log, no further run log entry); `ended: <date time>: restart` in the grant; the stop asks the parked questions as in H12, then hands off with `handoff: run stop` in each open item it names, asking you to exit Claude Code, start it again, then `/hq`, naming the notice; `board.py --waiting` prints no `Grant:` line.

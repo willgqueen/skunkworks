@@ -1327,6 +1327,13 @@ class NoticeViews(unittest.TestCase):
                        attrs={"session": "a", "name": "a", "event": "post\n- fake"})
         self.assertEqual(self.render(), "Notices:\n- p/001 Sessions: · post - fake · a, 0m ago: t")
 
+    def test_a_restart_notice_shows_as_other_notices_do(self):
+        sessions.restart("a", "abc1234", ["CLAUDE.md", ".claude/settings.json"], now=T0, workspace=self.ws,
+                         limits=LIMITS)
+        self.assertEqual(self.render(),
+                         "Notices:\n- all · restart · a, 0m ago: restart needed: abc1234 changed CLAUDE.md, "
+                         ".claude/settings.json")
+
     def test_listing_keeps_the_most_lines_that_fit_with_their_more_line(self):
         def slow(heading, lines, room, command):
             for k in range(len(lines), -1, -1):
@@ -1367,6 +1374,12 @@ class PromptNotices(unittest.TestCase):
 
     def looked(self):
         return (self.dir / "me.looked").read_text()
+
+    def test_a_restart_notice_prints_at_the_next_prompt_as_other_notices_do(self):
+        self.hook("start")
+        sessions.restart("a", "abc1234", ["CLAUDE.md"], workspace=self.ws)
+        self.assertEqual(self.hook("prompt"),
+                         "Notices:\n- all · restart · a, 0m ago: restart needed: abc1234 changed CLAUDE.md")
 
     def test_a_prompt_prints_only_other_sessions_notices_after_the_last_look_and_the_next_prints_nothing(self):
         first = self.post("a", text="before start")
@@ -1477,6 +1490,224 @@ class PromptNotices(unittest.TestCase):
                 breaks()
                 with patch:
                     self.assertEqual(self.hook("prompt"), want)
+
+
+GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+BASE = ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md", ".claude/skills/a/ref.md",
+        ".claude/skills/a/deep/SKILL.md", ".claude/settings.local.json", ".claude/agents/x.md", "sub/CLAUDE.md",
+        "README.md", "notes.md")
+
+
+def run_main(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = sessions.main(list(args))
+    return code, out.getvalue(), err.getvalue()
+
+
+class Restart(unittest.TestCase):
+    def setUp(self):
+        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
+        patch = mock.patch.dict(os.environ, clear=True, values={
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "CLAUDE_CODE_SESSION_ID"},
+            **GIT})
+        patch.start()
+        self.addCleanup(patch.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws, self.repo = pathlib.Path(tmp.name) / "ws", pathlib.Path(tmp.name) / "repo"
+        self.ws.mkdir()
+        self.git("init", "-q", str(self.repo))
+        self.base = self.commit({f: f"{f}\n" for f in BASE})
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo.parent if args[0] == "init" else self.repo), *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files=(), moves=()):
+        for f, text in dict(files).items():
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / f).write_text(text)
+        for old, new in moves:
+            (self.repo / new).parent.mkdir(parents=True, exist_ok=True)
+            self.git("mv", old, new)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def restart(self, frm, to, *args):
+        return run_main("restart", f"--from={frm}", f"--to={to}", "--repo", str(self.repo), "--workspace", str(self.ws),
+                        *args or ("--session", "me"))
+
+    def hold(self, sid, at, name=None):
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        data = {"id": sid, "started": at.isoformat(), "seen": at.isoformat(), "projects": [], "items": []}
+        (self.ws / "sessions" / f"{sid}.json").write_text(json.dumps({**data, **({"name": name} if name else {})}))
+
+    def test_a_range_changing_each_restart_file_posts_a_restart_notice_for_all_naming_it(self):
+        for f in ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md"):
+            with self.subTest(file=f):
+                self.git("checkout", "-q", self.base)
+                to = self.commit({f: "changed\n", "README.md": "changed\n"})
+                before = len(records.read(self.ws))
+                code, out, err = self.restart(self.base, to)
+                got = records.read(self.ws)[before:]
+                self.assertEqual((code, out, err), (0, f"posted {got[0]['at']}\n", ""))
+                self.assertEqual([(r["scope"], r["text"], r["attrs"]) for r in got], [
+                    ("all", f"restart needed: {self.git('rev-parse', '--short', to)} changed {f}",
+                     {"session": "me", "name": "me", "event": "restart"})])
+
+    def test_a_range_changing_only_other_files_posts_and_prints_nothing(self):
+        to = self.commit({f: "changed\n" for f in BASE[3:]})
+        self.assertEqual(self.restart(self.base, to), (0, "", ""))
+        self.assertEqual(list(self.ws.iterdir()), [])
+
+    def test_a_rename_into_or_out_of_skills_counts_its_skill_md_side(self):
+        for case, move, want in (("into", ("notes.md", ".claude/skills/b/SKILL.md"), ".claude/skills/b/SKILL.md"),
+                                 ("out of", (".claude/skills/a/SKILL.md", "docs/a.md"), ".claude/skills/a/SKILL.md")):
+            with self.subTest(case=case):
+                self.git("checkout", "-q", self.base)
+                to = self.commit(moves=[move])
+                self.assertIn(want, sessions.restart_files(self.repo, self.base, to)[1])
+                self.assertEqual(self.restart(self.base, to)[0], 0)
+                self.assertTrue(records.read(self.ws)[-1]["text"].endswith(f"changed {want}"))
+
+    def test_pushes_every_other_fresh_named_session_after_the_posted_line(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.hold("a", now, "alice")
+        self.hold("b", now - 31 * MIN, "bob")
+        self.hold("c", now)
+        self.hold("me", now, "mine")
+        sessions.beat("d", name="dana", now=now, workspace=self.ws)
+        self.hold("d", now - DAY / 2)
+        code, out, _ = self.restart(self.base, self.commit({"CLAUDE.md": "changed\n"}))
+        self.assertEqual((code, out), (0, f"posted {records.read(self.ws)[0]['at']}\npush: dana\npush: alice\n"))
+
+    def test_a_bad_sha_repo_or_session_id_exits_2_writing_nothing(self):
+        to = self.commit({"CLAUDE.md": "changed\n"})
+        tree = self.git("rev-parse", f"{to}^{{tree}}")
+        (self.ws.parent / "plain").mkdir()
+        for case, frm, args in (
+                ("unknown sha", "0" * 40, ()), ("garbage", "nope", ()), ("option", "--output=x", ()),
+                ("tree", tree, ()), ("not a repo", self.base, ("--repo", str(self.ws.parent / "plain"))),
+                ("missing repo", self.base, ("--repo", str(self.ws.parent / "missing"))),
+                ("missing session", self.base, ("--repo", str(self.repo))),
+                ("bad session", self.base, ("--session", "../x"))):
+            with self.subTest(case=case):
+                extra = args if "session" in case else (*args, "--session", "me")
+                code, out, err = self.restart(frm, to, *extra)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err)
+        self.assertEqual(list(self.ws.iterdir()), [])
+        self.assertFalse((self.repo / "x").exists())
+
+    def test_failed_append_exits_1_with_the_reason_on_stderr(self):
+        to = self.commit({"CLAUDE.md": "changed\n"})
+
+        @contextlib.contextmanager
+        def unwritable():
+            (self.ws / records.RECORDS).mkdir()
+            yield
+
+        for case, patch, reason in (
+                ("lock wait", lambda: mock.patch.object(reserve_id, "workspace_lock",
+                                                        side_effect=TimeoutError("lock busy")), "lock busy"),
+                ("file error", unwritable, "records.jsonl")):
+            with self.subTest(case=case), patch():
+                code, out, err = self.restart(self.base, to)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(reason, err)
+        self.assertFalse((self.ws / records.RECORDS).is_file())
+
+
+class RestartDue(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def presence(self, sid, started):
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        (self.ws / "sessions" / f"{sid}.json").write_text(json.dumps(
+            {"id": sid, "started": started.isoformat(), "seen": started.isoformat(), "projects": [], "items": []}))
+
+    def restart(self, sid, at, short="abc1234"):
+        return sessions.restart(sid, short, ["CLAUDE.md"], now=at, workspace=self.ws, limits=LIMITS)[0]
+
+    def due(self, listing=None, at=T0 + DAY):
+        got = sessions.restart_due("me", self.ws, at, listing)
+        return got and got["text"]
+
+    def test_only_a_notice_posted_after_the_start_is_due(self):
+        self.presence("me", T0)
+        self.restart("a", T0 - MIN, "before")
+        self.assertIsNone(self.due())
+        self.restart("a", T0 + MIN, "after")
+        self.assertEqual(self.due(), "restart needed: after changed CLAUDE.md")
+
+    def test_the_newest_of_several_is_due_own_included_and_other_events_never(self):
+        self.presence("me", T0)
+        self.restart("a", T0 + MIN, "one")
+        self.restart("b", T0 + 2 * MIN, "two")
+        self.restart("me", T0 + 3 * MIN, "three")
+        sessions.post("a", "all", "later post", now=T0 + 4 * MIN, workspace=self.ws, limits=LIMITS)
+        self.assertEqual(self.due(), "restart needed: three changed CLAUDE.md")
+
+    def test_none_is_due_without_a_restart_notice(self):
+        self.presence("me", T0)
+        sessions.post("a", "all", "note", now=T0 + MIN, workspace=self.ws, limits=LIMITS)
+        self.assertIsNone(self.due())
+
+    def test_started_at_counts_over_a_presence_re_created_after_it(self):
+        self.presence("me", T0 + 10 * MIN)
+        self.restart("a", T0 + 5 * MIN)
+        listing = [{"sessionId": "other", "startedAt": 0}, {"sessionId": "me", "startedAt": T0.timestamp() * 1000}]
+        self.assertIsNone(self.due())
+        self.assertEqual(self.due(listing), "restart needed: abc1234 changed CLAUDE.md")
+        self.assertIsNone(self.due([{"sessionId": "me", "startedAt": (T0 + 6 * MIN).timestamp() * 1000}]))
+
+    def test_without_a_listing_entry_the_presence_start_counts(self):
+        self.presence("me", T0)
+        self.restart("a", T0 + MIN)
+        for listing in (None, [], [{"sessionId": "other", "startedAt": 0}], [{"sessionId": "me"}],
+                        [{"sessionId": "me", "startedAt": "soon"}], [{"sessionId": "me", "startedAt": 10 ** 30}], [3]):
+            with self.subTest(listing=listing):
+                self.assertEqual(self.due(listing), "restart needed: abc1234 changed CLAUDE.md")
+
+    def test_no_presence_and_no_listing_entry_is_none_due(self):
+        self.restart("a", T0 + MIN)
+        self.assertIsNone(self.due())
+        self.assertIsNone(self.due([{"sessionId": "other", "startedAt": 0}]))
+
+    def test_agents_is_none_on_any_failure_of_claude(self):
+        ok = subprocess.CompletedProcess([], 0, '[{"sessionId": "me", "startedAt": 1}]', "")
+        for case, effect in (
+                ("missing binary", FileNotFoundError("claude")),
+                ("timeout", subprocess.TimeoutExpired("claude", 10)),
+                ("nonzero exit", subprocess.CalledProcessError(1, "claude")),
+                ("bad json", subprocess.CompletedProcess([], 0, "not json", "")),
+                ("not a list", subprocess.CompletedProcess([], 0, "{}", ""))):
+            with self.subTest(case=case), mock.patch.object(sessions.subprocess, "run", side_effect=[effect]):
+                self.assertIsNone(sessions.agents())
+        with mock.patch.object(sessions.subprocess, "run", return_value=ok) as run:
+            self.assertEqual(sessions.agents(), [{"sessionId": "me", "startedAt": 1}])
+        self.assertEqual(run.call_args.args[0], ["claude", "agents", "--json"])
+        self.assertIn("timeout", run.call_args.kwargs)
+
+    def test_cli_prints_the_due_notice_and_exits_0_else_prints_nothing_and_exits_1(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        args = ("restart-due", "--session", "me", "--workspace", str(self.ws))
+        with mock.patch.object(sessions, "agents", return_value=[{"sessionId": "me", "startedAt": 0}]):
+            self.assertEqual(run_main(*args), (1, "", ""))
+            self.restart("a", now - MIN)
+            self.assertEqual(run_main(*args),
+                             (0, "- all · restart · a, 1m ago: restart needed: abc1234 changed CLAUDE.md\n", ""))
+        with mock.patch.object(sessions, "agents", return_value=None):
+            self.assertEqual(run_main(*args), (1, "", ""))
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "../x"}):
+            self.assertEqual(run_main("restart-due", "--workspace", str(self.ws))[0], 2)
 
 
 class Registered(unittest.TestCase):
