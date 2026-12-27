@@ -35,6 +35,7 @@ LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
 RUN_EVENTS = ("advanced", "closed", "parked", "started", "blocked", "failed")
 RUN_LOG_LINE = re.compile(rf"^- (\d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}}): (\S+) ({'|'.join(RUN_EVENTS)})$")
+OWNER_LINE = re.compile(r"^(\S+)(?: \((.+)\))?$")
 ORDER = {"blocked": 0, "you": 1, "active": 2, "proposed": 3}
 MODES = {"supervised": ("manual", "manual"), "autonomous": ("auto", "auto")}
 RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(N\)", 15),
@@ -408,8 +409,9 @@ def section(text, name):
 
 def grants(workspace, include_ended=False):
     """Active grants (no `ended:` line) in workspace/grants/, newest start first. `log` holds the run log's
-    (date time, <project>/<id>, event) entries, `unparsed` the (line number, line) of its other lines. With
-    include_ended, ended grants too, and every grant has `ended` and `reason` (None while active)."""
+    (date time, <project>/<id>, event) entries, `unparsed` the (line number, line) of its other lines, `owner` the
+    *Owner* {id, name (None without one)} or None. With include_ended, ended grants too, and every grant has `ended`
+    and `reason` (None while active)."""
     found = []
     for path in sorted((workspace / "grants").glob("*.md")):
         try:
@@ -424,9 +426,10 @@ def grants(workspace, include_ended=False):
         run_log = section(text, "Run log") or []
         log = [m.groups() for line in run_log if (m := RUN_LOG_LINE.match(line))]
         unparsed = [(n, line) for n, line in enumerate(run_log, 1) if not RUN_LOG_LINE.match(line)]
+        owner = OWNER_LINE.match((section(text, "Owner") or [""])[0])
         found.append({"id": path.stem, "start": (section(text, "Start") or [""])[0], "projects": projects,
                       "words": " ".join(section(text, "Words") or []), "waives": waives, "log": log,
-                      "unparsed": unparsed})
+                      "unparsed": unparsed, "owner": owner and {"id": owner[1], "name": owner[2]}})
         if include_ended:
             found[-1].update(ended=ended and (ended.group(1) or "?"), reason=ended and ended.group(2).strip())
     return sorted(found, key=lambda g: g["start"], reverse=True)
@@ -934,7 +937,9 @@ def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT 
     if grant:
         why = lapse(grant, now, criteria_path)
         label = f"Grant (lapsed: {why})" if why else "Grant"
-        out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']})")
+        owner = grant.get("owner")
+        who = f", owner {owner['name'] or owner['id']}" if owner else ""
+        out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']}{who})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 

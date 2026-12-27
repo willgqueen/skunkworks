@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import io
+import os
 import pathlib
 import re
 import subprocess
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
 import grant  # noqa: E402
 import reserve_id  # noqa: E402
+import sessions  # noqa: E402
 
 SCRIPT = ROOT / "scripts/grant.py"
 TEMPLATE = (ROOT / "templates/workspace/grant.md").read_text()
@@ -24,11 +26,13 @@ def cli(ws, *args):
     return ["python3", "-I", str(SCRIPT), *args, "--workspace", str(ws)]
 
 
-def run(ws, *args):
-    return subprocess.run(cli(ws, *args), capture_output=True, text=True)
+def run(ws, *args, sid=None):
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    return subprocess.run(cli(ws, *args), capture_output=True, text=True,
+                          env={**env, "CLAUDE_CODE_SESSION_ID": sid} if sid is not None else env)
 
 
-class Grant(unittest.TestCase):
+class GrantCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -51,6 +55,8 @@ class Grant(unittest.TestCase):
         self.assertLess(abs(datetime.datetime.now() - datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M")),
                         datetime.timedelta(minutes=2))
 
+
+class Grant(GrantCase):
     def test_each_event_lands_last_in_run_log(self):
         for event in board.RUN_EVENTS:
             self.assertEqual((run(self.ws, "append", "p/001", event).returncode), 0)
@@ -162,6 +168,141 @@ class Grant(unittest.TestCase):
         self.assertEqual("p/001 closed" in text, appended == 0)
         self.assertEqual(len(board.grants(self.ws, include_ended=True)[0]["log"]), int(appended == 0))
         self.assertEqual([p.name for p in (self.ws / "grants").iterdir()], [self.path.name])
+
+
+class Owner(GrantCase):
+    COMMENT = "<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->"
+
+    def session(self, sid, name=None, beat=None, stale=False):
+        at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2 if stale else 0)
+        sessions.start(sid, "/w", name=name, now=at, workspace=self.ws)
+        if beat:
+            sessions.beat(sid, name=beat, now=at, workspace=self.ws)
+
+    def own(self, line):
+        self.path.write_text(self.path.read_text().replace(self.COMMENT, f"{self.COMMENT}\n{line}"))
+
+    def owner(self, sid):
+        out = run(self.ws, "owner", sid=sid)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        return out.stdout
+
+    def test_set_writes_the_callers_id_and_name(self):
+        self.session("a", name="alpha", beat="beta")
+        self.session("b", beat="beta")
+        self.session("c", beat="c")
+        for sid, line in (("a", "a (alpha)"), ("b", "b (beta)"), ("c", "c"), ("d", "d")):
+            with self.subTest(sid=sid):
+                self.path = self.write("2026-12-15-run")
+                self.assertEqual(run(self.ws, "owner", "set", sid=sid).returncode, 0)
+                self.assertEqual(self.section("Owner"), [self.COMMENT, line])
+                self.assertEqual(board.grants(self.ws)[0]["owner"], {"id": sid, "name": line[3:-1] or None})
+                self.assertEqual(self.owner(sid), "mine\n")
+        self.path = self.write("2026-12-15-run")
+        base = self.path.read_text()
+        self.own("a (alpha)")
+        self.session("a", name="alpha  two")
+        self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
+        self.assertEqual(self.path.read_text(), base.replace(f"{self.COMMENT}\n", f"{self.COMMENT}\na (alpha two)\n"))
+
+    def test_set_adds_a_missing_section_before_run_log(self):
+        self.path.write_text(self.path.read_text().replace(f"## Owner\n{self.COMMENT}\n\n", ""))
+        self.assertNotIn("## Owner", self.path.read_text())
+        self.session("a", name="alpha")
+        self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
+        text = self.path.read_text()
+        self.assertIn("no\n\n## Owner\na (alpha)\n\n## Run log\n", text)
+        self.assertEqual(board.grants(self.ws)[0]["owner"], {"id": "a", "name": "alpha"})
+        self.path.write_text("# Grant\n\n## Start\n2026-12-15 10:00\n\n## Projects\n- p\n")
+        self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
+        self.assertEqual(self.path.read_text(), "# Grant\n\n## Start\n2026-12-15 10:00\n\n## Projects\n- p\n\n"
+                                                "## Owner\na (alpha)\n")
+
+    def test_set_refused_while_another_fresh_session_owns_it(self):
+        self.session("b", name="bravo")
+        self.own("b (bravo)")
+        before = self.path.read_bytes()
+        out = run(self.ws, "owner", "set", sid="a")
+        self.assertEqual((out.returncode, out.stdout), (1, ""))
+        self.assertIn("bravo", out.stderr)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_set_takes_over_a_stale_or_gone_owner(self):
+        self.session("b", name="bravo", stale=True)
+        self.session("a", name="alpha")
+        for owner in ("b (bravo)", "gone"):
+            with self.subTest(owner=owner):
+                self.path = self.write("2026-12-15-run")
+                self.own(owner)
+                self.assertEqual(self.owner("a"), "none\n")
+                self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
+                self.assertEqual(self.section("Owner"), [self.COMMENT, "a (alpha)"])
+
+    def test_set_refused_when_another_owner_lands_before_the_lock(self):
+        self.session("b")
+        real = reserve_id.workspace_lock
+
+        @contextlib.contextmanager
+        def lock_after_claim(workspace, wait=None):
+            self.own("b")
+            with real(workspace, wait):
+                yield
+
+        with mock.patch.object(reserve_id, "workspace_lock", lock_after_claim), \
+                mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "a"}), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(grant.main(["owner", "set", "--workspace", str(self.ws)]), 1)
+        self.assertEqual(self.section("Owner"), [self.COMMENT, "b"])
+
+    def test_clear_by_the_owner_only(self):
+        self.session("a", name="alpha")
+        self.session("b", name="bravo", stale=True)
+        self.own("a (alpha)")
+        before = self.path.read_bytes()
+        for sid in ("b", "c"):
+            with self.subTest(sid=sid):
+                out = run(self.ws, "owner", "clear", sid=sid)
+                self.assertEqual((out.returncode, out.stdout), (1, ""))
+                self.assertTrue(out.stderr)
+                self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(run(self.ws, "owner", "clear", sid="a").returncode, 0)
+        self.assertEqual(self.section("Owner"), [self.COMMENT])
+        self.assertIsNone(board.grants(self.ws)[0]["owner"])
+        self.assertEqual(self.owner("a"), "none\n")
+        self.assertEqual(run(self.ws, "owner", "clear", sid="a").returncode, 1)
+
+    def test_owner_reports_mine_other_or_none(self):
+        self.session("a", name="alpha")
+        self.session("b", beat="bravo")
+        self.session("u")
+        self.session("s", name="sierra", stale=True)
+        self.assertEqual(self.owner("a"), "none\n")
+        for line, sid, got in (("a (alpha)", "a", "mine"), ("a (alpha)", "b", "other alpha"),
+                               ("b (bravo)", "a", "other bravo"), ("u", "a", "other u"), ("u", "u", "mine"),
+                               ("s (sierra)", "a", "none"), ("s (sierra)", "s", "mine"), ("gone", "a", "none")):
+            with self.subTest(line=line, sid=sid):
+                self.path = self.write("2026-12-15-run")
+                self.own(line)
+                self.assertEqual(self.owner(sid), f"{got}\n")
+
+    def test_bad_session_exits_2_and_no_grant_exits_3(self):
+        self.session("a")
+        self.own("a")
+        before = self.path.read_bytes()
+        for args in (("owner",), ("owner", "set"), ("owner", "clear")):
+            for sid in (None, "", "-x", "a/b"):
+                with self.subTest(args=args, sid=sid):
+                    out = run(self.ws, *args, sid=sid)
+                    self.assertEqual((out.returncode, out.stdout), (2, ""))
+                    self.assertTrue(out.stderr)
+            self.assertEqual(self.path.read_bytes(), before)
+        self.path.write_text(self.path.read_text() + "ended: 2026-12-15 12:00: user\n")
+        before = self.path.read_bytes()
+        for args in (("owner",), ("owner", "set"), ("owner", "clear")):
+            with self.subTest(args=args):
+                out = run(self.ws, *args, sid="a")
+                self.assertEqual((out.returncode, out.stdout), (3, ""))
+                self.assertTrue(out.stderr)
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 if __name__ == "__main__":

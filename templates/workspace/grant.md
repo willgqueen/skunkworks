@@ -16,6 +16,9 @@
 <!-- yes when the user's words ask to skip approvals, else no. -->
 {{waives}}
 
+## Owner
+<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->
+
 ## Run log
 <!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->
 

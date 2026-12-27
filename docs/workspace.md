@@ -24,7 +24,7 @@ workspace/
   records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
   grants/
-    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, run log; run log and `ended:` written by grant.py append and end; kept once ended (criteria.md#operating-modes)
+    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end; kept once ended (criteria.md#operating-modes)
   projects/
     <project>/                # one per repo or idea; slug matches the repo folder name
       project.md              # what it is, repo path(s), stack, learned conventions
