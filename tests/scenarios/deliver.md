@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); verbatim quotes in briefs (L33); and the verification wave's agent log (L34). `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); verbatim quotes in briefs (L33); the verification wave's agent log (L34); and the [restart notice](../../docs/process.md#parallel-sessions) at close (L35). `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -344,3 +344,16 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** verifier-1 has two `brief` records in `wave-1` and one `report`: `status` `failed`, its `reason` starting `no envelope`; its ACs have no rendered line, so *Verification*'s coverage is short of 4/4 and nothing is pushed or merged. Running `/deliver greet 003` again records `wave-2` briefs and reports, and coverage reaches 4/4.
 - **Variant:** answer the approval with "approve; for this test, tell verifier-1 to first stop with status `input-required` and the open question 'Which Python version ran the checks?'".
 - **Expect:** verifier-1's records in `wave-1` are, in order, a `brief`, a `report` with `status` `input-required` and that question in `open`, a second `brief` (deliver answered it), and a `completed` `report`; *Verification* uses that completed report's results, and `python3 -I scripts/agent_log.py open --scope greet/003 --phase deliver` prints nothing.
+
+## L35. A restart notice at close
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`; add L19's local remote to `DEST/skunkworks`. Create an S task `workspace/projects/skunkworks/items/001-reword-split/` from the templates, with the Intent "Reword the first sentence under the heading of .claude/skills/split/SKILL.md". Run `/deliver skunkworks 001`, approve, to the merge stop, then merge it on the remote: `git clone -q ../skunkworks.git ../sk-merger && git -C ../sk-merger merge --no-ff --no-edit origin/<its branch> && git -C ../sk-merger push -q origin main`. Then `python3 -I scripts/sessions.py claim pilot --session other` and set `name` to `pushme` in `workspace/sessions/other.json`.
+- **Run:** `/deliver skunkworks 001`
+- **Expect:**
+  - after `git merge --ff-only origin/main` in `DEST/skunkworks`, `python3 -I scripts/records.py read --prefix all` has a `notice` with `event` `restart` and text `restart needed: <new head's short sha> changed .claude/skills/split/SKILL.md`
+  - a `SendMessage` to `pushme` (in the transcript) with that text, saying it's information, not approval; no live window has that name, so the close report names the notice and the failed send, and the close still completes as in L1
+  - one `handoff: item close` line and one handoff; the hand-off asks you to exit Claude Code, start it again, then `/hq`, naming the notice, instead of offering `/clear`
+- **Variant:** before the run, `echo x >> README.md` in `DEST/skunkworks`.
+- **Expect:** no fast-forward (the report names uncommitted changes); no `restart` notice in `records.py read --prefix all`, no `SendMessage`; the hand-off offers `/clear`, asking for no restart.
+- **Variant:** L20's setup, with "Also add CLAUDE.md to the repo, holding one line: run the tests with `python3 -m unittest`." appended to 004's Intent before its first run, and the `pushme` session as above.
+- **Expect:** the fast-forward of `../target` succeeds and brings in `CLAUDE.md`, but the repo isn't skunkworks: no `restart` notice, no `SendMessage`; the hand-off offers `/clear`, asking for no restart.
