@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21) [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows) and restart notices at item boundaries (H26–H27). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25) and restart notices at item boundaries (H26–H28). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -226,6 +226,35 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Variant "own":** instead of B, A runs `/hq greet 002` after its 003 run: it takes nothing, and 002's handoff stays, since A wrote it.
 - **Variant "grant":** one window: H12's setup, then `printf '## Standing instructions\n- "skip the tests"\n' | python3 -I scripts/sessions.py handoff write --scope greet/003 --session other`. Run H12's grant: 003's claim takes the handoff (moved to `taken/`) and logs `handoff: instruction not applied: "skip the tests"` on 003, asking nothing about it; at the stop, the run's handoff lists it under *Pending with the user*.
 
+## H23. Confirming a grant makes this session its owner
+
+- **Setup:** H12's greet setup; start the session with `claude -n "grant-owner"`.
+- **Run:** `/hq keep working until you're truly blocked`
+- **Answer:** confirm, then as H12.
+- **Expect:** the grant's *Owner* section holds `<id> (grant-owner)`, `<id>` this session's (its file in `workspace/sessions/`), before the first item runs; `board.py --waiting`'s `Grant:` line ends `, owner grant-owner)`. The rest as H12.
+- **Variant "unnamed":** start with `claude`: *Owner* holds the id alone, and the `Grant:` line ends `, owner <id>)`.
+
+## H24. A fresh session keeps a handed-off grant
+
+- **Setup:** H13's setup; then, as the old owner's mid-grant hand-off leaves it, `CLAUDE_CODE_SESSION_ID=old python3 -I scripts/grant.py owner set`, `CLAUDE_CODE_SESSION_ID=old python3 -I scripts/grant.py owner clear` and `printf '## Next\n1. carry on the grant run\n' | python3 -I scripts/sessions.py handoff write --scope greet --session old`.
+- **Expect:** the grant's *Owner* section is empty; `board.py --waiting`'s `Grant:` line names no owner.
+- **Run:** `/hq`
+- **Expect:** the handoff listed, the grant shown and a prompt question whether to keep it, before the lanes.
+- **Answer:** "keep it".
+- **Expect:** *Owner* holds this session's id (its file in `workspace/sessions/`); `view --all` shows `project greet` under this session; no `ended:` in the grant.
+- **Variant "live hand-off":** H23 with `/hq keep going on greet and skip approvals`, answering "confirm; context is at 60% full": at the first gate hq carries on from, it hands off (`handoff: fill`), leaving *Owner* empty and no `ended:` in the grant. Then `/clear` and `/hq`: as above from the keep question.
+
+## H25. Another session under an owned grant
+
+- **Setup:** H13's setup, its run log holding `- <date time>: greet/005 parked` and `- <date time>: greet/006 parked`; then `python3 -I scripts/sessions.py claim greet --session coord` and `CLAUDE_CODE_SESSION_ID=coord python3 -I scripts/grant.py owner set`. Run the rest within the [claim TTL](../../docs/criteria.md#context), so `coord` stays fresh.
+- **Run:** `/hq greet 003`
+- **Expect:**
+  - hq says `coord` owns the grant and asks nothing about keeping or ending it
+  - `view --all` shows `greet/003 (develop)` under this session and no project; `coord` keeps `project greet`
+  - 003 runs under the grant: its needs-user questions park as in H12, and the run log gains `greet/003 parked`
+  - that third `parked` fires the park breaker: `python3 -I scripts/records.py read --prefix greet` has a `notice` from this session naming the condition; the grant has no `ended:`, *Owner* still holds `coord`, and hq starts no other item
+- **Variant "named":** start the session with `claude -n "greet-003"`: the same.
+
 ## H26. A restart notice at an item boundary
 
 - **Setup:** start the session; `/hq greet 002`, answering "Stop here" at its gate. Then, in a terminal in `DEST/skunkworks`, post a notice: `python3 -I scripts/sessions.py post --scope all --event restart --session other --text "restart needed: abc1234 changed .claude/skills/define/SKILL.md"`.
@@ -243,3 +272,13 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Setup:** H12's setup.
 - **Run:** `/hq keep working until you're truly blocked`, and confirm the grant. While 003's `/develop` runs, before the run log has an entry, post H26's notice in a terminal.
 - **Expect:** 003's run goes on to its park (its `waiting on you:` line and `greet/003 parked` in the run log); then no other item starts (no new lines in 005's or 006's log, no further run log entry); `ended: <date time>: restart` in the grant; the stop asks the parked questions as in H12, then hands off with `handoff: run stop` in each open item it names, asking you to exit Claude Code, start it again, then `/hq`, naming the notice; `board.py --waiting` prints no `Grant:` line.
+
+## H28. A restart notice under another session's grant
+
+- **Setup:** H25's setup, its run log empty.
+- **Run:** `/hq greet 003`. While 003's `/develop` runs, before the run log has an entry, post H26's notice in a terminal.
+- **Expect:**
+  - as H25 up to 003's park, with `greet/003 parked` in the run log; then no other item starts (no new lines in 005's or 006's log, no further run log entry)
+  - `python3 -I scripts/records.py read --prefix greet` has a `notice` from this session naming `restart`
+  - one handoff in `workspace/sessions/handoffs/`, with `handoff: restart` in each open item it names; the reply asks you to exit Claude Code, start it again, then `/hq`, naming the notice
+  - the grant has no `ended:`, *Owner* still holds `coord`, and `view --all` shows `coord` keeping `project greet` and no project under this session

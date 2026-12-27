@@ -1350,12 +1350,14 @@ class ProjectPolicy(unittest.TestCase):
         (self.ws / f"projects/{name}").mkdir(parents=True)
         (self.ws / f"projects/{name}/project.md").write_text(f"# {name}\n\n{body}\n## Conventions learned\n")
 
-    def grant(self, stem, start, projects, ended=False, words="keep going", waives="no", log="", merges=None):
+    def grant(self, stem, start, projects, ended=False, words="keep going", waives="no", log="", merges=None,
+              owner=None):
         (self.ws / "grants").mkdir(exist_ok=True)
         (self.ws / f"grants/{stem}.md").write_text(
             f"# Grant\n\n## Words\n{words}\n\n## Start\n{start}\n\n## Projects\n"
             + "".join(f"- {p}\n" for p in projects) + f"\n## Waives gates\n{waives}\n\n"
-            + (f"## Merges\n{merges}\n\n" if merges is not None else "") + f"## Run log\n{log}\n"
+            + (f"## Merges\n{merges}\n\n" if merges is not None else "")
+            + (f"## Owner\n{owner}\n\n" if owner is not None else "") + f"## Run log\n{log}\n"
             + "## Ended\n<!-- ended: <date time>: <reason> -->\n" + ("ended: 2026-12-15 12:00: user\n" if ended else ""))
 
     def policy(self):
@@ -1498,6 +1500,24 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n"
                          f"Grant: keep working until truly blocked (p, q, since {start})\n")
 
+    def test_grant_owner(self):
+        for line, owner in (("a", {"id": "a", "name": None}), ("a (alpha)", {"id": "a", "name": "alpha"}),
+                            ("a (my (b) one)", {"id": "a", "name": "my (b) one"}), ("<!-- x -->\n", None), ("", None),
+                            ("a b", None)):
+            with self.subTest(line=line):
+                self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"], owner=line)
+                self.assertEqual(board.grants(self.ws)[0]["owner"], owner)
+        self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
+        self.assertIsNone(board.grants(self.ws)[0]["owner"])
+
+    def test_waiting_shows_the_grant_owner(self):
+        start = self.recent()
+        for line, shown in (("a1", ", owner a1"), ("a1 (alpha)", ", owner alpha"), ("", ""), (None, "")):
+            with self.subTest(line=line):
+                self.grant("2026-12-15-run", start, ["p", "q"], owner=line)
+                self.assertEqual(self.run_main("--waiting")[1],
+                                 f"Nothing is waiting on you.\nGrant: keep going (p, q, since {start}{shown})\n")
+
     def test_waiting_labels_lapsed_grant(self):
         for start, label in (("2026-12-15 10:00", "Grant"), ("2026-12-15 09:00", "Grant (lapsed: 2 h since the grant started)")):
             with self.subTest(start=start):
@@ -1551,6 +1571,29 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(self.run_main("--run-stop"), (0, "", ""))
         self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
         self.assertEqual(self.run_main("--run-stop"), (0, "no active item waiting on Claude\n", ""))
+
+    def test_unparsed_run_log_lines_warn_once_per_mode_and_do_not_count(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
+        (self.ws / "projects/p/items/001-x").mkdir(parents=True)
+        (self.ws / "projects/p/items/001-x/item.md").write_text(
+            '---\nid: "001"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: S\ncreated: 2026-12-01\n'
+            "---\n\n## Log\n- 2026-12-01: created\n")
+        t = self.recent()
+        valid = [f"- {t}: p/001 blocked", f"- {t}: p/001 failed", f"- {t}: p/001 blocked"]
+        bad = [f"- {t}: p/001 advanced extra", f"- {t}: p/001 finished"]
+        modes = (("--run-stop",), ("--next-start",), (), ("--json",), ("--waiting",))
+        self.grant("2026-12-15-run", t, ["p"], log="\n".join(valid) + "\n")
+        clean = {m: self.run_main(*m) for m in modes}
+        self.assertEqual(clean[("--run-stop",)], (0, "3 blocked or failed in a row\n", ""))
+        self.grant("2026-12-15-run", t, ["p"], log="<!-- - YYYY-MM-DD HH:MM: <project>/<id> <event> -->\n"
+                   + "\n".join([valid[0], bad[0], valid[1], bad[1], valid[2]]) + "\n")
+        warnings = (f"warning: 2026-12-15-run run log line 2 not counted: {bad[0]}\n"
+                    f"warning: 2026-12-15-run run log line 4 not counted: {bad[1]}\n")
+        for mode in modes:
+            with self.subTest(mode=mode):
+                code, out, err = self.run_main(*mode)
+                self.assertEqual((code, out, err), clean[mode][:2] + (warnings,))
+        self.assertEqual(board.grants(self.ws)[0]["log"], [(t, "p/001", e) for e in ("blocked", "failed", "blocked")])
 
 
 class PrItem(unittest.TestCase):
