@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -269,6 +270,128 @@ class Rows(SlotsCase):
                 slots.path(self.ws).write_text(text)
                 self.assertEqual(run(self.ws, "end", "all", sid="hq").returncode, 2)
                 self.assertEqual(slots.path(self.ws).read_text(), text)
+
+
+class Picks(SlotsCase):
+    NOW = datetime.datetime(2026, 12, 27, 11, 0)
+
+    def setUp(self):
+        super().setUp()
+        (self.ws / "projects/skunkworks").mkdir(parents=True)
+        (self.ws / "projects/skunkworks/project.md").write_text("# skunkworks\n\n## Mode\nAutonomy allowed: yes\n")
+        self.criteria = self.ws / "criteria.md"
+        self.criteria.write_text("- **Run limits:** stops after **12** hours (T). It starts at most **3** backlog "
+                                 "items (starts cap).\n")
+        self.record({})
+
+    def item(self, n, status="active", line="created", phase="develop"):
+        folder = self.ws / f"projects/skunkworks/items/{n}-x"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: {phase}\n'
+                                        f"size: S\ncreated: 2026-12-01\n---\n\n## Log\n- 2026-12-01: {line}\n")
+
+    def claim(self, sid, *scopes):
+        seen = (self.NOW - datetime.timedelta(minutes=5)).astimezone(datetime.timezone.utc).isoformat()
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        (self.ws / f"sessions/{sid}.json").write_text(json.dumps(
+            {"id": sid, "started": seen, "seen": seen, "projects": [], "items": [{"scope": s} for s in scopes]}))
+
+    def started(self, *refs):
+        p = self.ws / "grants/g.md"
+        marker = "## Run log\n<!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->\n"
+        p.write_text(p.read_text().replace(marker, marker + "".join(f"- 2026-12-27 10:30: {r} started\n" for r in refs)))
+
+    def plan(self, n, project="skunkworks", now=None):
+        return slots.plan(self.ws, "hq", project, n, now or self.NOW, self.criteria)
+
+    def assign(self, target, sid="hq"):
+        return slots.assign(self.ws, sid, target, self.NOW, self.criteria)
+
+
+class Plan(Picks):
+    def test_active_items_in_board_order_then_a_proposed_one(self):
+        self.item("003")
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        self.item("004", line="waiting on you: which store?")
+        self.assertEqual(self.plan(2), ["skunkworks/001 active sk-1 · 001 develop",
+                                        "skunkworks/003 active sk-2 · 003 develop"])
+        self.assertEqual(self.plan(3)[2], "skunkworks/002 proposed sk-3 · 002 discover")
+
+    def test_a_proposed_item_only_with_no_active_one_left(self):
+        self.item("001", status="proposed", phase="discover")
+        self.item("002")
+        self.assertEqual(self.plan(1), ["skunkworks/002 active sk-1 · 002 develop"])
+        self.record({"a": row(item="skunkworks/002")})
+        self.assertEqual(self.plan(1), ["skunkworks/001 proposed sk-2 · 001 discover"])
+
+    def test_skips_items_claimed_elsewhere_and_assigned(self):
+        for n in ("001", "002", "003", "004"):
+            self.item(n)
+        self.claim("other", "skunkworks/001")
+        self.claim("hq", "skunkworks/003")
+        self.record({"a": row(item="skunkworks/002"), "b": row(number=3, item="skunkworks/009")})
+        self.assertEqual(self.plan(3), ["skunkworks/003 active sk-2 · 003 develop",
+                                        "skunkworks/004 active sk-4 · 004 develop",
+                                        "only 2 of 3: no other item in skunkworks waits on Claude or can start"])
+
+    def test_starts_cap_counts_the_plans_picks_and_the_run_log(self):
+        for n in ("001", "002", "003", "004"):
+            self.item(n, status="proposed", phase="discover")
+        self.started("skunkworks/100")
+        self.assertEqual(self.plan(4), ["skunkworks/001 proposed sk-1 · 001 discover",
+                                        "skunkworks/002 proposed sk-2 · 002 discover",
+                                        "only 2 of 4: the starts cap (3) is reached"])
+        self.started("skunkworks/101", "skunkworks/102")
+        self.assertEqual(self.plan(1), ["only 0 of 1: the starts cap (3) is reached"])
+
+    def test_fewer_items_than_n_say_why(self):
+        self.assertEqual(self.plan(2), ["only 0 of 2: no other item in skunkworks waits on Claude or can start"])
+        self.item("001", status="proposed", phase="discover")
+        self.assertEqual(self.plan(2, project="elsewhere"), ["only 0 of 2: elsewhere isn't in grant g"])
+        self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=12)),
+                         ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
+
+    def test_cli_is_read_only_and_needs_the_active_grant(self):
+        self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+                   "hq (hq one)")
+        self.item("001")
+        before = slots.path(self.ws).read_bytes()
+        out = run(self.ws, "plan", "skunkworks", "2", sid="slot")
+        self.assertEqual((out.returncode, out.stdout), (0, "skunkworks/001 active sk-1 · 001 develop\n"
+                         "only 1 of 2: no other item in skunkworks waits on Claude or can start\n"))
+        self.assertEqual(slots.path(self.ws).read_bytes(), before)
+        self.assertEqual(run(self.ws, "plan", "skunkworks", "0", sid="hq").returncode, 2)
+        self.end_grant()
+        self.assertEqual(run(self.ws, "plan", "skunkworks", "2", sid="hq").returncode, 3)
+
+
+class Next(Picks):
+    def test_assigns_the_pick_at_once_then_none(self):
+        self.item("001")
+        self.item("002")
+        self.record({"a": row(item="skunkworks/155"), "b": row(number=2, item="skunkworks/001")})
+        self.assertEqual(self.assign("a"), "skunkworks/002 active sk-1 · 002 develop")
+        self.assertEqual(self.record()["rows"]["a"]["item"], "skunkworks/002")
+        self.assertEqual(self.plan(1), ["only 0 of 1: no other item in skunkworks waits on Claude or can start"])
+        self.assertIsNone(self.assign("a"))
+        self.assertEqual(self.record()["rows"], {"a": row(item=None), "b": row(number=2, item="skunkworks/001")})
+
+    def test_cli_prints_the_line_or_none_and_is_owner_only(self):
+        self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+                   "hq (hq one)")
+        self.item("001")
+        self.record({"a": row()})
+        before = slots.path(self.ws).read_bytes()
+        for sid, code in (("slot", 1), (None, 2)):
+            out = run(self.ws, "next", "a", sid=sid)
+            self.assertEqual((out.returncode, out.stdout), (code, ""))
+        self.assertEqual(run(self.ws, "next", "gone", sid="hq").returncode, 2)
+        self.assertEqual(slots.path(self.ws).read_bytes(), before)
+        self.assertEqual(run(self.ws, "next", "a", sid="hq").stdout, "skunkworks/001 active sk-1 · 001 develop\n")
+        self.assertEqual(run(self.ws, "next", "a", sid="hq").stdout, "none\n")
+        self.end_grant()
+        self.assertEqual(run(self.ws, "next", "a", sid="hq").returncode, 3)
 
 
 class Atomic(SlotsCase):

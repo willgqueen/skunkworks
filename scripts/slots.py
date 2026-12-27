@@ -12,6 +12,13 @@ Usage:
         record, then records its row and prints the id; else prints `not listed`, recording no row, exit 4.
         --replaces records an attempt for the slot's number either way, and marks SID's row replaced once the new
         slot lists; --renames records the copy without counting
+    python3 -I scripts/slots.py plan <project> <n>
+        prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`, by
+        docs/criteria.md's Carry-on start rule (board.py --next-start's), less items another fresh session claims or
+        the record assigns, the plan's own proposed picks counted against the starts cap; with fewer than n, then
+        `only <k> of <n>: <reason>`
+    python3 -I scripts/slots.py next <sid>
+        assigns the slot the pick plan would print first, printing its line, else prints `none` and clears its item
     python3 -I scripts/slots.py drop <sid>
         removes the row
     python3 -I scripts/slots.py end <sid|all>
@@ -20,9 +27,9 @@ Usage:
         sets every row's owner to this session, once grant.py owner set made it the active grant's owner
     python3 -I scripts/slots.py owner
         prints this session's row's owner, `<id> <name or id>`; exit 1 without a row
-This session is CLAUDE_CODE_SESSION_ID. Every command but owner writes, and is owner-only: it passes only when this
+This session is CLAUDE_CODE_SESSION_ID. Every command but plan and owner writes, and is owner-only: it passes only when this
 session owns the active grant, or, with none, owns a row of the newest ended grant, and then only for that grant's
-rows; else exit 1. add and adopt need the active grant: exit 3 without one. Exit 2 when --session is passed, the
+rows; else exit 1. add, plan, next and adopt need the active grant: exit 3 without one. Exit 2 when --session is passed, the
 variable is unset or invalid, the record is unreadable, or an argument is bad (a sid not in the record, a name
 without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH]. Each write re-reads the record
 under the workspace lock and replaces the file atomically. The launch wait comes from docs/criteria.md's Slots bullet.
@@ -188,6 +195,65 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
     return write(workspace, sid, put, True)
 
 
+def ref(item):
+    return f"{item['project']}/{item['id'].zfill(3)}"
+
+
+def line(item, k):
+    return f"{ref(item)} {item['status']} {slot_name(item['project'], k, item['id'].zfill(3), item['phase'])}"
+
+
+def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITERIA):
+    """Up to n of the project's items by Carry-on's start rule, less those the record assigns, and why fewer."""
+    if project not in live["projects"]:
+        return [], f"{project} isn't in grant {live['id']}"
+    taken = {r["item"] for r in record["rows"].values()}
+    left = [i for i in board.unclaimed(workspace, board.collect(workspace, criteria_path=criteria_path)[0], me, now)
+            if i["project"] == project and ref(i) not in taken]
+    out = [i for i in left if i["status"] == "active" and i["waiting_on"] == "claude"][:n]
+    while len(out) < n:
+        starts = [("", ref(i), "started") for i in out if i["status"] == "proposed"]
+        found = not board.lapsed(live, now, criteria_path) and board.backlog_next(
+            workspace, {**live, "log": live["log"] + starts}, [i for i in left if i not in out], criteria_path)
+        if not found:
+            break
+        out.append(found)
+    if len(out) == n:
+        return out, None
+    cap = board.run_caps(criteria_path)[1]
+    started = [e for *_, e in live["log"]].count("started") + sum(i["status"] == "proposed" for i in out)
+    if lapsed := board.lapse(live, now, criteria_path):
+        return out, f"the grant has lapsed ({lapsed})"
+    return out, f"the starts cap ({cap}) is reached" if started >= cap else \
+        f"no other item in {project} waits on Claude or can start"
+
+
+def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA):
+    if n < 1:
+        raise ValueError(f"n is {n}; it must be at least 1")
+    live = (board.grants(workspace) or [None])[0]
+    if not live:
+        raise grant.NoGrant("no active grant")
+    record = load(workspace)
+    found, why = picks(workspace, live, project, record, sid, n, now, criteria_path)
+    rows, lines = dict(record["rows"]), []
+    for item in found:
+        k = free_number({"rows": rows}, project)
+        rows[ref(item)] = {"project": project, "number": k, "replaced": False}
+        lines.append(line(item, k))
+    return lines + ([f"only {len(found)} of {n}: {why}"] if why else [])
+
+
+def assign(workspace, sid, target, now=None, criteria_path=CRITERIA):
+    """The target slot's new line, its item set; None, its item cleared, with no item left."""
+    def edit(record, owned):
+        r = row(record, owned, target)
+        found = picks(workspace, owned, r["project"], record, sid, 1, now, criteria_path)[0]
+        r["item"] = ref(found[0]) if found else None
+        return line(found[0], r["number"]) if found else None
+    return write(workspace, sid, edit, True)
+
+
 def drop(workspace, sid, target):
     def edit(record, owned):
         row(record, owned, target)
@@ -228,7 +294,10 @@ def main(argv=None):
     old = a.add_mutually_exclusive_group()
     old.add_argument("--replaces")
     old.add_argument("--renames")
-    for command in ("drop", "end"):
+    pl = sub.add_parser("plan", parents=[common])
+    pl.add_argument("project")
+    pl.add_argument("n", type=int)
+    for command in ("next", "drop", "end"):
         sub.add_parser(command, parents=[common]).add_argument("sid")
     sub.add_parser("adopt", parents=[common])
     sub.add_parser("owner", parents=[common])
@@ -243,7 +312,11 @@ def main(argv=None):
             new = add(workspace, sid, args.name, args.item, args.replaces, args.renames)
             print(new or "not listed")
             return 0 if new else 4
-        if args.command == "owner":
+        if args.command == "plan":
+            print("\n".join(plan(workspace, sid, args.project, args.n)))
+        elif args.command == "next":
+            print(assign(workspace, sid, args.sid) or "none")
+        elif args.command == "owner":
             found = owner(workspace, sid)
             if not found:
                 sys.stderr.write("slots: this session has no row\n")
