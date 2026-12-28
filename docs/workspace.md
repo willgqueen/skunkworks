@@ -12,7 +12,7 @@ Claude Code always runs from the skunkworks root, so skills refer to the workspa
 
 ```
 workspace/
-  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py and scripts/sessions.py
+  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py, scripts/sessions.py and scripts/slots.py
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line and by sessions.py tool, which keeps the name
@@ -23,6 +23,7 @@ workspace/
   records.jsonl               # shared tracking records (see Records)
   records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
+  slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), relaunches per slot number, renames on or off; written by slots.py under the lock
   grants/
     <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end; kept once ended (criteria.md#operating-modes)
   projects/
@@ -133,7 +134,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `started by grant run` | hq, when a grant run starts a `proposed` item ([Carry-on](criteria.md#operating-modes)) |
-| `waiting on you: <what>` / `waiting on you: <question> (framing: <where>)` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's, including `waiting on you: review status not posted: <reason>` (the status check or post failed; nothing merges), `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (a `failed` round reached the [review round cap](criteria.md#agents-and-parallelism); its Non-blocking findings go to the inbox) and `waiting on you: merge refused: <reason>` (the [merge rule](criteria.md#merge-rule)'s base check or GitHub refused the merge); `waiting on you:` also discover, define, develop and architect, for a [parked](process.md#park-or-ask) question, whose line names where its [framing](criteria.md#questions) is written (a stale-claim take-over holds it in the line) |
+| `waiting on you: <what>` / `waiting on you: <question> (framing: <where>)` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's, including `waiting on you: review status not posted: <reason>` (the status check or post failed; nothing merges), `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (a `failed` round reached the [review round cap](criteria.md#agents-and-parallelism); its Non-blocking findings go to the inbox) and `waiting on you: merge refused: <reason>` (the [merge rule](criteria.md#merge-rule)'s base check or GitHub refused the merge); `waiting on you:` also hq, for a slot that keeps failing (`waiting on you: slot <name> keeps failing: <last state> (framing: notes/slot-failures.md)`), and discover, define, develop and architect, for a [parked](process.md#park-or-ask) question, whose line names where its [framing](criteria.md#questions) is written (a stale-claim take-over holds it in the line) |
 | `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
 | `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
 | `handoff: instruction not applied: <quote>` | discover, define, develop, deliver, architect, under a grant or mode `autonomous`, for each standing instruction in a handoff taken at the [claim](process.md#resolve-the-item); the next hand-off lists it under *Pending with the user* |

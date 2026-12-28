@@ -76,6 +76,8 @@ For an item, every run whose brief asks for the envelope is recorded in the agen
 
 Main-session calls exit immediately, so deliver can still push and merge after its per-item approval, and review can merge an owner's hand PR ([merge rule](criteria.md#merge-rule)).
 
+Background sessions (`claude --bg`, hq's [slots](process.md#parallel-sessions)) are main sessions too: each has its own `session_id` and no `agent_id`, so the guard leaves them alone. They run in auto mode, never with a flag that skips permission prompts. `"worktree": {"bgIsolation": "none"}` in `settings.json` runs them in the checkout, not an isolation worktree, so they can write `workspace/`.
+
 **It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell at all: only `implementer`, which never sees web pages, MCP results or PR text. The guard catches its mistakes. Full containment would need the Claude Code sandbox, which is off.
 
 Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user, and any active grant, survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
