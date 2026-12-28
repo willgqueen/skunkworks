@@ -74,7 +74,7 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
         return ("no item, risk area", groups["L"], upgrade) if risk else ("no item", groups["M"], "default")
     if not (re.fullmatch(r"[\w.-]+", project) and item_id.isdigit()):
         raise PlanError(f"bad item {project}/{item_id}")
-    paths = sorted(workspace.glob(f"projects/{project}/items/{item_id.zfill(3)}-*/item.md"))
+    paths = sorted(common.project_dir(workspace, project).glob(f"items/{common.pad(item_id)}-*/item.md"))
     if not paths:
         raise PlanError(f"no item.md for {project}/{item_id}")
     try:

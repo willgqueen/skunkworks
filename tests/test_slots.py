@@ -369,6 +369,12 @@ class Plan(Picks):
                                         "skunkworks/004 active sk-4 · 004 develop",
                                         "only 2 of 3: no other item in skunkworks waits on Claude or can start"])
 
+    def test_unpadded_item_ids(self):
+        self.item("5")
+        self.item("6")
+        self.claim("other", "skunkworks/005")
+        self.assertEqual(self.plan(1), ["skunkworks/006 active sk-1 · 006 develop"])
+
     def test_starts_cap_counts_the_plans_picks_and_the_run_log(self):
         for n in ("001", "002", "003", "004"):
             self.item(n, status="proposed", phase="discover")

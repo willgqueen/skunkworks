@@ -24,6 +24,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import common  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests/fixtures/target-repo"
 SEED = ROOT / "tests/fixtures/sandbox-workspace"
@@ -76,7 +79,7 @@ def seed(dest):
         out = workspace / src.relative_to(SEED)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text)
-    for project in (workspace / "projects").iterdir():
+    for project in common.project_dirs(workspace):
         (project / "items").mkdir(exist_ok=True)
 
 

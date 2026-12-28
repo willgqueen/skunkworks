@@ -77,6 +77,10 @@ class Ledger(unittest.TestCase):
             with self.subTest(deliver=deliver):
                 self.assertEqual(self.changes(deliver, "done", ("done",)), [summary])
 
+    def test_only_a_lower_case_sha_is_dropped_from_a_task(self):
+        self.assertEqual(self.changes("## Tasks\n- [x] 1. A (`abc1234`)\n"), ["A"])
+        self.assertEqual(self.changes("## Tasks\n- [x] 1. A (ABC1234)\n"), ["A (ABC1234)"])
+
     def test_recommitted_task_is_one_entry(self):
         # 52bc91d is logged twice and shown once.
         self.assertEqual(self.items["045"]["changes"], [

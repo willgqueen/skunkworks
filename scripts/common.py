@@ -1,6 +1,8 @@
-"""Readers the other scripts share: frontmatter, markdown sections and HTML comments. They return raw text; each
-caller applies its own rules for values."""
+"""What the other scripts share: readers of frontmatter, markdown sections and HTML comments, which return raw text
+(each caller applies its own rules for values), item ids, commit shas and workspace paths."""
 import re
+
+SHA = r"[0-9a-f]{7,40}"
 
 
 def frontmatter(text, close=r"\n"):
@@ -29,3 +31,36 @@ def section(text, name):
 
 def strip_comments(text):
     return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def pad(item_id):
+    return str(item_id).zfill(3)
+
+
+def ids(value):
+    return [pad(i) for i in re.findall(r"\d+", value or "")]
+
+
+def project_dir(workspace, project):
+    return workspace / "projects" / project
+
+
+def project_dirs(workspace):
+    return sorted(p for p in workspace.glob("projects/*") if p.is_dir())
+
+
+def archived(path):
+    """Whether an item.md is outside projects/<project>/items/."""
+    return path.parts[-5:-4] != ("projects",) or path.parts[-3] != "items"
+
+
+def item_ref(path):
+    """(project, id in the folder name) of projects/<project>/items/<id>-<slug>/item.md or
+    archive/<project>/<id>-<slug>/item.md."""
+    if not archived(path):
+        project = path.parts[-4]
+    elif path.parts[-4:-3] == ("archive",):
+        project = path.parts[-3]
+    else:
+        raise ValueError(f"not an item path: {path}")
+    return project, path.parts[-2].split("-")[0]

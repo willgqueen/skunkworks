@@ -46,8 +46,9 @@ def mode(workspace=None):
     any error."""
     try:
         import board
+        import common
         workspace = workspace or board.find_workspace()
-        if not (workspace / "projects" / PROJECT).is_dir():
+        if not common.project_dir(workspace, PROJECT).is_dir():
             return ""
         active = board.grants(workspace)
         live = bool(active) and not board.lapsed(active[0])

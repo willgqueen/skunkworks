@@ -584,6 +584,11 @@ class ConsolidationDue(unittest.TestCase):
         self.item("projects/p/items/005-x", status="blocked")
         self.assertEqual(self.due(), ({}, []))
 
+    def test_archived_items_not_counted(self):
+        self.items(2)
+        self.item("archive/p/003-x")
+        self.assertEqual(self.due(), ({}, []))
+
     def test_projects_counted_separately(self):
         self.items(3, "p")
         self.items(2, "q")
@@ -1054,6 +1059,9 @@ class DeliverPlan(unittest.TestCase):
                 self.assertEqual(self.plan(text), (None, None))
 
 
+    def test_upper_case_base_sha_is_not_read(self):
+        self.assertEqual(self.plan("## Plan\n- **Branch:** b, from main @ ABC1234\n"), (None, None))
+
     def test_first_exact_plan_heading_counts(self):
         plan = lambda sha: f"\n- **Branch:** b, from main @ {sha}\n"
         for text, base in ((f"## Plan{plan('aaaaaaa')}## Plan{plan('bbbbbbb')}", "aaaaaaa"),
@@ -1070,6 +1078,37 @@ class Verdict(unittest.TestCase):
         self.assertEqual(m.groups(), ("failed", "ce61346"))
         for line in ("review: passed @HEAD", "review: passed", "review: done @abc1234"):
             self.assertIsNone(board.VERDICT.match(line), line)
+
+
+class ItemRefs(unittest.TestCase):
+    """Items whose frontmatter id is unpadded and isn't the folder's."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        for folder, item_id, status, extra, log in (
+                ("projects/p/items/012-x", "7", "active", "", "check deferred to 7: x"),
+                ("projects/p/items/013-x", "8", "active", "parent: 7\ndepends_on: [7, 9]\n", "PR opened u8"),
+                ("archive/q/014-x", "9", "done", "parent: 6\n", "PR opened u9")):
+            (self.ws / folder).mkdir(parents=True)
+            (self.ws / folder / "item.md").write_text(
+                f"---\nid: {item_id}\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n{extra}---\n\n"
+                f"## Log\n- 2026-01-01: {log}\n")
+
+    def test_id_comes_from_the_frontmatter_padded(self):
+        self.assertEqual(board.all_statuses(self.ws), {("p", "007"): ("active", None), ("p", "008"): ("active", "007"),
+                                                       ("q", "009"): ("done", "006")})
+        self.assertEqual([r for r, _, _ in board.aged_deferrals(self.ws)], ["p/007"])
+        self.assertEqual([r for r, _ in board.log_checks(self.ws)], ["p/007"])
+
+    def test_pr_item_keeps_the_id_as_written(self):
+        self.assertEqual([board.pr_item(self.ws, url) for url in ("u8", "u9")], ["p/8", "q/9"])
+
+    def test_board_pads_links_and_keeps_the_id_as_written(self):
+        first, second = board.collect(self.ws)[0]
+        self.assertEqual((first["id"], second["id"], second["parent"], second["depends_on"]), ("7", "8", "007", ["007", "009"]))
+        self.assertTrue(first["next"].endswith("children: 0/1"))
 
 
 CAP = "review cap reached: 1 open Blocking (fix and re-review, or accept)"
@@ -1167,6 +1206,11 @@ class LogChecks(unittest.TestCase):
         self.assertEqual([i for _, i in self.checks()], [
             '2026-12-01: task line not in the vocabulary: "task 2 done (no commit)"',
             '2026-12-01: task line not in the vocabulary: "task 3 committed abc1234 · 1 files, +6"'])
+
+    def test_upper_case_sha_is_outside_the_vocabulary(self):
+        self.item("001", "task 1 committed ABC1234 · 1 files, +1/-0", "review: passed @ABC1234 · coverage 1/1", risk="none")
+        self.assertEqual([i for _, i in self.checks()],
+                         ['2026-12-01: task line not in the vocabulary: "task 1 committed ABC1234 · 1 files, +1/-0"'])
 
     def test_review_plan_lines(self):
         verdicts = ("review: failed: 1 blocking @abc1234 · coverage 1/1", "review: passed @def5678 · coverage 1/1")
@@ -1428,6 +1472,12 @@ class ProjectPolicy(unittest.TestCase):
     def policy(self):
         problems = []
         return board.project_policy(self.ws, "p", problems, now=self.NOW, criteria_path=self.criteria), problems
+
+    def test_policies_list_project_folders_in_name_order(self):
+        for name in ("c", "a", "b"):
+            self.project("", name)
+        (self.ws / "projects/notes.md").write_text("")
+        self.assertEqual(list(board.policies(self.ws, criteria_path=self.criteria)), ["a", "b", "c"])
 
     def collect_problems(self):
         return board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[1]
@@ -2103,6 +2153,13 @@ class Leftovers(unittest.TestCase):
         (self.ws / "projects/p/project.md").write_text(f"## Repos\n- r: {self.tmp / 'missing'}, remote x\n")
         self.assertEqual(board.leftovers(self.ws), [])
         self.assertNotIn("Leftovers", board.render([], [], 0, []))
+
+    def test_review_folders_of_open_and_unreadable_items_stay(self):
+        self.item("004", "Bad")
+        (self.ws / "projects/p/items/004-x/item.md").write_text("no frontmatter\n")
+        for path in ("reviews/p/1", "reviews/p/004", "reviews/p/2", "reviews/q/001"):
+            (self.ws / path).mkdir(parents=True)
+        self.assertEqual(board.leftovers(self.ws), [("review folder", "reviews/p/2"), ("review folder", "reviews/q/001")])
 
     def test_each_kind(self):
         for path in ("reviews/p/004", "reviews/p/001", "reviews/2026-12-01-tidy", "reviews/2026-12-02-tidy-2"):

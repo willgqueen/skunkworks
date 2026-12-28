@@ -10,10 +10,14 @@ require the status, else no. Any failure exits 1 with its reason on stderr.
 """
 import argparse
 import json
+import pathlib
 import re
 import subprocess
 import sys
 import urllib.parse
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import common  # noqa: E402
 
 CONTEXT = "skunkworks/review"
 DESCRIPTION_MAX = 140
@@ -30,7 +34,7 @@ def check_repo(repo):
 
 
 def check_sha(sha):
-    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+    if not re.fullmatch(common.SHA, sha, re.I):
         raise StatusError(f"bad sha {sha}")
 
 

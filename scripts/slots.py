@@ -78,6 +78,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+from common import pad  # noqa: E402
 import grant  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
@@ -241,11 +242,11 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
 
 
 def ref(item):
-    return f"{item['project']}/{item['id'].zfill(3)}"
+    return f"{item['project']}/{pad(item['id'])}"
 
 
 def line(item, k):
-    return f"{ref(item)} {item['status']} {slot_name(item['project'], k, item['id'].zfill(3), item['phase'])}"
+    return f"{ref(item)} {item['status']} {slot_name(item['project'], k, pad(item['id']), item['phase'])}"
 
 
 def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITERIA):

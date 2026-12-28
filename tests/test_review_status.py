@@ -60,6 +60,9 @@ class PostRequest(unittest.TestCase):
     def test_short_sha(self):
         self.fields("review: passed", sha="abc1234")
 
+    def test_upper_case_sha(self):
+        self.fields("review: passed", sha="ABCDEF1")
+
     def test_description_cut_to_140(self):
         verdict = "review: failed · " + "x" * 200
         self.assertEqual(self.fields(verdict)["description"], verdict[:140])

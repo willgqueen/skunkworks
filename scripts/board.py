@@ -33,6 +33,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import common  # noqa: E402
+from common import ids, item_ref, pad  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
@@ -192,10 +193,6 @@ def calibration_due(workspace, criteria_path, today=None, problems=None):
     return reasons
 
 
-def ids(value):
-    return [i.zfill(3) for i in re.findall(r"\d+", value or "")]
-
-
 def tickets(value):
     """(ticket ids, problem or None) from item.md's `tickets:` inline list."""
     if not value or re.fullmatch(r"\[\s*\]", value):
@@ -219,12 +216,12 @@ def all_statuses(workspace):
     """(project, id) -> (status, parent) for every readable item, open or archived."""
     found = {}
     for path in item_paths(workspace):
-        project = path.parts[-4] if path.parts[-3] == "items" else path.parts[-3]
+        project, _ = item_ref(path)
         try:
             meta, _ = parse_item(path)
         except ValueError:
             continue
-        found[(project, meta["id"].zfill(3))] = (meta["status"], (ids(meta.get("parent")) or [None])[0])
+        found[(project, pad(meta["id"]))] = (meta["status"], (ids(meta.get("parent")) or [None])[0])
     return found
 
 
@@ -281,8 +278,8 @@ def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
             meta, log = parse_item(path)
         except ValueError:
             continue
-        item_id = meta["id"].zfill(3)
-        dates = [d for d, e in log if (m := re.match(r"check deferred to (\d+)\b", e)) and m.group(1).zfill(3) == item_id]
+        item_id = pad(meta["id"])
+        dates = [d for d, e in log if (m := re.match(r"check deferred to (\d+)\b", e)) and pad(m.group(1)) == item_id]
         if meta["status"] in ("done", "dropped") or not dates:
             continue
         aged = []
@@ -295,7 +292,7 @@ def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
                 if problems is not None and bad not in problems:
                     problems.append(bad)
         if aged:
-            found.append((f"{path.parts[-4]}/{item_id}", len(aged), min(aged)))
+            found.append((f"{item_ref(path)[0]}/{item_id}", len(aged), min(aged)))
     return found
 
 
@@ -365,7 +362,7 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
         problems.append("can't read the stale project.md threshold in docs/criteria.md#context")
     today = today or datetime.date.today()
     found = []
-    for folder in sorted(p for p in workspace.glob("projects/*") if p.is_dir()) if days is not None else []:
+    for folder in common.project_dirs(workspace) if days is not None else []:
         path = folder / "project.md"
         if not path.exists():
             found.append((folder.name, "missing"))
@@ -458,7 +455,7 @@ def project_policy(workspace, project, problems=None, active=None, now=None, cri
     """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the newest
     active grant, unless it has lapsed (docs/criteria.md#operating-modes).
     Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
-    path = workspace / "projects" / project / "project.md"
+    path = common.project_dir(workspace, project) / "project.md"
     try:
         text = path.read_text()
     except (UnicodeDecodeError, OSError):
@@ -490,7 +487,7 @@ def project_policy(workspace, project, problems=None, active=None, now=None, cri
 def policies(workspace, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
     active = grants(workspace) if active is None else active
     return {p.name: project_policy(workspace, p.name, problems, active, now, criteria_path)
-            for p in sorted(workspace.glob("projects/*")) if p.is_dir()}
+            for p in common.project_dirs(workspace)}
 
 
 def run_limits(criteria_path):
@@ -517,7 +514,7 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
     import sessions  # here, not at the top: sessions imports board
     taken = sessions.claimed_elsewhere(workspace, me, now) - set(own)
     return [i for i in items
-            if i["status"] not in ("active", "proposed") or f"{i['project']}/{i['id'].zfill(3)}" not in taken]
+            if i["status"] not in ("active", "proposed") or f"{i['project']}/{pad(i['id'])}" not in taken]
 
 
 def slot_items(workspace, grant):
@@ -584,7 +581,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     statuses = all_statuses(workspace)
     closed = ("done", "dropped")
     for path in sorted(item_paths(workspace, archived=False)):
-        project = path.parts[-4]
+        project, _ = item_ref(path)
         try:
             meta, log = parse_item(path)
         except ValueError as err:
@@ -600,7 +597,7 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
                 action, waiting = f"Wait for items {', '.join(pending)}", "items"
             else:
                 action += f" · after {', '.join(pending)}"
-        own = meta["id"].zfill(3)
+        own = pad(meta["id"])
         kids = [s for (proj, kid), (s, parent) in statuses.items() if proj == project and parent == own and kid != own]
         if kids:
             action += f" · children: {sum(s in closed for s in kids)}/{len(kids)}"
@@ -635,8 +632,8 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     return nest(items, problems), problems
 
 
-TASK_LINE = re.compile(r"task \d+ committed [0-9a-f]{7,40} · \d+ files, \+\d+/-\d+")
-VERDICT = re.compile(r"review: (passed|failed|incomplete)[^@]*@([0-9a-f]{7,40})\b")
+TASK_LINE = re.compile(rf"task \d+ committed {common.SHA} · \d+ files, \+\d+/-\d+")
+VERDICT = re.compile(rf"review: (passed|failed|incomplete)[^@]*@({common.SHA})\b")
 
 
 def review_rounds(log):
@@ -653,7 +650,7 @@ def deliver_plan(folder):
     """(base sha, worktree) from the folder's deliver.md Plan, each None if absent. The worktree counts only as a
     workspace/worktrees/<repo>/<branch> path."""
     body = plan_section(folder)
-    base = re.search(r"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ([0-9a-f]{7,40})\b", body, re.M)
+    base = re.search(rf"^- \*\*Branch:\*\*.*?\bfrom \S+ @ ({common.SHA})\b", body, re.M)
     tree = re.search(r"^- \*\*Worktree:\*\* `?(workspace/worktrees/[^`\s/]+/[^`\s]+)", body, re.M)
     return base and base.group(1), tree and tree.group(1)
 
@@ -700,10 +697,10 @@ def leftovers(workspace):
         try:
             meta, _ = parse_item(path)
         except ValueError:
-            open_ids.add((path.parts[-4], path.parent.name.split("-")[0]))
+            open_ids.add(item_ref(path))
             continue
         if meta["status"] not in ("done", "dropped"):
-            open_ids.add((path.parts[-4], meta["id"].zfill(3)))
+            open_ids.add((item_ref(path)[0], pad(meta["id"])))
             titles.add(meta["title"])
             branches.add(plan_branch(path.parent))
     found = []
@@ -713,16 +710,16 @@ def leftovers(workspace):
             found.append(("review folder", f"reviews/{folder.name}"))
         elif not re.match(r"\d{4}-\d{2}-\d{2}-", folder.name):
             found += [("review folder", f"reviews/{folder.name}/{d.name}") for d in sorted(folder.iterdir())
-                      if d.is_dir() and (folder.name, d.name.zfill(3)) not in open_ids]
+                      if d.is_dir() and (folder.name, pad(d.name)) not in open_ids]
     root = workspace / "worktrees"
     for tree in worktree_dirs(root):
         parts = tree.relative_to(root).parts
         if len(parts) > 1 and "/".join(parts[1:]) not in branches:
             found.append(("worktree", f"worktrees/{'/'.join(parts)}"))
     repos = {}
-    for path in sorted(workspace.glob("projects/*/project.md")):
+    for folder in common.project_dirs(workspace):
         try:
-            body = common.section(path.read_text(), "Repos") or ""
+            body = common.section((folder / "project.md").read_text(), "Repos") or ""
         except (UnicodeDecodeError, OSError):
             continue
         for name, repo in re.findall(r"^- `?([^`:\s]+)`?: (/[^,\s]+)", body, re.M):
@@ -736,15 +733,15 @@ def log_checks(workspace):
     """(<project>/<id>, issue) for open items whose log breaks the vocabulary (docs/workspace.md#log-vocabulary)."""
     logs = {}
     for path in item_paths(workspace):
-        project = path.parts[-4] if path.parts[-3] == "items" else path.parts[-3]
+        project, _ = item_ref(path)
         try:
             meta, log = parse_item(path)
         except ValueError:
             continue
-        logs.setdefault((project, meta["id"].zfill(3)), (meta, log, path))
+        logs.setdefault((project, pad(meta["id"])), (meta, log, path))
     found = []
     for (project, item_id), (meta, log, path) in sorted(logs.items()):
-        if path.parts[-3] != "items" or meta["status"] in ("done", "dropped"):
+        if common.archived(path) or meta["status"] in ("done", "dropped"):
             continue
         ref, approved = f"{project}/{item_id}", {}
         for date, e in log:
@@ -761,13 +758,13 @@ def log_checks(workspace):
                 found.append((ref, f'{date}: task line not in the vocabulary: "{e}"'))
             m = re.match(r"check deferred to (\d+)\b(?! \(from)", e)
             if m:
-                target = m.group(1).zfill(3)
+                target = pad(m.group(1))
                 if target == item_id:
                     found.append((ref, f'{date}: deferral to itself, not in the "check deferred to {target} (from <origin id>)" form'))
                 elif (project, target) not in logs:
                     found.append((ref, f"{date}: deferred to {target}, which doesn't exist"))
                 elif not any((r := re.match(r"check deferred to (\d+) \(from (\d+)\b", t))
-                             and (r.group(1).zfill(3), r.group(2).zfill(3)) == (target, item_id)
+                             and (pad(r.group(1)), pad(r.group(2))) == (target, item_id)
                              for _, t in logs[(project, target)][1]):
                     found.append((ref, f'{date}: deferred to {target}, whose log has no '
                                        f'"check deferred to {target} (from {item_id})" line'))
@@ -788,7 +785,7 @@ def pr_item(workspace, url):
         except ValueError:
             continue
         if any(e == f"PR opened {url}" for _, e in log):
-            return f"{path.parts[-4] if path.parts[-3] == 'items' else path.parts[-3]}/{meta['id']}"
+            return f"{item_ref(path)[0]}/{meta['id']}"
     return None
 
 
@@ -897,8 +894,9 @@ def consolidation_due(workspace, criteria_path=ROOT / "docs/criteria.md", today=
                 problems.append(f"{path.relative_to(workspace)}: bad created date {meta.get('created', '')!r}")
                 continue
             last = max(last or created, created)
-        elif path.parts[-3] == "items" and meta["status"] == "proposed" and not ids(meta.get("parent")):
-            counts[path.parts[-4]] = counts.get(path.parts[-4], 0) + 1
+        elif not common.archived(path) and meta["status"] == "proposed" and not ids(meta.get("parent")):
+            project, _ = item_ref(path)
+            counts[project] = counts.get(project, 0) + 1
     age = (today - last).days if last else None
     found = {}
     for project, count in sorted(counts.items()):
@@ -996,7 +994,7 @@ def main():
             print(found)
         return 0
     if args.policy:
-        if not (workspace / "projects" / args.policy).is_dir():
+        if not common.project_dir(workspace, args.policy).is_dir():
             print(f"board.py: no project {args.policy}", file=sys.stderr)
             return 1
         print(render_policy(project_policy(workspace, args.policy)))
@@ -1017,7 +1015,7 @@ def main():
     if args.item:
         project, _, item_id = args.item.partition("/")
         match = [i for i in items if i["project"] == project and
-                 (i["id"] == item_id.zfill(3) or i["path"].endswith(f"-{item_id}"))]
+                 (i["id"] == pad(item_id) or i["path"].endswith(f"-{item_id}"))]
         if not match:
             print(json.dumps({"error": f"no open item {args.item}"}))
             return 1

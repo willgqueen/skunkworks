@@ -29,7 +29,7 @@ ROOT = board.ROOT
 def entries(workspace):
     items = []
     for path in board.item_paths(workspace):
-        project = path.parts[-4] if path.parts[-3] == "items" else path.parts[-3]
+        project, _ = common.item_ref(path)
         try:
             meta, log = board.parse_item(path)
         except ValueError:
@@ -37,7 +37,7 @@ def entries(workspace):
         folder = path.parent
         deliver = (folder / "deliver.md").read_text() if (folder / "deliver.md").exists() else ""
         develop = (folder / "develop.md").read_text() if (folder / "develop.md").exists() else ""
-        sha = r"`?[0-9a-f]{7,40}`?"
+        sha = rf"`?{common.SHA}`?"
         tasks = {n: re.sub(rf"(?:\s+\({sha}(?:,\s*{sha})*\)|\s*\(story: [^)]*\))+$", "", t)
                  for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", (common.section(deliver, "Tasks") or "").strip(), re.M)}
         changes, notes, committed = [], [], {}
@@ -111,9 +111,9 @@ def render(items, since=None, until=None, project=None, grants=()):
 
 def write_changelog(items, path, item=None):
     """Write skunkworks' done or merged entries, plus item, to path, refusing if any line looks sensitive (docs/criteria.md#building-blocks)."""
-    item = item and item.zfill(3)
+    item = item and common.pad(item)
     items = [i for i in items if i["project"] == "skunkworks"
-             and (i["status"] == "done" or i["merged"] or i["id"].zfill(3) == item)]
+             and (i["status"] == "done" or i["merged"] or common.pad(i["id"]) == item)]
     if not items:
         return ["no skunkworks entries found: wrong workspace?"]
     body = render(items, project="skunkworks")
@@ -140,7 +140,7 @@ def git(*args):
 def unlogged(workspace, item):
     """(sha, subject) of each commit since the item's base sha that touches more than generated files and has no
     `task <n> committed` line. Raises CheckError when that can't be read or ROOT isn't the item's worktree."""
-    paths = sorted(workspace.glob(f"projects/skunkworks/items/{item}-*/item.md")) + \
+    paths = sorted(common.project_dir(workspace, "skunkworks").glob(f"items/{item}-*/item.md")) + \
         sorted(workspace.glob(f"archive/skunkworks/{item}-*/item.md"))
     if not paths:
         raise CheckError(f"no item folder for {item}")
@@ -155,7 +155,7 @@ def unlogged(workspace, item):
     generated = board.generated_files(ROOT / "docs/criteria.md")
     if generated is None:
         raise CheckError("can't read the generated files in docs/criteria.md")
-    logged = [m.group(1) for _, line in log if (m := re.match(r"task \d+ committed `?([0-9a-f]{7,40})", line))]
+    logged = [m.group(1) for _, line in log if (m := re.match(rf"task \d+ committed `?({common.SHA})", line))]
     missing = []
     for commit in git("log", "--format=%x00%H %s", "--name-only", f"{base}..HEAD").split("\0")[1:]:
         head, *files = [f for f in commit.splitlines() if f]
@@ -186,7 +186,7 @@ def main():
     workspace = a.workspace.resolve()
     item = None
     if a.item:
-        item = a.item.strip().zfill(3)
+        item = common.pad(a.item.strip())
         if ("skunkworks", item) not in board.all_statuses(workspace):
             print(f"no skunkworks item {a.item} in {workspace}; nothing written", file=sys.stderr)
             return 1
