@@ -38,10 +38,13 @@ Usage:
     python3 -I scripts/slots.py rename <sid> <project>/<id>
         for a listed slot not `failed` or `stopped`, the item its row's: `claude --resume <sid> --bg --name <new>
         --permission-mode auto "/hq slot <item>"`, <new> the slot's name for the item's phase, then waits up to the
-        rename wait for <new> to list. Under a new session id: records it (add --renames), runs `claude rm` on the
-        old session, drops its row and prints the new id. Under the same id (a stopped session doesn't resume in
-        place, so renames are unreliable): renames the row, sets renames off and prints `renamed in place; renames
-        off`. Not listed: `claude rm <new>`, sets renames off and prints `rename failed`, exit 4. With renames off:
+        rename wait for <new> to list, even when that call can't run or times out. Under a new session id: records
+        it and marks the old row ending, its item cleared, in one write; then runs `claude rm` on the old session,
+        drops its row and prints the new id. An old session not removed (as for stop) keeps that row and is named on
+        stderr; `stop` retries it. Under the same id (a stopped session doesn't resume in place, so renames are
+        unreliable): renames the row, sets renames off and prints `renamed in place; renames off`. Not listed:
+        `claude rm <new>`, unless the last listing was unreadable, sets renames off and prints `rename failed`, exit
+        4; stderr says when a copy may still be running (a failed call or an unreadable listing). With renames off:
         prints `renames off`, exit 4. A dead or unlisted slot is a bad argument
     python3 -I scripts/slots.py stop <sid|all>
         marks the slot's row, or every row this session may write, ending; then, one slot at a time, runs `claude
@@ -379,18 +382,32 @@ def rename(workspace, sid, target, item, listing=None, run=None, wait=None, slee
     if not phase:
         raise ValueError(f"{item} isn't an open item")
     new = slot_name(m[1], r["number"], m[2], phase)
-    run("--resume", target, "--bg", "--name", new, "--permission-mode", "auto", f"/hq slot {item}")
+    failed = None
+    try:
+        run("--resume", target, "--bg", "--name", new, "--permission-mode", "auto", f"/hq slot {item}")
+    except ValueError as err:
+        failed = str(err)
     deadline = clock() + (numbers(criteria_path)["rename wait"] if wait is None else wait)
     rows = set(load(workspace)["rows"]) - {target}
     while not (copy := listed(found := listing(), new, rows)) and clock() < deadline:
         sleep(max(0, min(POLL, deadline - clock())))
     if copy and copy != target:
-        added = add(workspace, sid, new, item, renames=target, listing=lambda: found, wait=0)
-        run("rm", target)
-        drop(workspace, sid, target)
-        return added
+        def swap(record, owned):
+            old = row(record, owned, target)
+            record["rows"][copy] = {**old, "name": new, "item": item, "owner": dict(owned["owner"]),
+                                    "grant": owned["id"], "listed": True, "replaced": False, "ending": False}
+            old.update(item=None, ending=True)
+        write(workspace, sid, swap, True)
+        why = remove(target, ("rm",), run, listing)
+        if why:
+            sys.stderr.write(f"slots: not removed: {target} ({why})\n")
+        else:
+            drop(workspace, sid, target)
+        return copy
     if not copy:
-        run("rm", new)
+        why = "unreadable listing" if found is None else remove(new, ("rm",), run, lambda: found)
+        if failed or why:
+            sys.stderr.write(f"slots: a copy named '{new}' may still be running ({failed or why})\n")
 
     def off(record, owned):
         row(record, owned, target)

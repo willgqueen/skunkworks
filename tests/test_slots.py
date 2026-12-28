@@ -882,14 +882,39 @@ class Rename(Slots):
         self.record({"a": row(item="skunkworks/156"), "b": row(number=2)})
         self.calls, self.slept, self.listed = [], [], 0
         self.alive = {"sessionId": "a", "name": NAME, "state": "idle"}
+        self.copy = {"sessionId": "c", "name": NEW, "state": "working"}
+        self.failing, self.stuck, self.removed = {}, False, set()
+
+    def claude(self, *args):
+        self.calls.append(args)
+        if args[0] in self.failing:
+            raise self.failing[args[0]]
+        if args[0] == "rm" and not self.stuck:
+            self.removed.add(args[1])
+
+    def listing(self, *listings):
+        def read():
+            self.listed += 1
+            found = listings[min(self.listed, len(listings)) - 1]
+            return found and [e for e in found if e["sessionId"] not in self.removed]
+        return read
 
     def rename(self, *listings, target="a", item="skunkworks/156", sid="hq", wait=5):
-        def listing():
-            self.listed += 1
-            return listings[min(self.listed, len(listings)) - 1]
-        return slots.rename(self.ws, sid, target, item, listing=listing, run=lambda *a: self.calls.append(a),
+        return slots.rename(self.ws, sid, target, item, listing=self.listing(*listings), run=self.claude,
                             wait=wait, sleep=self.slept.append, clock=lambda: sum(self.slept),
                             criteria_path=self.criteria)
+
+    def cli(self, *args, listings):
+        """The exit code, stdout and stderr, with no rename wait."""
+        self.listed = 0
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                mock.patch.object(slots, "numbers", return_value={**slots.DEFAULTS, "rename wait": 0}), \
+                mock.patch.object(slots.sessions, "agents", side_effect=self.listing(*listings)), \
+                mock.patch.object(slots, "claude", side_effect=self.claude), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout, \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            code = slots.main([*args, "--workspace", str(self.ws)])
+        return code, stdout.getvalue(), stderr.getvalue()
 
     def test_a_new_id_records_the_copy_and_removes_the_old_session(self):
         copy = {"sessionId": "c", "name": NEW, "state": "working"}
@@ -912,6 +937,62 @@ class Rename(Slots):
         self.assertEqual(self.rename([self.alive, stray], wait=None), "rename failed")
         self.assertEqual((self.calls, sum(self.slept)), ([RESUME, ("rm", NEW)], 4))
         self.assertEqual(self.record(), {**before, "renames": "off"})
+
+    def test_a_failed_launch_still_waits_and_records_what_lists(self):
+        before, timeout = self.record()["rows"], ValueError("claude --resume: timed out")
+        for found, out, calls, rows, renames in (
+                (self.copy, "c", [RESUME, ("rm", "a")],
+                 {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")}, "on"),
+                ({**self.alive, "name": NEW}, "renamed in place; renames off", [RESUME],
+                 {"a": row(name=NEW, item="skunkworks/156"), "b": row(number=2)}, "off")):
+            with self.subTest(out=out), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.record(before)
+                self.calls, self.slept, self.listed, self.removed = [], [], 0, set()
+                self.failing = {"--resume": timeout}
+                self.assertEqual(self.rename([self.alive], [self.alive], [self.alive, found]), out)
+                self.assertEqual((self.calls, stderr.getvalue()), (calls, ""))
+                self.assertEqual((self.record()["rows"], self.record()["renames"]), (rows, renames))
+
+    def test_a_failed_rename_warns_when_a_copy_may_still_run(self):
+        before = self.record()
+        launch, rm = ({c: ValueError(f"claude {c}: timed out")} for c in ("--resume", "rm"))
+        removal = ("rm", NEW)
+        for failing, last, calls, warned in (
+                (launch, [self.alive], [RESUME, removal], True), (launch, None, [RESUME], True),
+                ({**launch, **rm}, [self.alive], [RESUME, removal], True), (rm, [self.alive], [RESUME, removal], True),
+                ({}, None, [RESUME], True), ({}, [self.alive], [RESUME, removal], False)):
+            with self.subTest(failing=list(failing), last=last):
+                self.record(before["rows"])
+                self.calls, self.failing = [], failing
+                code, out, err = self.cli("rename", "a", "skunkworks/156", listings=([self.alive], last))
+                self.assertEqual((code, out), (4, "rename failed\n"))
+                self.assertRegex(err, rf"^slots: a copy named '{NEW}' may still be running \([^()]*\)\n$"
+                                 if warned else r"^$")
+                self.assertEqual(self.calls, calls)
+                self.assertEqual(self.record(), {**before, "renames": "off"})
+
+    def test_an_old_session_not_removed_stays_ending_until_stopped(self):
+        before = self.record()["rows"]
+        kept = {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")}
+        listings = [self.alive], [self.alive, self.copy]
+        for failing, stuck in (({"rm": ValueError("claude rm: timed out")}, False), ({}, True)):
+            with self.subTest(stuck=stuck):
+                self.record(before)
+                self.failing, self.stuck, self.removed = failing, stuck, set()
+                code, out, err = self.cli("rename", "a", "skunkworks/156", listings=listings)
+                self.assertEqual((code, out), (0, "c\n"))
+                self.assertRegex(err, r"^slots: not removed: a \([^()]*\)\n$")
+                self.assertEqual(self.record(), {"rows": {**kept, "a": row(item=None, ending=True)},
+                                                 "relaunches": {}, "renames": "on", "run": "g"})
+                self.failing, self.stuck = {}, False
+                self.assertEqual(self.cli("stop", "a", listings=listings[1:]), (0, "", ""))
+                self.assertEqual(self.record()["rows"], kept)
+
+    def test_a_rename_cut_short_at_the_removal_never_relaunches_the_old_slot(self):
+        self.failing = {"rm": KeyboardInterrupt()}
+        with self.assertRaises(KeyboardInterrupt):
+            self.rename([self.alive], [self.alive, self.copy])
+        self.assertEqual(self.check([self.copy, {"sessionId": "b", "state": "idle"}]), ["remove a", "drop a"])
 
     def test_renames_off_on_a_later_call_does_nothing(self):
         self.record({"a": row(item="skunkworks/156")}, renames="off")
@@ -956,8 +1037,8 @@ class Rename(Slots):
                                      ("hq", (), 0, "c\n"), ("hq", (), 2, "")):
             with self.subTest(sid=sid, args=args, code=code), mock.patch.dict(
                     os.environ, {**env, **({"CLAUDE_CODE_SESSION_ID": sid} if sid else {})}, clear=True), \
-                    mock.patch.object(slots.sessions, "agents", return_value=[self.alive, copy]), \
-                    mock.patch.object(slots, "claude", side_effect=lambda *a: self.calls.append(a)), \
+                    mock.patch.object(slots.sessions, "agents", side_effect=self.listing([self.alive, copy])), \
+                    mock.patch.object(slots, "claude", side_effect=self.claude), \
                     contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(slots.main(["rename", "a", "skunkworks/156", *args, "--workspace", str(self.ws)]),
                                  code)
