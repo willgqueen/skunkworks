@@ -34,20 +34,29 @@ Usage:
         on Claude (board items), the releases and `drop <sid>`; else `replace <sid> <item>`, or `escalate <sid>
         <item> <last state>` once the number's attempts in the restart window reach the restart budget. Exit 2 when
         the listing fails. Needs no session id
+    python3 -I scripts/slots.py rename <sid> <project>/<id>
+        for a listed slot not `failed` or `stopped`, the item its row's: `claude --resume <sid> --bg --name <new>
+        --permission-mode auto "/hq slot <item>"`, <new> the slot's name for the item's phase, then waits up to the
+        rename wait for <new> to list. Under a new session id: records it (add --renames), runs `claude rm` on the
+        old session, drops its row and prints the new id. Under the same id (a stopped session doesn't resume in
+        place, so renames are unreliable): renames the row, sets renames off and prints `renamed in place; renames
+        off`. Not listed: `claude rm <new>`, sets renames off and prints `rename failed`, exit 4. With renames off:
+        prints `renames off`, exit 4. A dead or unlisted slot is a bad argument
     python3 -I scripts/slots.py stop <sid|all>
         runs `claude stop` and `claude rm` on the slot, or every slot this session may write, releases its claims
         (sessions.py release --holder) and drops its row
     python3 -I scripts/slots.py table
         prints the active grant's (else the newest ended grant's) slots not replaced, each with its item's phase and
         waiting on (board items), its `claude agents --json` state and status, and its session files' freshness;
-        `missing` where either has none. Exit 2 when the listing fails. Needs no session id
+        `missing` where either has none, then `renames off: slot rename doesn't take effect` once renames are off.
+        Exit 2 when the listing fails. Needs no session id
 This session is CLAUDE_CODE_SESSION_ID. Every command but plan, owner, check and table writes, and is owner-only: it
 passes only when this session owns the active grant, or, with none, owns a row of the newest ended grant, and then
-only for that grant's rows; else exit 1. add, plan, next and adopt need the active grant: exit 3 without one. Exit 2
-when --session is passed, the variable is unset or invalid, the record is unreadable, or an argument is bad (a sid
-not in the record, a name without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH]. Each
-write re-reads the record under the workspace lock and replaces the file atomically. The launch wait, restart
-budget and restart window come from docs/criteria.md's Slots bullet.
+only for that grant's rows; else exit 1. add, plan, next, rename and adopt need the active grant: exit 3 without
+one. Exit 2 when --session is passed, the variable is unset or invalid, the record is unreadable, or an argument is
+bad (a sid not in the record, a name without its project's `<prefix>-<k> · `). Every command takes [--workspace PATH].
+Each write re-reads the record under the workspace lock and replaces the file atomically. The launch and rename
+waits, restart budget and restart window come from docs/criteria.md's Slots bullet.
 """
 import argparse
 import datetime
@@ -66,7 +75,7 @@ import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
 CRITERIA = pathlib.Path(__file__).resolve().parent.parent / "docs/criteria.md"
-DEFAULTS = {"launch wait": 30, "restart budget": 3, "restart window": 60}
+DEFAULTS = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60}
 DEAD = ("failed", "stopped")
 PREFIXES = {"skunkworks": "sk"}
 ITEM = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)/(\d{3,})")
@@ -318,6 +327,46 @@ def stop(workspace, sid, target, run=None):
     write(workspace, sid, edit)
 
 
+def rename(workspace, sid, target, item, listing=None, run=None, wait=None, sleep=time.sleep,
+           clock=time.monotonic, criteria_path=CRITERIA):
+    """What hq reports: the copy's new session id, `renamed in place; renames off`, `rename failed` or `renames off`."""
+    run, listing, record = run or claude, listing or sessions.agents, load(workspace)
+    r = row(record, authorize(workspace, record, sid, True), target)
+    m = ITEM.fullmatch(item)
+    if not m or r["item"] != item:
+        raise ValueError(f"item '{item}' isn't {target}'s assigned item")
+    if record["renames"] == "off":
+        return "renames off"
+    agent = shown(workspace, record, listing())[1].get(target)
+    if not agent or agent.get("state") in DEAD:
+        raise ValueError(f"{target} isn't alive")
+    phase = next((i["phase"] for i in board.collect(workspace, criteria_path=criteria_path)[0] if ref(i) == item),
+                 None)
+    if not phase:
+        raise ValueError(f"{item} isn't an open item")
+    new = slot_name(m[1], r["number"], m[2], phase)
+    run("--resume", target, "--bg", "--name", new, "--permission-mode", "auto", f"/hq slot {item}")
+    deadline = clock() + (numbers(criteria_path)["rename wait"] if wait is None else wait)
+    rows = set(load(workspace)["rows"]) - {target}
+    while not (copy := listed(found := listing(), new, rows)) and clock() < deadline:
+        sleep(max(0, min(POLL, deadline - clock())))
+    if copy and copy != target:
+        added = add(workspace, sid, new, item, renames=target, listing=lambda: found, wait=0)
+        run("rm", target)
+        drop(workspace, sid, target)
+        return added
+    if not copy:
+        run("rm", new)
+
+    def off(record, owned):
+        row(record, owned, target)
+        record["renames"] = "off"
+        if copy:
+            record["rows"][target]["name"] = new
+    write(workspace, sid, off, True)
+    return "renamed in place; renames off" if copy else "rename failed"
+
+
 def adopt(workspace, sid):
     def edit(record, owned):
         for r in record["rows"].values():
@@ -391,9 +440,11 @@ def check(workspace, listing, now=None, criteria_path=CRITERIA):
 
 def table(workspace, listing, now=None, criteria_path=CRITERIA):
     """The grant's slots, as a markdown table, joined to the listing, the session files and board items."""
-    rows, agents = shown(workspace, load(workspace), listing)
+    record = load(workspace)
+    rows, agents = shown(workspace, record, listing)
+    off = ["renames off: slot rename doesn't take effect"] if record["renames"] == "off" else []
     if not rows:
-        return "No slots."
+        return "\n".join(["No slots.", *off])
     now = sessions._utc(now)
     seen = {s["id"]: s for s in sessions.read(workspace, now)}
     items = {ref(i): i for i in board.collect(workspace, criteria_path=criteria_path)[0]}
@@ -406,7 +457,7 @@ def table(workspace, listing, now=None, criteria_path=CRITERIA):
         out.append(f"| {r['name']}{' (ending)' * r['ending']} | {r['item'] or '-'} | "
                    f"{item['phase'] if item else 'not open' if r['item'] else '-'} | {state} | {status} | "
                    f"{fresh}{' (stale)' * bool(s and s['stale'])} | {item['waiting_on'] if item else '-'} |")
-    return "\n".join(out)
+    return "\n".join(out + off)
 
 
 def main(argv=None):
@@ -426,6 +477,9 @@ def main(argv=None):
     pl.add_argument("n", type=int)
     for command in ("next", "drop", "end", "stop"):
         sub.add_parser(command, parents=[common]).add_argument("sid")
+    rn = sub.add_parser("rename", parents=[common])
+    rn.add_argument("sid")
+    rn.add_argument("item")
     sub.add_parser("adopt", parents=[common])
     sub.add_parser("owner", parents=[common])
     sub.add_parser("table", parents=[common])
@@ -452,6 +506,10 @@ def main(argv=None):
             print("\n".join(plan(workspace, sid, args.project, args.n)))
         elif args.command == "next":
             print(assign(workspace, sid, args.sid) or "none")
+        elif args.command == "rename":
+            out = rename(workspace, sid, args.sid, args.item)
+            print(out)
+            return 4 if out in ("rename failed", "renames off") else 0
         elif args.command == "owner":
             found = owner(workspace, sid)
             if not found:

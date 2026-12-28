@@ -86,7 +86,7 @@ class Names(SlotsCase):
         self.assertEqual(slots.free_number({"rows": {}}, "skunkworks"), 1)
 
     def test_launch_wait_from_criteria(self):
-        defaults = {"launch wait": 30, "restart budget": 3, "restart window": 60}
+        defaults = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60}
         self.assertEqual(slots.numbers(), defaults)
         crit = self.ws / "criteria.md"
         crit.write_text("- **Slots:** a launched slot must list within **2.5** seconds (launch wait).\n")
@@ -100,7 +100,15 @@ class Names(SlotsCase):
         crit.write_text("- **Slots:** a launched slot must list within **30** seconds (launch wait); a slot "
                         "number gets **2** replacements (restart budget) per **15** minutes (restart window) "
                         "*(provisional)*.\n")
-        self.assertEqual(slots.numbers(crit), {"launch wait": 30, "restart budget": 2, "restart window": 15})
+        self.assertEqual(slots.numbers(crit), {"launch wait": 30, "rename wait": 30, "restart budget": 2,
+                                               "restart window": 15})
+
+    def test_rename_wait_from_criteria(self):
+        crit = self.ws / "criteria.md"
+        crit.write_text("- **Slots:** a launched slot must list within **30** seconds (launch wait), a renamed copy "
+                        "within **45** seconds (rename wait); a slot number gets **3** replacements (restart budget) "
+                        "per **60** minutes (restart window).\n")
+        self.assertEqual(slots.numbers(crit)["rename wait"], 45)
 
 
 class Add(SlotsCase):
@@ -471,6 +479,16 @@ class Table(Picks):
                 self.assertEqual("| working | busy |" in stdout.getvalue(), code == 0)
         self.assertEqual(slots.path(self.ws).read_bytes(), before)
 
+    def test_renames_off_reported_once_below_the_table(self):
+        off = "renames off: slot rename doesn't take effect"
+        self.record({"a": row()})
+        self.assertNotIn(off, self.table([]))
+        self.record({"a": row()}, renames="off")
+        lines = self.table([]).splitlines()
+        self.assertEqual((lines[-1], lines.count(off)), (off, 1))
+        self.record({}, renames="off")
+        self.assertEqual(self.table([]), f"No slots.\n{off}")
+
 
 HELD = {"scope": "skunkworks/155", "phase": "deliver"}
 
@@ -757,6 +775,90 @@ class Stop(Slots):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError("claude")), self.assertRaises(ValueError):
             slots.stop(self.ws, "hq", "a")
         self.assertEqual(self.snapshot(), before)
+
+
+NEW = "sk-1 · 156 define"
+RESUME = ("--resume", "a", "--bg", "--name", NEW, "--permission-mode", "auto", "/hq slot skunkworks/156")
+
+
+class Rename(Slots):
+    def setUp(self):
+        super().setUp()
+        self.item("155", phase="deliver")
+        self.item("156", phase="define")
+        self.record({"a": row(item="skunkworks/156"), "b": row(number=2)})
+        self.calls, self.slept, self.listed = [], [], 0
+        self.alive = {"sessionId": "a", "name": NAME, "state": "idle"}
+
+    def rename(self, *listings, target="a", item="skunkworks/156", sid="hq", wait=5):
+        def listing():
+            self.listed += 1
+            return listings[min(self.listed, len(listings)) - 1]
+        return slots.rename(self.ws, sid, target, item, listing=listing, run=lambda *a: self.calls.append(a),
+                            wait=wait, sleep=self.slept.append, clock=lambda: sum(self.slept),
+                            criteria_path=self.criteria)
+
+    def test_a_new_id_records_the_copy_and_removes_the_old_session(self):
+        copy = {"sessionId": "c", "name": NEW, "state": "working"}
+        self.assertEqual(self.rename([self.alive], [self.alive], [self.alive, copy]), "c")
+        self.assertEqual(self.calls, [RESUME, ("rm", "a")])
+        self.assertEqual(self.record(), {"rows": {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")},
+                                         "relaunches": {}, "renames": "on"})
+
+    def test_the_same_id_renames_the_row_and_removes_nothing(self):
+        self.assertEqual(self.rename([self.alive], [{**self.alive, "name": NEW}]), "renamed in place; renames off")
+        self.assertEqual(self.calls, [RESUME])
+        self.assertEqual(self.record(), {"rows": {"a": row(name=NEW, item="skunkworks/156"), "b": row(number=2)},
+                                         "relaunches": {}, "renames": "off"})
+
+    def test_not_listed_in_the_rename_wait_removes_the_copy_and_turns_renames_off(self):
+        before = self.record()
+        self.criteria.write_text(self.criteria.read_text() + "- **Slots:** a renamed copy must list within **4** "
+                                                             "seconds (rename wait).\n")
+        stray = {"sessionId": "b", "name": NEW, "state": "working"}
+        self.assertEqual(self.rename([self.alive, stray], wait=None), "rename failed")
+        self.assertEqual((self.calls, sum(self.slept)), ([RESUME, ("rm", NEW)], 4))
+        self.assertEqual(self.record(), {**before, "renames": "off"})
+
+    def test_renames_off_on_a_later_call_does_nothing(self):
+        self.record({"a": row(item="skunkworks/156")}, renames="off")
+        before = self.snapshot()
+        self.assertEqual(self.rename([self.alive]), "renames off")
+        self.assertEqual((self.calls, self.listed, self.snapshot()), ([], 0, before))
+
+    def test_a_dead_or_unlisted_slot_or_another_item_refused_with_nothing_run(self):
+        before = self.snapshot()
+        for listing, item in (([{**self.alive, "state": "failed"}], "skunkworks/156"),
+                              ([{**self.alive, "state": "stopped"}], "skunkworks/156"),
+                              ([{"sessionId": "b", "state": "idle"}], "skunkworks/156"),
+                              ([self.alive], "skunkworks/155"), ([self.alive], "skunkworks/15")):
+            with self.subTest(listing=listing, item=item), self.assertRaises(ValueError):
+                self.rename(listing, item=item)
+        with self.assertRaises(ValueError):
+            self.rename([self.alive], target="gone")
+        with self.assertRaises(slots.Refused):
+            self.rename([self.alive], sid="slot")
+        self.assertEqual((self.calls, self.snapshot()), ([], before))
+
+    def test_cli_prints_the_outcome_and_is_owner_only(self):
+        copy = {"sessionId": "c", "name": NEW, "state": "working"}
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for sid, args, code, out in (("slot", (), 1, ""), ("hq", ("--session", "hq"), 2, ""), (None, (), 2, ""),
+                                     ("hq", (), 0, "c\n"), ("hq", (), 2, "")):
+            with self.subTest(sid=sid, args=args, code=code), mock.patch.dict(
+                    os.environ, {**env, **({"CLAUDE_CODE_SESSION_ID": sid} if sid else {})}, clear=True), \
+                    mock.patch.object(slots.sessions, "agents", return_value=[self.alive, copy]), \
+                    mock.patch.object(slots, "claude", side_effect=lambda *a: self.calls.append(a)), \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(slots.main(["rename", "a", "skunkworks/156", *args, "--workspace", str(self.ws)]),
+                                 code)
+                self.assertEqual(stdout.getvalue(), out)
+        self.assertEqual(self.calls, [RESUME, ("rm", "a")])
+        self.record({"c": row(item="skunkworks/156")}, renames="off")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(slots.main(["rename", "c", "skunkworks/156", "--workspace", str(self.ws)]), 4)
+        self.assertEqual(stdout.getvalue(), "renames off\n")
 
 
 class Atomic(SlotsCase):
