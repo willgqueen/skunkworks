@@ -44,8 +44,11 @@ Usage:
         off`. Not listed: `claude rm <new>`, sets renames off and prints `rename failed`, exit 4. With renames off:
         prints `renames off`, exit 4. A dead or unlisted slot is a bad argument
     python3 -I scripts/slots.py stop <sid|all>
-        runs `claude stop` and `claude rm` on the slot, or every slot this session may write, releases its claims
-        (sessions.py release --holder) and drops its row
+        marks the slot's row, or every row this session may write, ending; then, one slot at a time, runs `claude
+        stop` and `claude rm`, releases its claims (sessions.py release --holder) and drops its row. A slot whose
+        `claude` call can't run or times out, or that a readable listing then shows neither `failed` nor `stopped`,
+        keeps its row, its item cleared, and its claims; the rest still go, and it exits 2 naming each such session
+        id. Another run retries them
     python3 -I scripts/slots.py table
         prints the active grant's (else the newest ended grant's) slots not replaced, each with its item's phase and
         waiting on (board items), its `claude agents --json` state and status, and its session files' freshness;
@@ -308,10 +311,13 @@ def targets(record, owned, target):
 
 
 def end(workspace, sid, target):
+    """The sids marked ending."""
     def edit(record, owned):
-        for k in targets(record, owned, target):
+        found = targets(record, owned, target)
+        for k in found:
             record["rows"][k]["ending"] = True
-    write(workspace, sid, edit)
+        return found
+    return write(workspace, sid, edit)
 
 
 def claude(*args):
@@ -322,21 +328,37 @@ def claude(*args):
         raise ValueError(f"claude {args[0]}: {err}") from None
 
 
-def stop(workspace, sid, target, run=None):
-    run, record = run or claude, load(workspace)
-    found = targets(record, authorize(workspace, record, sid), target)
-    for k in found:
-        run("stop", k)
-        run("rm", k)
-    held = {s["id"]: s for s in sessions.read(workspace)}
-    for k in found:
-        for scope in sessions._scopes(held.get(k, {})):
-            sessions.release_holder(sid, k, scope, workspace=workspace)
+def remove(sid, commands, run, listing):
+    """Runs each `claude <command> <sid>`; why the session may still be there, else None. An unreadable listing
+    counts as gone."""
+    try:
+        for command in commands:
+            run(command, sid)
+    except ValueError as err:
+        return str(err)
+    alive = any(isinstance(e, dict) and e.get("sessionId") == sid and e.get("state") not in DEAD
+                for e in listing() or ())
+    return "still listed" if alive else None
 
-    def edit(record, owned):
-        for k in found:
-            record["rows"].pop(k, None)
-    write(workspace, sid, edit)
+
+def stop(workspace, sid, target, run=None, listing=None):
+    run, listing, failed = run or claude, listing or sessions.agents, []
+    for k in end(workspace, sid, target):
+        why = remove(k, ("stop", "rm"), run, listing)
+        if why:
+            failed.append(f"{k} ({why})")
+        else:
+            for scope in next((sessions._scopes(s) for s in sessions.read(workspace) if s["id"] == k), []):
+                sessions.release_holder(sid, k, scope, workspace=workspace)
+
+        def edit(record, owned):
+            if not why:
+                record["rows"].pop(k, None)
+            elif k in record["rows"]:
+                record["rows"][k]["item"] = None
+        write(workspace, sid, edit)
+    if failed:
+        raise ValueError(f"not stopped: {', '.join(failed)}")
 
 
 def rename(workspace, sid, target, item, listing=None, run=None, wait=None, sleep=time.sleep,

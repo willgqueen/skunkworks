@@ -747,9 +747,12 @@ class Stop(Slots):
         self.hold("a", "skunkworks/155")
         self.hold("b", "skunkworks/156")
         self.calls = []
+        agents = mock.patch.object(slots.sessions, "agents", return_value=[])
+        agents.start()
+        self.addCleanup(agents.stop)
 
-    def stop(self, target, sid="hq"):
-        slots.stop(self.ws, sid, target, run=lambda *args: self.calls.append(args))
+    def stop(self, target, sid="hq", run=None, listing=None):
+        slots.stop(self.ws, sid, target, run=run or (lambda *args: self.calls.append(args)), listing=listing)
 
     def test_stop_one(self):
         self.stop("a")
@@ -797,7 +800,74 @@ class Stop(Slots):
         before = self.snapshot()
         with mock.patch("subprocess.run", side_effect=FileNotFoundError("claude")), self.assertRaises(ValueError):
             slots.stop(self.ws, "hq", "a")
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.record()["rows"], {"a": row(item=None, ending=True),
+                                                 "b": row(number=2, item="skunkworks/156")})
+        self.assertEqual({**self.snapshot(), "slots.json": None}, {**before, "slots.json": None})
+
+    def test_every_target_is_ending_before_the_first_claude_call(self):
+        self.item("155")
+        self.item("156")
+        rows = self.record()["rows"]
+        for err in (ValueError("claude stop: timed out"), KeyboardInterrupt()):
+            with self.subTest(err=err):
+                self.record(rows)
+                seen = []
+
+                def fail(*args):
+                    seen.append(self.record()["rows"])
+                    raise err
+                with self.assertRaises(type(err)):
+                    self.stop("all", run=fail)
+                self.assertEqual(seen[0], {k: {**r, "ending": True} for k, r in rows.items()})
+                self.assertEqual(self.check([]), ["remove a", "release a skunkworks/155", "drop a",
+                                                  "remove b", "release b skunkworks/156", "drop b"])
+
+    def test_a_failed_slot_keeps_its_row_and_claims_while_the_rest_go(self):
+        for case in ("timeout", "still listed"):
+            with self.subTest(case=case):
+                self.record({k: row(number=n, item=f"skunkworks/{154 + n}") for n, k in enumerate("abc", 1)})
+                for n, k in enumerate("abc", 155):
+                    self.hold(k, f"skunkworks/{n}")
+                removed, failing = set(), True
+
+                def claude(argv, **kw):
+                    if failing and case == "timeout" and argv[2] == "b":
+                        raise subprocess.TimeoutExpired(argv, 60)
+                    if argv[1] == "rm" and not (failing and argv[2] == "b"):
+                        removed.add(argv[2])
+
+                def stop_all():
+                    with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                            mock.patch("subprocess.run", side_effect=claude), \
+                            mock.patch.object(slots.sessions, "agents", side_effect=lambda: [
+                                {"sessionId": k, "state": "working"} for k in "abc" if k not in removed]), \
+                            contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        return slots.main(["stop", "all", "--workspace", str(self.ws)]), stderr.getvalue()
+                code, err = stop_all()
+                self.assertEqual(code, 2)
+                self.assertRegex(err, r"^slots: not stopped: b \([^()]*\)\n$")
+                self.assertEqual(self.record()["rows"], {"b": row(number=2, item=None, ending=True)})
+                self.assertEqual((self.items("a"), self.items("b"), self.items("c")),
+                                 ([], [{"scope": "skunkworks/156", "phase": "deliver"}], []))
+                failing = False
+                self.assertEqual(stop_all(), (0, ""))
+                self.assertEqual((self.record()["rows"], self.items("b")), ({}, []))
+
+    def test_a_failed_slots_item_goes_to_another_slot_once_unclaimed(self):
+        self.item("156")
+        self.hold("b")
+        self.assertIsNone(self.assign("a"))
+        with self.assertRaises(ValueError):
+            self.stop("b", listing=lambda: [{"sessionId": "b", "state": "blocked"}])
+        self.assertEqual(self.assign("a"), "skunkworks/156 active sk-1 · 156 develop")
+
+    def test_an_unreadable_listing_or_a_dead_state_counts_as_stopped(self):
+        for listing in (None, [{"sessionId": "a", "state": "failed"}], [{"sessionId": "a", "state": "stopped"}]):
+            with self.subTest(listing=listing):
+                self.record({"a": row()})
+                self.hold("a", "skunkworks/155")
+                self.stop("a", listing=lambda: listing)
+                self.assertEqual((self.record()["rows"], self.items("a")), ({}, []))
 
 
 NEW = "sk-1 · 156 define"
