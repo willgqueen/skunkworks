@@ -314,11 +314,15 @@ class Picks(SlotsCase):
                                  "items (starts cap).\n")
         self.record({})
 
-    def item(self, n, status="active", line="created", phase="develop"):
-        folder = self.ws / f"projects/skunkworks/items/{n}-x"
+    def item(self, n, status="active", line="created", phase="develop", project="skunkworks"):
+        folder = self.ws / f"projects/{project}/items/{n}-x"
         folder.mkdir(parents=True)
         (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: {phase}\n'
                                         f"size: S\ncreated: 2026-12-01\n---\n\n## Log\n- 2026-12-01: {line}\n")
+
+    def also_grant(self, *projects):
+        p = self.ws / "grants/g.md"
+        p.write_text(p.read_text().replace("- skunkworks\n", "- skunkworks\n" + "".join(f"- {x}\n" for x in projects)))
 
     def claim(self, sid, *scopes):
         seen = (self.NOW - datetime.timedelta(minutes=5)).astimezone(datetime.timezone.utc).isoformat()
@@ -392,6 +396,45 @@ class Plan(Picks):
                          ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
         self.assertEqual(self.plan(2, project="elsewhere", now=lapsed), ["only 0 of 2: elsewhere isn't in grant g"])
 
+    def test_another_grant_projects_free_active_item_comes_before_a_proposed_one(self):
+        self.also_grant("pilot")
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        first = "skunkworks/001 active sk-1 · 001 develop"
+        both = [first, "skunkworks/002 proposed sk-2 · 002 discover"]
+        generic = "only 2 of 3: no other item in skunkworks waits on Claude or can start"
+        self.assertEqual(self.plan(3), [*both, generic])
+        self.item("007", project="pilot")
+        self.assertEqual(self.plan(1), [first])
+        self.assertEqual(self.plan(3), [first, "only 1 of 3: an active item in pilot comes first"])
+        self.record({"p": row(project="pilot", item="pilot/007")})
+        self.assertEqual(self.plan(3), [*both, generic])
+        self.record({})
+        self.claim("other", "pilot/007")
+        self.assertEqual(self.plan(3), [*both, generic])
+
+    def test_only_active_items_waiting_on_claude_in_the_grants_projects_come_first(self):
+        self.also_grant("pilot")
+        self.item("001", status="proposed", phase="discover")
+        self.item("001", project="elsewhere")
+        self.item("007", project="pilot", line="waiting on you: which store?")
+        self.item("008", project="pilot", status="proposed", phase="discover")
+        self.assertEqual(self.plan(2), ["skunkworks/001 proposed sk-1 · 001 discover",
+                                        "only 1 of 2: no other item in skunkworks waits on Claude or can start"])
+
+    def test_the_first_reason_that_applies_is_given(self):
+        self.also_grant("pilot", "atlas")
+        self.item("001", status="proposed", phase="discover")
+        self.item("007", project="pilot")
+        self.item("009", project="atlas")
+        self.assertEqual(self.plan(1), ["only 0 of 1: an active item in atlas comes first"])
+        self.started("skunkworks/100", "skunkworks/101", "skunkworks/102")
+        self.assertEqual(self.plan(1), ["only 0 of 1: the starts cap (3) is reached"])
+        lapsed = self.NOW + datetime.timedelta(hours=11)
+        self.assertEqual(self.plan(1, now=lapsed),
+                         ["only 0 of 1: the grant has lapsed (12 h since the grant started)"])
+        self.assertEqual(self.plan(1, project="elsewhere", now=lapsed), ["only 0 of 1: elsewhere isn't in grant g"])
+
     def test_cli_is_read_only_and_needs_the_active_grant(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                    "hq (hq one)")
@@ -423,6 +466,17 @@ class Next(Picks):
         self.record({"a": row()})
         self.assertIsNone(self.assign("a", now=self.NOW + datetime.timedelta(hours=11)))
         self.assertEqual(self.record()["rows"], {"a": row(item=None)})
+
+    def test_a_proposed_item_only_once_another_grant_projects_active_one_is_taken(self):
+        self.also_grant("pilot")
+        self.item("002", status="proposed", phase="discover")
+        self.item("007", project="pilot")
+        self.record({"a": row()})
+        self.assertIsNone(self.assign("a"))
+        self.assertEqual(self.record()["rows"], {"a": row(item=None)})
+        self.record({"a": row(item=None), "p": row(project="pilot", item="pilot/007")})
+        self.assertEqual(self.assign("a"), "skunkworks/002 proposed sk-1 · 002 discover")
+        self.assertEqual(self.record()["rows"]["a"]["item"], "skunkworks/002")
 
     def test_cli_prints_the_line_or_none_and_is_owner_only(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),

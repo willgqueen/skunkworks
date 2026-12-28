@@ -16,8 +16,9 @@ Usage:
     python3 -I scripts/slots.py plan <project> <n>
         prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`, by
         docs/criteria.md's Carry-on start rule (board.py --next-start's), less items another fresh session claims or
-        the record assigns, the plan's own proposed picks counted against the starts cap; none under a lapsed grant;
-        with fewer than n, then `only <k> of <n>: <reason>`
+        the record assigns, the plan's own proposed picks counted against the starts cap; none under a lapsed grant,
+        and no proposed one while another of the grant's projects has a free active item waiting on Claude; with
+        fewer than n, then `only <k> of <n>: <reason>`
     python3 -I scripts/slots.py next <sid>
         assigns the slot the pick plan would print first, printing its line, else prints `none` and clears its item
     python3 -I scripts/slots.py drop <sid>
@@ -254,13 +255,16 @@ def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITE
     if lapsed := board.lapse(live, now, criteria_path):
         return [], f"the grant has lapsed ({lapsed})"
     taken = {r["item"] for r in record["rows"].values()}
-    left = [i for i in board.unclaimed(workspace, board.collect(workspace, criteria_path=criteria_path)[0], me, now)
-            if i["project"] == project and ref(i) not in taken]
-    out = [i for i in left if i["status"] == "active" and i["waiting_on"] == "claude"][:n]
+    free = [i for i in board.unclaimed(workspace, board.collect(workspace, criteria_path=criteria_path)[0], me, now)
+            if i["project"] in live["projects"] and ref(i) not in taken]
+    left = [i for i in free if i["project"] == project]
+    ready = [i for i in free if i["status"] == "active" and i["waiting_on"] == "claude"]
+    others = [i for i in ready if i["project"] != project]
+    out = [i for i in ready if i["project"] == project][:n]
     while len(out) < n:
         starts = [("", ref(i), "started") for i in out if i["status"] == "proposed"]
         found = board.backlog_next(workspace, {**live, "log": live["log"] + starts},
-                                   [i for i in left if i not in out], criteria_path)
+                                   others + [i for i in left if i not in out], criteria_path)
         if not found:
             break
         out.append(found)
@@ -268,8 +272,11 @@ def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITE
         return out, None
     cap = board.run_caps(criteria_path)[1]
     started = [e for *_, e in live["log"]].count("started") + sum(i["status"] == "proposed" for i in out)
-    return out, f"the starts cap ({cap}) is reached" if started >= cap else \
-        f"no other item in {project} waits on Claude or can start"
+    if started >= cap:
+        return out, f"the starts cap ({cap}) is reached"
+    if others:
+        return out, f"an active item in {others[0]['project']} comes first"
+    return out, f"no other item in {project} waits on Claude or can start"
 
 
 def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA):
