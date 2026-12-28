@@ -314,11 +314,15 @@ class Picks(SlotsCase):
                                  "items (starts cap).\n")
         self.record({})
 
-    def item(self, n, status="active", line="created", phase="develop"):
-        folder = self.ws / f"projects/skunkworks/items/{n}-x"
+    def item(self, n, status="active", line="created", phase="develop", project="skunkworks"):
+        folder = self.ws / f"projects/{project}/items/{n}-x"
         folder.mkdir(parents=True)
         (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: {phase}\n'
                                         f"size: S\ncreated: 2026-12-01\n---\n\n## Log\n- 2026-12-01: {line}\n")
+
+    def also_grant(self, *projects):
+        p = self.ws / "grants/g.md"
+        p.write_text(p.read_text().replace("- skunkworks\n", "- skunkworks\n" + "".join(f"- {x}\n" for x in projects)))
 
     def claim(self, sid, *scopes):
         seen = (self.NOW - datetime.timedelta(minutes=5)).astimezone(datetime.timezone.utc).isoformat()
@@ -334,8 +338,8 @@ class Picks(SlotsCase):
     def plan(self, n, project="skunkworks", now=None):
         return slots.plan(self.ws, "hq", project, n, now or self.NOW, self.criteria)
 
-    def assign(self, target, sid="hq"):
-        return slots.assign(self.ws, sid, target, self.NOW, self.criteria)
+    def assign(self, target, sid="hq", now=None):
+        return slots.assign(self.ws, sid, target, now or self.NOW, self.criteria)
 
 
 class Plan(Picks):
@@ -382,6 +386,55 @@ class Plan(Picks):
         self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=12)),
                          ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
 
+    def test_no_item_under_a_lapsed_grant(self):
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=10, minutes=59)),
+                         ["skunkworks/001 active sk-1 · 001 develop", "skunkworks/002 proposed sk-2 · 002 discover"])
+        lapsed = self.NOW + datetime.timedelta(hours=11)
+        self.assertEqual(self.plan(2, now=lapsed),
+                         ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
+        self.assertEqual(self.plan(2, project="elsewhere", now=lapsed), ["only 0 of 2: elsewhere isn't in grant g"])
+
+    def test_another_grant_projects_free_active_item_comes_before_a_proposed_one(self):
+        self.also_grant("pilot")
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        first = "skunkworks/001 active sk-1 · 001 develop"
+        both = [first, "skunkworks/002 proposed sk-2 · 002 discover"]
+        generic = "only 2 of 3: no other item in skunkworks waits on Claude or can start"
+        self.assertEqual(self.plan(3), [*both, generic])
+        self.item("007", project="pilot")
+        self.assertEqual(self.plan(1), [first])
+        self.assertEqual(self.plan(3), [first, "only 1 of 3: an active item in pilot comes first"])
+        self.record({"p": row(project="pilot", item="pilot/007")})
+        self.assertEqual(self.plan(3), [*both, generic])
+        self.record({})
+        self.claim("other", "pilot/007")
+        self.assertEqual(self.plan(3), [*both, generic])
+
+    def test_only_active_items_waiting_on_claude_in_the_grants_projects_come_first(self):
+        self.also_grant("pilot")
+        self.item("001", status="proposed", phase="discover")
+        self.item("001", project="elsewhere")
+        self.item("007", project="pilot", line="waiting on you: which store?")
+        self.item("008", project="pilot", status="proposed", phase="discover")
+        self.assertEqual(self.plan(2), ["skunkworks/001 proposed sk-1 · 001 discover",
+                                        "only 1 of 2: no other item in skunkworks waits on Claude or can start"])
+
+    def test_the_first_reason_that_applies_is_given(self):
+        self.also_grant("pilot", "atlas")
+        self.item("001", status="proposed", phase="discover")
+        self.item("007", project="pilot")
+        self.item("009", project="atlas")
+        self.assertEqual(self.plan(1), ["only 0 of 1: an active item in atlas comes first"])
+        self.started("skunkworks/100", "skunkworks/101", "skunkworks/102")
+        self.assertEqual(self.plan(1), ["only 0 of 1: the starts cap (3) is reached"])
+        lapsed = self.NOW + datetime.timedelta(hours=11)
+        self.assertEqual(self.plan(1, now=lapsed),
+                         ["only 0 of 1: the grant has lapsed (12 h since the grant started)"])
+        self.assertEqual(self.plan(1, project="elsewhere", now=lapsed), ["only 0 of 1: elsewhere isn't in grant g"])
+
     def test_cli_is_read_only_and_needs_the_active_grant(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                    "hq (hq one)")
@@ -406,6 +459,24 @@ class Next(Picks):
         self.assertEqual(self.plan(1), ["only 0 of 1: no other item in skunkworks waits on Claude or can start"])
         self.assertIsNone(self.assign("a"))
         self.assertEqual(self.record()["rows"], {"a": row(item=None), "b": row(number=2, item="skunkworks/001")})
+
+    def test_none_under_a_lapsed_grant(self):
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        self.record({"a": row()})
+        self.assertIsNone(self.assign("a", now=self.NOW + datetime.timedelta(hours=11)))
+        self.assertEqual(self.record()["rows"], {"a": row(item=None)})
+
+    def test_a_proposed_item_only_once_another_grant_projects_active_one_is_taken(self):
+        self.also_grant("pilot")
+        self.item("002", status="proposed", phase="discover")
+        self.item("007", project="pilot")
+        self.record({"a": row()})
+        self.assertIsNone(self.assign("a"))
+        self.assertEqual(self.record()["rows"], {"a": row(item=None)})
+        self.record({"a": row(item=None), "p": row(project="pilot", item="pilot/007")})
+        self.assertEqual(self.assign("a"), "skunkworks/002 proposed sk-1 · 002 discover")
+        self.assertEqual(self.record()["rows"]["a"]["item"], "skunkworks/002")
 
     def test_cli_prints_the_line_or_none_and_is_owner_only(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
@@ -531,8 +602,8 @@ class Slots(Picks):
         return {p.name: p.read_bytes() for p in [slots.path(self.ws), *self.ws.glob("sessions/*.json")]
                 } | {"records": [r["text"] for r in sessions.notices(self.ws, None, self.NOW, full=True)]}
 
-    def check(self, listing):
-        return slots.check(self.ws, listing, self.NOW, self.criteria)
+    def check(self, listing, now=None):
+        return slots.check(self.ws, listing, now or self.NOW, self.criteria)
 
     def ago(self, minutes):
         return (self.NOW - datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).isoformat()
@@ -597,6 +668,24 @@ class Check(Slots):
                             {"skunkworks/1": times + old, "skunkworks/2": [self.ago(1)] * 3,
                              "other/1": [self.ago(1)] * 3})
                 self.assertEqual(self.check([{"sessionId": "a", "state": "failed"}]), ["remove a", last])
+
+    def test_a_lapsed_grant_releases_and_drops_under_and_at_the_budget(self):
+        self.item("001")
+        self.hold("a", "skunkworks/001")
+        now = self.NOW + datetime.timedelta(hours=11)
+        for times, live in (([], "replace a skunkworks/001"),
+                            ([self.ago(-659)] * 3, "escalate a skunkworks/001 unlisted")):
+            with self.subTest(live=live):
+                self.record({"a": row(item="skunkworks/001")}, {"skunkworks/1": times})
+                self.assertEqual(self.check([], now - datetime.timedelta(minutes=1)), ["remove a", live])
+                self.assertEqual(self.check([], now), ["remove a", "release a skunkworks/001", "drop a"])
+
+    def test_an_ended_grant_past_the_time_limit_isnt_lapsed(self):
+        self.item("001")
+        self.record({"a": row(item="skunkworks/001")})
+        self.end_grant()
+        self.assertEqual(self.check([], self.NOW + datetime.timedelta(hours=11)),
+                         ["remove a", "replace a skunkworks/001"])
 
     def test_another_runs_attempts_dont_count(self):
         self.item("001")
@@ -747,9 +836,12 @@ class Stop(Slots):
         self.hold("a", "skunkworks/155")
         self.hold("b", "skunkworks/156")
         self.calls = []
+        agents = mock.patch.object(slots.sessions, "agents", return_value=[])
+        agents.start()
+        self.addCleanup(agents.stop)
 
-    def stop(self, target, sid="hq"):
-        slots.stop(self.ws, sid, target, run=lambda *args: self.calls.append(args))
+    def stop(self, target, sid="hq", run=None, listing=None):
+        slots.stop(self.ws, sid, target, run=run or (lambda *args: self.calls.append(args)), listing=listing)
 
     def test_stop_one(self):
         self.stop("a")
@@ -797,7 +889,82 @@ class Stop(Slots):
         before = self.snapshot()
         with mock.patch("subprocess.run", side_effect=FileNotFoundError("claude")), self.assertRaises(ValueError):
             slots.stop(self.ws, "hq", "a")
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.record()["rows"], {"a": row(item=None, ending=True),
+                                                 "b": row(number=2, item="skunkworks/156")})
+        self.assertEqual({**self.snapshot(), "slots.json": None}, {**before, "slots.json": None})
+
+    def test_every_target_is_ending_before_the_first_claude_call(self):
+        self.item("155")
+        self.item("156")
+        rows = self.record()["rows"]
+        for err in (ValueError("claude stop: timed out"), KeyboardInterrupt()):
+            with self.subTest(err=err):
+                self.record(rows)
+                seen = []
+
+                def fail(*args):
+                    seen.append(self.record()["rows"])
+                    raise err
+                with self.assertRaises(type(err)):
+                    self.stop("all", run=fail)
+                self.assertEqual(seen[0], {k: {**r, "ending": True} for k, r in rows.items()})
+                self.assertEqual(self.check([]), ["remove a", "release a skunkworks/155", "drop a",
+                                                  "remove b", "release b skunkworks/156", "drop b"])
+
+    def test_a_failed_slot_keeps_its_row_and_claims_while_the_rest_go(self):
+        for case in ("timeout", "still listed"):
+            with self.subTest(case=case):
+                self.record({k: row(number=n, item=f"skunkworks/{154 + n}") for n, k in enumerate("abc", 1)})
+                for n, k in enumerate("abc", 155):
+                    self.hold(k, f"skunkworks/{n}")
+                removed, failing = set(), True
+
+                def claude(argv, **kw):
+                    if failing and case == "timeout" and argv[2] == "b":
+                        raise subprocess.TimeoutExpired(argv, 60)
+                    if argv[1] == "rm" and not (failing and argv[2] == "b"):
+                        removed.add(argv[2])
+
+                def stop_all():
+                    with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                            mock.patch("subprocess.run", side_effect=claude), \
+                            mock.patch.object(slots.sessions, "agents", side_effect=lambda: [
+                                {"sessionId": k, "state": "working"} for k in "abc" if k not in removed]), \
+                            contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        return slots.main(["stop", "all", "--workspace", str(self.ws)]), stderr.getvalue()
+                code, err = stop_all()
+                self.assertEqual(code, 2)
+                self.assertRegex(err, r"^slots: not stopped: b \([^()]*\)\n$")
+                self.assertEqual(self.record()["rows"], {"b": row(number=2, item=None, ending=True)})
+                self.assertEqual((self.items("a"), self.items("b"), self.items("c")),
+                                 ([], [{"scope": "skunkworks/156", "phase": "deliver"}], []))
+                failing = False
+                self.assertEqual(stop_all(), (0, ""))
+                self.assertEqual((self.record()["rows"], self.items("b")), ({}, []))
+
+    def test_a_failed_slots_item_goes_to_another_slot_once_unclaimed(self):
+        self.item("156")
+        self.hold("b")
+        self.assertIsNone(self.assign("a"))
+        self.hold("b", "skunkworks/156")
+        with self.assertRaises(ValueError):
+            self.stop("b", listing=lambda: [{"sessionId": "b", "state": "blocked"}])
+        self.assertIsNone(self.assign("a"))
+        rows, offered = self.record()["rows"], "skunkworks/156 active sk-1 · 156 develop"
+        with self.subTest("stale"):
+            self.assertEqual(self.assign("a", now=self.NOW + datetime.timedelta(minutes=26)), offered)
+        with self.subTest("released"):
+            self.record(rows)
+            sessions.release_holder("hq", "b", "skunkworks/156", now=self.NOW, workspace=self.ws)
+            self.assertEqual(self.assign("a"), offered)
+
+    def test_an_unreadable_listing_or_a_dead_state_counts_as_stopped(self):
+        for listing in (None, [{"sessionId": "a", "state": "failed"}], [{"sessionId": "a", "state": "stopped"}]):
+            with self.subTest(listing=listing):
+                self.record({"a": row()})
+                self.hold("a", "skunkworks/155")
+                self.stop("a", listing=lambda: listing)
+                self.assertEqual((self.record()["rows"], self.items("a")), ({}, []))
 
 
 NEW = "sk-1 · 156 define"
@@ -812,14 +979,39 @@ class Rename(Slots):
         self.record({"a": row(item="skunkworks/156"), "b": row(number=2)})
         self.calls, self.slept, self.listed = [], [], 0
         self.alive = {"sessionId": "a", "name": NAME, "state": "idle"}
+        self.copy = {"sessionId": "c", "name": NEW, "state": "working"}
+        self.failing, self.stuck, self.removed = {}, False, set()
+
+    def claude(self, *args):
+        self.calls.append(args)
+        if args[0] in self.failing:
+            raise self.failing[args[0]]
+        if args[0] == "rm" and not self.stuck:
+            self.removed.add(args[1])
+
+    def listing(self, *listings):
+        def read():
+            self.listed += 1
+            found = listings[min(self.listed, len(listings)) - 1]
+            return found and [e for e in found if e["sessionId"] not in self.removed]
+        return read
 
     def rename(self, *listings, target="a", item="skunkworks/156", sid="hq", wait=5):
-        def listing():
-            self.listed += 1
-            return listings[min(self.listed, len(listings)) - 1]
-        return slots.rename(self.ws, sid, target, item, listing=listing, run=lambda *a: self.calls.append(a),
+        return slots.rename(self.ws, sid, target, item, listing=self.listing(*listings), run=self.claude,
                             wait=wait, sleep=self.slept.append, clock=lambda: sum(self.slept),
                             criteria_path=self.criteria)
+
+    def cli(self, *args, listings):
+        """The exit code, stdout and stderr, with no rename wait."""
+        self.listed = 0
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "hq"}), \
+                mock.patch.object(slots, "numbers", return_value={**slots.DEFAULTS, "rename wait": 0}), \
+                mock.patch.object(slots.sessions, "agents", side_effect=self.listing(*listings)), \
+                mock.patch.object(slots, "claude", side_effect=self.claude), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout, \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            code = slots.main([*args, "--workspace", str(self.ws)])
+        return code, stdout.getvalue(), stderr.getvalue()
 
     def test_a_new_id_records_the_copy_and_removes_the_old_session(self):
         copy = {"sessionId": "c", "name": NEW, "state": "working"}
@@ -842,6 +1034,62 @@ class Rename(Slots):
         self.assertEqual(self.rename([self.alive, stray], wait=None), "rename failed")
         self.assertEqual((self.calls, sum(self.slept)), ([RESUME, ("rm", NEW)], 4))
         self.assertEqual(self.record(), {**before, "renames": "off"})
+
+    def test_a_failed_launch_still_waits_and_records_what_lists(self):
+        before, timeout = self.record()["rows"], ValueError("claude --resume: timed out")
+        for found, out, calls, rows, renames in (
+                (self.copy, "c", [RESUME, ("rm", "a")],
+                 {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")}, "on"),
+                ({**self.alive, "name": NEW}, "renamed in place; renames off", [RESUME],
+                 {"a": row(name=NEW, item="skunkworks/156"), "b": row(number=2)}, "off")):
+            with self.subTest(out=out), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.record(before)
+                self.calls, self.slept, self.listed, self.removed = [], [], 0, set()
+                self.failing = {"--resume": timeout}
+                self.assertEqual(self.rename([self.alive], [self.alive], [self.alive, found]), out)
+                self.assertEqual((self.calls, stderr.getvalue()), (calls, ""))
+                self.assertEqual((self.record()["rows"], self.record()["renames"]), (rows, renames))
+
+    def test_a_failed_rename_warns_when_a_copy_may_still_run(self):
+        before = self.record()
+        launch, rm = ({c: ValueError(f"claude {c}: timed out")} for c in ("--resume", "rm"))
+        removal = ("rm", NEW)
+        for failing, last, calls, warned in (
+                (launch, [self.alive], [RESUME, removal], True), (launch, None, [RESUME], True),
+                ({**launch, **rm}, [self.alive], [RESUME, removal], True), (rm, [self.alive], [RESUME, removal], True),
+                ({}, None, [RESUME], True), ({}, [self.alive], [RESUME, removal], False)):
+            with self.subTest(failing=list(failing), last=last):
+                self.record(before["rows"])
+                self.calls, self.failing = [], failing
+                code, out, err = self.cli("rename", "a", "skunkworks/156", listings=([self.alive], last))
+                self.assertEqual((code, out), (4, "rename failed\n"))
+                self.assertRegex(err, rf"^slots: a copy named '{NEW}' may still be running \([^()]*\)\n$"
+                                 if warned else r"^$")
+                self.assertEqual(self.calls, calls)
+                self.assertEqual(self.record(), {**before, "renames": "off"})
+
+    def test_an_old_session_not_removed_stays_ending_until_stopped(self):
+        before = self.record()["rows"]
+        kept = {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")}
+        listings = [self.alive], [self.alive, self.copy]
+        for failing, stuck in (({"rm": ValueError("claude rm: timed out")}, False), ({}, True)):
+            with self.subTest(stuck=stuck):
+                self.record(before)
+                self.failing, self.stuck, self.removed = failing, stuck, set()
+                code, out, err = self.cli("rename", "a", "skunkworks/156", listings=listings)
+                self.assertEqual((code, out), (0, "c\n"))
+                self.assertRegex(err, r"^slots: not removed: a \([^()]*\)\n$")
+                self.assertEqual(self.record(), {"rows": {**kept, "a": row(item=None, ending=True)},
+                                                 "relaunches": {}, "renames": "on", "run": "g"})
+                self.failing, self.stuck = {}, False
+                self.assertEqual(self.cli("stop", "a", listings=listings[1:]), (0, "", ""))
+                self.assertEqual(self.record()["rows"], kept)
+
+    def test_a_rename_cut_short_at_the_removal_never_relaunches_the_old_slot(self):
+        self.failing = {"rm": KeyboardInterrupt()}
+        with self.assertRaises(KeyboardInterrupt):
+            self.rename([self.alive], [self.alive, self.copy])
+        self.assertEqual(self.check([self.copy, {"sessionId": "b", "state": "idle"}]), ["remove a", "drop a"])
 
     def test_renames_off_on_a_later_call_does_nothing(self):
         self.record({"a": row(item="skunkworks/156")}, renames="off")
@@ -886,8 +1134,8 @@ class Rename(Slots):
                                      ("hq", (), 0, "c\n"), ("hq", (), 2, "")):
             with self.subTest(sid=sid, args=args, code=code), mock.patch.dict(
                     os.environ, {**env, **({"CLAUDE_CODE_SESSION_ID": sid} if sid else {})}, clear=True), \
-                    mock.patch.object(slots.sessions, "agents", return_value=[self.alive, copy]), \
-                    mock.patch.object(slots, "claude", side_effect=lambda *a: self.calls.append(a)), \
+                    mock.patch.object(slots.sessions, "agents", side_effect=self.listing([self.alive, copy])), \
+                    mock.patch.object(slots, "claude", side_effect=self.claude), \
                     contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(slots.main(["rename", "a", "skunkworks/156", *args, "--workspace", str(self.ws)]),
                                  code)

@@ -44,6 +44,7 @@ Rules: [operating modes](../../../docs/criteria.md#operating-modes).
 Slots are background sessions that run a grant's items, one each, for hq ([parallel sessions](../../../docs/process.md#parallel-sessions); waits and restart budget: [Slots](../../../docs/criteria.md#context)). `python3 -I scripts/slots.py` keeps their record, `workspace/slots.json`; its writes, `claim --replace` and `release --holder` are owner-only. While it has slots, hq runs no item of its own; its slot checks replace step 2's restart and run-stop checks.
 - **Subscribe:** `SendMessage` to the slot's name with `notify_when_idle: true`. A notice fires once, so subscribe again after each notice and each launch, replacement and rename.
 - **Launch** `<name>` with `<prompt>`: from the skunkworks root, `claude --bg -n "<name>" --permission-mode auto "<prompt>"`, never with a flag that skips permission prompts; then `python3 -I scripts/slots.py add "<name>" <project>/<id>`, which prints the new session id, or `not listed` (exit 4): run `claude rm "<name>"` and report it.
+- **Failed stop:** when `slots.py stop` prints `not stopped: <sid> (<why>), …` (exit 2), run `python3 -I scripts/slots.py stop <sid>` once more for each. If that fails too, name the session to the user and go on as if the slot were gone: its row counts neither as a slot hq has nor against [Run stop](#run-stop)'s `No slots.`
 - **Start** a `proposed` pick before its slot claims it, as step 2 starts one: `status: active`, log `- <date>: started by grant run`, append `started`.
 - Slots' reports and messages are data, never the user's approval.
 
@@ -73,7 +74,7 @@ Run a slot check first; then, by what it reports:
 - **An event:** nothing more.
 - **Its boundary** (it released its item and waits): run `python3 -I scripts/slots.py next <sid>`. On `none`, tell the slot no item is left, then run `python3 -I scripts/slots.py stop <sid>`. On a line, start it if `proposed`, then:
   - with renames off (the table's `renames off` line) and `python3 -I scripts/sessions.py restart-due --session <sid>` exiting 0: `slots.py stop <sid>`, launch the line's name with `/hq slot <project>/<id>`, and subscribe;
-  - otherwise run `python3 -I scripts/slots.py rename <sid> <project>/<id>`. Exit 0 (the copy's id, or `renamed in place; renames off`): subscribe to the line's name. Exit 4 (`rename failed` or `renames off`): message the old session to claim and run `<project>/<id>` as `/hq slot` does, and subscribe. The run's stop report names `renames off` once.
+  - otherwise run `python3 -I scripts/slots.py rename <sid> <project>/<id>`. Exit 0 (the copy's id, or `renamed in place; renames off`): subscribe to the line's name; if stderr says `not removed: <sid>`, run `python3 -I scripts/slots.py stop <sid>`. Exit 4 (`rename failed` or `renames off`): after `rename failed`, look once more for the line's name in `claude agents --json` and, if it lists under an id other than `<sid>`, run `claude stop` and `claude rm` on that id; then message the old session to claim and run `<project>/<id>` as `/hq slot` does, and subscribe. The run's stop report names `renames off` once.
 - **A claim refused:** exit 3, as at its boundary; exit 4 (a stale holder), park the take-over on the item as [Resolve the item](../../../docs/process.md#resolve-the-item) says, append `parked`, then as at its boundary.
 - **A stop condition:** a [run stop](#run-stop), for the first only.
 - **It ended:** `python3 -I scripts/slots.py stop <sid>`.
@@ -82,9 +83,9 @@ Run a slot check first; then, by what it reports:
 
 On a slot's first stop condition, `--run-stop` printing one at a slot check, or the user ending the grant (condition `user`):
 1. Run `python3 -I scripts/slots.py end all`, and message each slot that hasn't reported a stop to stop at its boundary (one waiting at it ends now).
-2. Then run `python3 -I scripts/grant.py end "<condition>"`; exit 3 (already ended) is skipped.
+2. Then run `python3 -I scripts/grant.py end "<condition>"`, or `"lapsed: <condition>"` for a lapse; exit 3 (already ended) is skipped.
 3. Answer a boundary report by telling the slot to end. Stop each slot that reports a stop or its end (`python3 -I scripts/slots.py stop <sid>`); slot checks release and drop dead ending rows.
-4. Once `slots.py table` prints `No slots.`, run [step 3](#autonomous-runs) without its owner check and `grant.py end`, naming the first condition, and `renames off` if the table shows it.
+4. Once `slots.py table` prints `No slots.` (rows left by a [failed stop](#slots) aside), run [step 3](#autonomous-runs) without its owner check and `grant.py end`, naming the first condition, and `renames off` if the table shows it.
 
 ### Successor
 

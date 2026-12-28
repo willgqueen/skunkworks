@@ -132,4 +132,4 @@ Several Claude windows can share one workspace. [`scripts/sessions.py`](../scrip
 - **Stops:** hq, at a run stop (each slot ends at its boundary) or when the user asks (`/hq slots stop`).
 - **Writes the run log:** hq and each slot append their items' events (`grant.py append`); only hq ends the grant.
 
-At a boundary hq moves a slot to its next item as a renamed copy, or, with renames off and a restart due, a fresh slot; either is a new process, so it picks up CLAUDE.md, settings and skill changes. The record's writes, the claim move and `release --holder` are owner-only.
+At a boundary hq moves a slot to its next item as a renamed copy, or, with renames off and a restart due, a fresh slot; either is a new process, so it picks up CLAUDE.md, settings and skill changes. The record's writes, the claim move and `release --holder` are owner-only; the check trusts `CLAUDE_CODE_SESSION_ID`, so it prevents mistakes but can't stop a session that sets the variable itself.
