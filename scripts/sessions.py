@@ -61,7 +61,8 @@ Usage (hook commands read the hook JSON on stdin):
         `claude agents --json`, else its presence `started`): exit 0, or 1 with none
 --replace and --holder are owner-only (scripts/slots.py): this session is CLAUDE_CODE_SESSION_ID, never --session;
 it must pass slots.py's owner check for every sid named, each in the slot record, OLD marked replaced and both rows
-on the item; else exit 1 (not the owner) or 2.
+on the item; else exit 1 (not the owner) or 2. The check trusts that variable, so it prevents mistakes but can't stop a
+session that sets it itself.
 A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always

@@ -154,7 +154,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | supervised | manual | manual |
 | autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual`. An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With a missing or invalid mode, a project with either old section is `custom` (it follows them as switches, a missing one reading as `manual`), else supervised. An invalid value, and autonomous not allowed, are board problems.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
