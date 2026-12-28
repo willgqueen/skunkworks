@@ -1,0 +1,16 @@
+## {{date-0d}} · demo · Grant
+- {{time-2h}}, active
+
+## {{date-3d}} · demo · Grant
+- {{time-72h}}, ended {{time-70h}}: run stop
+
+## {{date-5d}} · demo · no repo · 002 Add search (feature, M)
+- {{date-5d}} Index the documents (abc1234)
+
+## {{date-10d}} · demo · no repo · 020 Export (feature, M)
+- {{date-12d}} Write the exporter (1234abc)
+- {{date-10d}} Merged (autonomous) (5678def)
+
+## {{date-20d}} · demo · no repo · 018 Tidy {{date-20d}} (task, S)
+- {{date-20d}} Done
+

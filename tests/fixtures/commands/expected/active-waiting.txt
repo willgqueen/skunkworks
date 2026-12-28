@@ -1,0 +1,18 @@
+## demo
+
+| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
+|---|---|---|---|---|---|---|---|
+| 003 | Fix the build | task | S | deliver | blocked | Resolve the block (the build server is down), then resume | you |
+| 001 | Storage rework | initiative | L | define | active | Answer and approve the define gate · children: 1/2 | you |
+| 007 | Export API | feature | M | deliver | active | Merge, or resume /deliver · review auto-decisions in the PR | you |
+
+## skunkworks
+
+| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
+|---|---|---|---|---|---|---|---|
+| 002 | Colours | feature | M | define | active | red or blue? (framing: notes/colours.md) | you |
+Grant: Keep going and skip approvals. (demo, since {{time-2h}}, owner builder)
+Problem: projects/demo/items/004-themes/item.md: tickets 'ABC-3' isn't an inline list like [ABC-1]
+Problem: projects/demo/items/010-broken/item.md: no frontmatter
+Problem: projects/bare/project.md: invalid mode 'turbo' (supervised or autonomous)
+Problem: run limit N not stated in docs/criteria.md#operating-modes; using 15

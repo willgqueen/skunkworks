@@ -1,0 +1,3 @@
+{"rows": {"session-other": {"project": "demo", "number": 1, "name": "demo-1 · 002 deliver", "item": "demo/002",
+  "owner": {"id": "session-hq", "name": "hq"}, "grant": "first", "listed": true, "replaced": false, "ending": false}},
+ "relaunches": {}, "renames": "on", "run": "first"}
