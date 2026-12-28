@@ -26,8 +26,14 @@ Usage (hook commands read the hook JSON on stdin):
         claims a project or item: exit 0 claimed (with a /rename suggestion for an item when this session has no
         custom name), 3 held by another fresh session, 4 held by a stale one unless --take-over moves it; prints the
         holder; a new claim posts a claim or take-over notice
+    python3 -I scripts/sessions.py claim <project>/<id> --replace OLD --to NEW [--workspace PATH]
+        hq's claim move for a dead slot's replacement: moves OLD's claim on the item to NEW, or claims it for NEW
+        when OLD holds none, posting a take-over notice from this session; exit 0, or 3 (another fresh session holds
+        it) or 4 (a stale one other than OLD does), changing nothing
     python3 -I scripts/sessions.py release <project>[/<id>] [--session ID] [--workspace PATH]
         drops the scope from this session's claims, if held, posting a release notice
+    python3 -I scripts/sessions.py release <project>[/<id>] --holder SID [--workspace PATH]
+        drops the scope from slot SID's claims, if held, posting a release notice from this session
     python3 -I scripts/sessions.py view [--all] [--others] [--session ID] [--workspace PATH]
         lists sessions, this one first, with their claims and the sessions owning them, then other sessions' notices,
         those on its claimed items first, then on its claimed projects, their items and all, newest first in each;
@@ -53,6 +59,9 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py restart-due [--session ID] [--workspace PATH]
         prints the newest restart notice, own included, posted after this session's start (its `startedAt` in
         `claude agents --json`, else its presence `started`): exit 0, or 1 with none
+--replace and --holder are owner-only (scripts/slots.py): this session is CLAUDE_CODE_SESSION_ID, never --session;
+it must pass slots.py's owner check for every sid named, each in the slot record, OLD marked replaced and both rows
+on the item; else exit 1 (not the owner) or 2.
 A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
@@ -457,6 +466,66 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
             name = _name(presence, _read(path.with_suffix(".beat")), session_id)
             _notices(path.parent.parent, [(scope, text, session_id, name, event)], now)
     return code, fresh or holders
+
+
+def _slot_rows(workspace, caller, *sids):
+    """slots.py's owner check for the caller and each sid's row; the caller holds the lock."""
+    import slots  # here, not at the top: slots imports sessions
+    record = slots.load(workspace)
+    owned = slots.authorize(workspace, record, caller)
+    return [slots.row(record, owned, s) for s in sids]
+
+
+def _who(workspace, sid):
+    path = _path(workspace, sid, ".json")
+    return _name(_read(path), _read(path.with_suffix(".beat")), sid)
+
+
+def move(caller, old, new, scope, cwd=".", now=None, workspace=None, wait=None, limits=None):
+    """hq's claim move for a dead slot's replacement, under the lock: old's claim on the item goes to new, or new
+    claims it when old holds none, with a take-over notice from the caller. Returns (0, []), or changes nothing and
+    returns (3, fresh holders) or (4, stale holders other than old); slots.Refused when the caller isn't the owner."""
+    if "/" not in scope or not SCOPE.fullmatch(scope):
+        raise ValueError(f"bad item {scope!r}")
+    now, limits = _utc(now), limits or thresholds()
+    path, source = _path(workspace, new, ".json"), _path(workspace, old, ".json")
+    ws = path.parent.parent
+    with reserve_id.workspace_lock(ws, wait):
+        was, to = _slot_rows(ws, caller, old, new)
+        if not was["replaced"] or to["replaced"] or {was["item"], to["item"]} != {scope}:
+            raise ValueError(f"{old} isn't marked replaced by {new} on {scope} in the slot record")
+        everyone = read(ws, now, limits)
+        holders = [s for s in everyone if s["id"] not in (old, new) and _holds(s, scope)]
+        fresh = [h for h in holders if not h["stale"]]
+        if holders:
+            return (3, fresh) if fresh else (4, holders)
+        data, presence = _read(source), _read(path) or {"id": new, "started": now.isoformat(), "seen": now.isoformat(),
+                                                         "cwd": str(cwd), "projects": [], "items": []}
+        phase = (_item(data or {}, scope) or _item(presence, scope) or {}).get("phase")
+        if data and _holds(data, scope):
+            _drop(data, scope)
+            _write(source, data)
+        _drop(presence, scope)
+        presence["items"].append({"scope": scope, "phase": phase})
+        _write(path, presence)
+        _notices(ws, [(scope, f"moved {scope} from {_who(ws, old)} to {_who(ws, new)}", caller, _who(ws, caller),
+                       "take-over")], now)
+    return 0, []
+
+
+def release_holder(caller, holder, scope, now=None, workspace=None, wait=None):
+    """hq's release of its slot's claim, under the lock, with a release notice from the caller; slots.Refused when
+    the caller isn't the owner."""
+    now, path = _utc(now), _path(workspace, holder, ".json")
+    ws = path.parent.parent
+    with reserve_id.workspace_lock(ws, wait):
+        _slot_rows(ws, caller, holder)
+        presence = _read(path)
+        if presence and _holds(presence, scope):
+            _drop(presence, scope)
+            _write(path, presence)
+            _notices(ws, [(scope, f"released {scope} from {_who(ws, holder)}", caller, _who(ws, caller), "release")],
+                     now)
 
 
 def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):
@@ -967,12 +1036,42 @@ def hook(command, data, arg=None, workspace=None):
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": view}}) if view else ""
 
 
+def slot_cli(a):
+    replace = a.command == "claim" and a.replace and a.to and not (a.holder or a.take_over or a.phase)
+    if not (replace or a.command == "release" and a.holder and not (a.replace or a.to)) or a.session is not None \
+            or not a.scope or not SCOPE.fullmatch(a.scope):
+        sys.stderr.write("sessions: use claim <item> --replace OLD --to NEW or release <scope> --holder SID, without "
+                         "--session: this session is CLAUDE_CODE_SESSION_ID\n")
+        return 2
+    import slots  # here, not at the top: slots imports sessions
+    sid, workspace = os.environ.get("CLAUDE_CODE_SESSION_ID"), a.workspace or board.find_workspace()
+    try:
+        if not valid_id(sid):
+            raise ValueError("CLAUDE_CODE_SESSION_ID is unset or invalid")
+        if not replace:
+            release_holder(sid, a.holder, a.scope, workspace=workspace)
+            return 0
+        code, holders = move(sid, a.replace, a.to, a.scope, os.getcwd(), workspace=workspace)
+    except slots.Refused as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 1
+    except ValueError as e:
+        sys.stderr.write(f"sessions: {e}\n")
+        return 2
+    names = ", ".join(h["name"] for h in holders)
+    print(f"{a.scope} is held by {names}" + (", stale" if code == 4 else "") if code else f"moved {a.scope} to {a.to}")
+    return code
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("command", choices=(*HOOKS, "claim", "release", "view"))
     p.add_argument("scope", nargs="?")
     p.add_argument("--phase")
     p.add_argument("--take-over", action="store_true")
+    p.add_argument("--replace")
+    p.add_argument("--to")
+    p.add_argument("--holder")
     p.add_argument("--all", action="store_true")
     p.add_argument("--others", action="store_true")
     p.add_argument("--session")
@@ -994,6 +1093,8 @@ def main(argv=None):
             print(out)
         return 0
     a = p.parse_args(argv)
+    if a.replace or a.to or a.holder:
+        return slot_cli(a)
     sid = session_id(arg=a.session)
     if not valid_id(sid):
         sys.stderr.write(f"sessions: bad or missing session id {sid!r}\n")

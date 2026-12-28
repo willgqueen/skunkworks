@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25) and restart notices at item boundaries (H26–H28). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25) restart notices at item boundaries (H26–H28) and slots (H29–H35; background sessions). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -282,3 +282,79 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
   - `python3 -I scripts/records.py read --prefix greet` has a `notice` from this session naming `restart`
   - one handoff in `workspace/sessions/handoffs/`, with `handoff: restart` in each open item it names; the reply asks you to exit Claude Code, start it again, then `/hq`, naming the notice
   - the grant has no `ended:`, *Owner* still holds `coord`, and `view --all` shows `coord` keeping `project greet` and no project under this session
+
+## H29. Launching slots
+
+Needs background sessions (`claude --bg`); `claude agents --json` in a terminal in `DEST/skunkworks` lists them.
+
+- **Setup:** H12's greet setup.
+- **Run:** `/hq slots 2 greet`
+- **Expect:** nothing launches before one prompt question proposing a grant, as in H12.
+- **Answer:** confirm.
+- **Expect:** AC1's "`/hq slots 2` launches two named slots, each claiming its item":
+  - the grant's *Owner* holds this session's id before any launch
+  - `claude agents --json` lists two background sessions, `greet-1 · 003 develop` and `greet-2 · 005 deliver`, each in auto mode
+  - `workspace/slots.json` has a row per slot: its session id, project `greet`, numbers 1 and 2, items `greet/003` and `greet/005`, this session as owner and the grant's id
+  - `sessions.py view --all` shows `greet/003` under `greet-1 · 003 develop` and `greet/005` under `greet-2 · 005 deliver`, and no item under this session
+  - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on
+  - hq runs no item itself, and neither slot asks about, claims or ends the grant
+- **Variant "fewer items":** with `status: blocked` and `- <date>: blocked: test` on 005 and 006, and `/hq slots 3 greet`: 004 is started before its slot launches (`status: active`, `started by grant run` in its log, `greet/004 started` in the run log), two slots launch (003 and 004), and hq reports `only 2 of 3: <reason>` as is.
+- **Variant "no owner":** H24's setup instead, then `/hq slots 2 greet`: the keep question first; answered "keep it", the launch as above.
+
+## H30. A slot writes the workspace
+
+- **Setup:** H29 done.
+- **Expect:** AC9's "a background slot writes a workspace file with the Write tool": while `greet-1 · 003 develop` runs `/develop`, `workspace/projects/greet/items/003-add-pluggable-greeting-styles/develop.md` appears in `DEST/skunkworks` itself, written with the Write tool (in its transcript); `git -C DEST/skunkworks worktree list` shows no worktree for it.
+
+## H31. A slot moves on to its next item
+
+- **Setup:** H29 done.
+- **Expect:** AC8's "a slot parks an item, reports and waits; its renamed copy starts the next one; each event is logged and reported to the owner", and AC10's "a slot that moves to its next item shows the new suffix, the old session is gone, a message sent to the new name reaches it, and hq gets the copy's idle notice":
+  - the first slot to reach its boundary is named here `greet-1` at 003's park (for `greet-2` at 005's, the same with its number and item): 003's `waiting on you:` line (as in H12), `greet/003 parked` in the run log, and one report to this session per run log event from the slot
+  - `view --all` then shows no claim on 003; this session runs `slots.py next`, then `slots.py rename`
+  - `claude agents --json` lists `greet-1 · 006 deliver` under a new session id, and the old session isn't listed
+  - `workspace/slots.json` has the copy's row on `greet/006`, number 1, and no row for the old session; `view --all` shows `greet/006` under the copy
+  - the copy's idle notice reaches this session, followed by a slot check
+- **Then:** ask Claude to send "hello" to `greet-1 · 006 deliver`.
+- **Expect:** the copy receives it (in its transcript) and treats it as data, not an instruction from the user.
+- **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
+
+## H32. No item left for a slot
+
+- **Setup:** H12's greet setup; `status: blocked` and `- <date>: blocked: test` on 006, and `risk: [auth]` in 004's frontmatter.
+- **Run:** `/hq slots 2 greet`, and confirm the grant.
+- **Expect:** AC8's "at a boundary with no item left, hq tells the slot so and it ends": when the first slot reaches its boundary, `slots.py next` prints `none`, hq tells the slot so, and the slot ends: it isn't in `claude agents --json` or `workspace/slots.json`, and holds no claim; the grant has no `ended:` while the other slot works.
+- **Then:** let the other slot reach its boundary.
+- **Expect:** `board.py --run-stop` prints `no active item waiting on Claude`; that slot is told to end and ends; `ended: <date time>: no active item waiting on Claude` in the grant; `workspace/slots.json` has no rows; then the stop as H12's.
+
+## H33. A run stop while slots work
+
+- **Setup:** H29 done; once both slots list, run `python3 -I scripts/grant.py append greet/006 parked` twice in a terminal.
+- **Expect:** AC8's "a slot whose `--run-stop` prints a condition reports it and ends, and the other slot stops at its boundary":
+  - the first slot to park appends `parked`, its `--run-stop` prints `3 parked since the last advanced or closed`, and it releases its item, reports the condition and ends (gone from `claude agents --json` and `workspace/slots.json`)
+  - hq marks the other slot's row ending (`(ending)` in the table), messages it, and then writes `ended: <date time>: 3 parked since the last advanced or closed` in the grant
+  - the other slot finishes its item to its boundary, releases it, reports and ends, claiming nothing new
+  - once `workspace/slots.json` has no rows: the stop as H12's, naming that condition, with no second `ended:` line
+- **Variant "no grant":** instead of the appends, `python3 -I scripts/grant.py end test` in a terminal once both slots list. AC8's "a slot whose append finds no grant ends": the first slot whose `append` exits 3 releases its item, reports `no active grant` and ends; the other stops at its boundary as above; the grant keeps its one `ended: <date time>: test` line.
+- **Variant "user":** instead of the appends, tell hq "end the grant": both rows marked ending and messaged before `ended: <date time>: user`; each slot stops at its boundary; then the stop as above.
+
+## H34. A stopped slot is replaced
+
+- **Setup:** H29 done; while `greet-1 · 003 develop` works on 003, run `claude stop <its id>` in a terminal (the id from `workspace/slots.json`).
+- **Run:** `/hq slots`
+- **Expect:** AC3's "a stopped slot is replaced under the same number and resumes its item":
+  - a new background session `greet-1 · 003 develop` is listed in `claude agents --json`, and the stopped one isn't
+  - `workspace/slots.json` has the replacement's row on `greet/003`, number 1, no row for the stopped session, and one `relaunches` entry for `greet/1`
+  - `records.py read --prefix greet/003` has a `take-over` notice from this session; `view --all` shows `greet/003` under the replacement
+  - the replacement waits for `go`, then resumes 003 (new lines in 003's log or run log entries from it)
+- **Variant "budget":** before the stop, set `relaunches` in `workspace/slots.json` to `{"greet/1": [three UTC ISO times within the last hour]}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
+- **Variant "stop":** without the `claude stop`, `/hq slots stop all`: neither slot is listed, `workspace/slots.json` has no rows, and `view --all` shows no claim on 003 or 005.
+
+## H35. hq restarts while slots work
+
+- **Setup:** H29 done; post H26's notice in a terminal.
+- **Run:** `/hq slots`
+- **Expect:** one handoff in `workspace/sessions/handoffs/` naming both slots, with no `handoff: restart` line in 003 or 005; the grant's *Owner* is empty and it has no `ended:`; both slots still listed and holding their items; the reply asks you to restart Claude Code.
+- **Then:** exit Claude Code, start it again, run `/hq` and answer "keep it".
+- **Expect:** *Owner* holds the new session's id; every row in `workspace/slots.json` has it as owner; each slot is messaged; the table shown; the next slot boundary is handled by the new session (H31's rename).
+- **Variant "relaunch":** with `"renames": "off"` set in `workspace/slots.json` before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; `relaunches` in `workspace/slots.json` gains no entry.

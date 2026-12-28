@@ -1,8 +1,8 @@
 # Criteria
 
-The single source for every condition that skills and the process branch on.
+The single source for every condition skills and the process branch on.
 
-Numbers marked *(provisional)* are starting guesses to be [calibrated](#calibration) against real work.
+*(provisional)* numbers are starting guesses to [calibrate](#calibration) against real work.
 
 ## Building blocks
 
@@ -13,7 +13,7 @@ Numbers marked *(provisional)* are starting guesses to be [calibrated](#calibrat
 - **Hard to reverse:** undoing it takes more than a revert: written or migrated data, a published interface others depend on, external side effects (a deploy, release, sent messages), or a choice other code builds on (framework, datastore, core abstraction).
 - **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings).
   - Not one: the repo's own setup: packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps, like Poetry's), what their install steps download, and its package manager's caches.
-  - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`) or a toolchain the repo pins. Checks run with every tool or toolchain auto-fetch off that the tooling allows ([examples](process.md#host-changes)); a fetch that can't be turned off, such as `./gradlew`'s, is a host change.
+  - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`) or a toolchain the repo pins. Checks run with every auto-fetch off that the tooling allows ([examples](process.md#host-changes)); a fetch that can't be turned off, such as `./gradlew`'s, is a host change.
   - It needs the user's explicit approval; deliver's per-item authorization never covers one.
 - **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends one of about three innovation tokens per project *(provisional)*, justified by the product's differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
 - **On the standard CI:** the CI caller's three `uses:` lines (stack, `ci-workflow-lint.yml`, `ci-gate.yml`) call skunkworks' workflows from the owner of skunkworks' `origin`.
@@ -55,7 +55,7 @@ Check for L first, then S. Anything else is M.
 
 **Too thin to size:** you can't say what changes or roughly where. Ask one question; never guess.
 
-**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition still holds for an L item, or all S conditions hold for an M item. Recommend re-sizing; change the size only with the user's agreement, and log it ([vocabulary](workspace.md#log-vocabulary)).
+**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition still holds for an L item, or all S conditions hold for an M item. Recommend re-sizing; re-size only with the user's agreement, and log it ([vocabulary](workspace.md#log-vocabulary)).
 
 ## Splitting
 
@@ -101,7 +101,7 @@ Kind is the type of work, regardless of size.
   - it brings in a dependency, pattern or abstraction the repo doesn't already use
 - **Minor decision** (decide and record): follows a repo pattern, stays in one task, is cheap to change later.
 - **Architectural decision:** a significant decision that changes the stack (language, framework, runtime), a datastore, a service boundary or infrastructure. It goes through `/architect`.
-- When unclear which applies, treat it as significant.
+- If unclear, treat it as significant.
 
 ## Gaps
 
@@ -132,7 +132,7 @@ Every answer, wherever recorded or applied (doc, log line, decision record, writ
 - **Phase approved:** `item.md`'s log has a `<phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened`. Only the user approves or waives, except [auto-approval](#gate-policy).
 - **Waived:** the user skipped a phase's gate; its doc may stay unwritten. `deliver authorized` can never be waived, except by [standing authorization](#gate-policy).
 - **Phase drafted:** the log has a `<phase> drafted` line; a doc of only template text isn't drafted.
-- **Revision:** running a phase skill on an already drafted phase; if it was approved, log `- <date>: <phase> reopened` first.
+- **Revision:** running a phase skill on a drafted phase; if approved, log `- <date>: <phase> reopened` first.
 - **Ready for deliver:** S feature or task: always; L feature or task: develop approved; otherwise define approved.
 
 ## Gate policy
@@ -154,7 +154,7 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | supervised | manual | manual |
 | autonomous | auto | auto (the [merge rule](#merge-rule) still applies) |
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual` (supervised when both are missing). An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With no valid mode value the project is `custom`: it follows those two sections as switches, a missing one reading as `manual`. An invalid value, and autonomous not allowed, are board problems.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
@@ -216,8 +216,8 @@ Also:
 
 ### Deferring a check
 
-- A check may be deferred only when it **can't be run in the current environment** (it needs an unavailable tool, service, session or person). A failing or slow check is never deferred.
-- Move it to a named follow-up item: an existing one covering it, or a new one made with new-item.
+- A check may be deferred only when it **can't run in the current environment** (it needs an unavailable tool, service, session or person). A failing or slow check is never deferred.
+- Move it to a named follow-up item: one covering it, or a new one from new-item.
 - Any other pending check keeps the item open.
 
 ## Context
@@ -229,6 +229,7 @@ Also:
 - **Inbox triage due:** the inbox holds at least **10** entries, or an entry has an `on:` date older than **14** days. Entries kept within the last **30** days (`kept:` date) count toward neither; undated ones count only toward the entry count. The board flags it *(provisional)*.
 - **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
 - **Sessions:** a session silent for **30** minutes is stale, with its claims (claim TTL); a tool call refreshes its beat at most every **60** seconds (beat interval); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips locked writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes unlocked (end lock wait); stale presence and taken handoffs are pruned after **1** day (pruning) *(provisional)*.
+- **Slots:** a launched slot must list within **30** seconds (launch wait), a renamed copy within **30** seconds (rename wait); a slot number gets **3** replacements (restart budget) per **60** minutes (restart window) *(provisional)*.
 - **Stalled agent run:** no report **30** minutes after its brief *(provisional)*.
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)* for what sessions load: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
@@ -240,7 +241,7 @@ Also:
 
 - **Scenario budget** ([testing.md](testing.md#skill-scenarios)): about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
 - **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs a test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
-- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress* in an item, else from the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
+- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress*, else the diff and its description. Weakening or deleting an assertion outside these cases is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
@@ -283,9 +284,9 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 
 Calibrate provisional numbers from completed items, not intuition.
 
-**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or whenever the same re-size trigger has fired 3 times. Skills that see either suggest calibrating, never do it. The only other calibration, a [size cap raise](#context), doesn't restart the clock.
+**When:** after 20 items have reached `done` since the last calibration *and* at least 14 days have passed *(provisional)*, or when the same re-size trigger has fired 3 times. Skills seeing either suggest calibrating, never do it. The only other calibration, a [size cap raise](#context), doesn't restart the clock.
 
-**How:** record approved changes below, describing the evidence, not citing item ids (the workspace isn't public). Definitions without a number are recalibrated the same way when evidence shows they misclassify work.
+**How:** record approved changes below with the evidence, not item ids (the workspace isn't public). Definitions without a number are recalibrated likewise when evidence shows they misclassify work.
 
 ### Calibration history
 

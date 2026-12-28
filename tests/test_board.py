@@ -1915,6 +1915,62 @@ class BacklogStarts(unittest.TestCase):
         self.assertEqual(run(), (0, ""))
 
 
+class RunSlots(unittest.TestCase):
+    NOW, setUp, item, claim = BacklogStarts.NOW, BacklogStarts.setUp, BacklogStarts.item, BacklogStarts.claim
+    GRANT = {"id": "g", "start": "2026-12-15 10:00", "projects": ["p"], "log": []}
+
+    def slots(self, **rows):
+        (self.ws / "slots.json").write_text(json.dumps({"rows": {sid: {"grant": "g", "replaced": False, **r}
+                                                                 for sid, r in rows.items()},
+                                                        "relaunches": {}, "renames": "on"}))
+
+    def stop(self):
+        items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
+        return board.run_stop(self.ws, self.GRANT, items, self.NOW, self.criteria, me="a")
+
+    def test_run_stop_silent_while_another_slot_holds_the_last_item(self):
+        self.item("001", status="active")
+        self.claim("b", "p/001")
+        fired = "no active item waiting on Claude"
+        self.assertEqual(self.stop(), fired)
+        self.slots(b={"item": "p/001"})
+        self.assertIsNone(self.stop())
+        self.slots(b={"item": None})
+        self.assertIsNone(self.stop())
+        for rows in ({"b": {"item": "p/001", "replaced": True}}, {"b": {"item": "p/001", "grant": "old"}}):
+            with self.subTest(rows=rows):
+                self.slots(**rows)
+                self.assertEqual(self.stop(), fired)
+        (self.ws / "slots.json").write_text("{")
+        self.assertEqual(self.stop(), fired)
+
+    def test_run_stop_silent_while_a_slot_is_assigned_the_item(self):
+        self.item("001", status="active")
+        self.claim("x", "p/001")
+        self.slots(c={"item": "p/001"})
+        self.assertIsNone(self.stop())
+
+    def test_next_start_unchanged_by_slots(self):
+        self.item("001")
+        self.item("002")
+        self.claim("b", "p/001")
+        self.slots(b={"item": "p/001"})
+        items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
+        self.assertEqual(board.backlog_next(self.ws, self.GRANT, items, self.criteria, me="a", now=self.NOW)["id"],
+                         "002")
+
+    def test_run_stop_cli_reads_the_grants_slots(self):
+        self.item("001", status="active")
+        (self.ws / "grants").mkdir()
+        start = board.datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        (self.ws / "grants/g.md").write_text(f"# Grant\n\n## Start\n{start}\n\n## Projects\n- p\n")
+        self.claim("b", "p/001", now=board.datetime.datetime.now())
+        self.slots(b={"item": "p/001"})
+        done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                               "--run-stop", "--session", "a"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+
 class Leftovers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

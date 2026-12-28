@@ -59,6 +59,9 @@ Set `## Mode` in `workspace/projects/<project>/project.md` to `supervised` (the 
 ### Let Claude keep working without you
 Say so, for example "keep working until you're blocked". hq proposes a [grant](criteria.md#operating-modes) covering projects with `Autonomy allowed: yes`. Once you confirm, it works through their active items, then starts backlog items with no risk area, up to a cap, parking questions for you until the run stops. Say so to end it early.
 
+### Run several items at once in background slots
+Under a grant, `/hq slots <n> [project]`: hq launches `n` [slots](process.md#parallel-sessions), background sessions that each run one item, and gives each its next item as it finishes one. `/hq slots` shows the table (outside a session: `python3 -I scripts/slots.py table`); `/hq slots stop <name|all>` stops them. Their parked questions are asked at the run's stop, as without slots.
+
 ### Change something after you approved it
 Run the phase again, for example `/define <project> <NNN>`, and say what to change. It [reopens](criteria.md#phase-state) the phase and asks you to approve again ([operating modes](#choose-how-independently-claude-works)).
 

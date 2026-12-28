@@ -504,7 +504,7 @@ class Cli(Workspace):
         self.assertEqual(self.file.read_text(), "")
 
     def test_default_workspace(self):
-        self.add()
+        self.add(now=datetime.datetime.now(datetime.timezone.utc))
         out = io.StringIO()
         with mock.patch.object(board, "find_workspace", return_value=self.ws), contextlib.redirect_stdout(out):
             self.assertEqual(records.main(["read", "--registry", str(REGISTRY)]), 0)
