@@ -25,6 +25,38 @@ def setUpModule():
     unittest.addModuleCleanup(tmp.cleanup)
 
 
+class ItemFile(unittest.TestCase):
+    FIELDS = 'id: "001"\ntitle: T\nkind: task\nstatus: active\nphase: deliver\nsize: S'
+
+    def parse(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "item.md"
+            path.write_text(text)
+            return board.parse_item(path)
+
+    def test_closing_line_must_end_with_a_newline(self):
+        self.assertEqual(self.parse(f"---\n{self.FIELDS}\n---\n")[0]["id"], "001")
+        for close in ("---", "--- x\n"):
+            with self.subTest(close=close), self.assertRaisesRegex(ValueError, "no frontmatter"):
+                self.parse(f"---\n{self.FIELDS}\n{close}")
+
+    def test_quotes_comments_and_empty_values(self):
+        meta = self.parse(f"---\n{self.FIELDS}\na: \"x # y\" # z\nb: x # y\nc: x#y\nd:\ne: # y\nf: 'x'\n"
+                          "g: h: i\n  j-k : l\nno colon\n---\n")[0]
+        self.assertEqual({k: meta[k] for k in meta if k not in ("id", "title", "kind", "status", "phase", "size")},
+                         {"a": "x # y", "b": "x", "c": "x#y", "d": "", "e": "# y", "f": "'x'", "g": "h: i", "j-k": "l"})
+
+    def test_log_joins_repeated_and_trailing_space_headings(self):
+        log = self.parse(f"---\n{self.FIELDS}\n---\n- 2026-01-01: before\n## Log\n- 2026-01-02: a\n## Other\n"
+                         "- 2026-01-03: other\n## Log  \n- 2026-01-04: b\n### Log\n- 2026-01-05: c\n"
+                         "## Logs\n- 2026-01-06: logs\n")[1]
+        self.assertEqual(log, [("2026-01-02", "a"), ("2026-01-04", "b"), ("2026-01-05", "c")])
+
+    def test_log_reads_through_comments(self):
+        log = self.parse(f"---\n{self.FIELDS}\n---\n<!--\n## Log\n- 2026-01-01: a\n-->\n- 2026-01-02: b\n")[1]
+        self.assertEqual(log, [("2026-01-01", "a"), ("2026-01-02", "b")])
+
+
 class NextActionTable(unittest.TestCase):
     """One case per row of docs/process.md#next-action, plus edge cases."""
 
@@ -331,6 +363,19 @@ class StaleProjects(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertTrue(problems[0].startswith("projects/bad/project.md: "))
             self.assertIn("Problem: projects/bad/project.md: ", board.render([], problems, 0, []))
+
+    def test_none_yet_read_from_the_first_repos_section_before_comments_go(self):
+        for body, flagged in (("## Repos\nNone yet\n<!-- a\nb -->\n## Repos\n- r: /r\n", False),
+                              ("## Repos\n- r: /r\n## Repos\nnone yet\n", True),
+                              ("## Repos \nnone yet\n", True),
+                              ("## Repos\n", True),
+                              ("## Repos\nnone yet\n<!--\n## Old\n-->\n", True)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
+                folder = pathlib.Path(tmp) / "projects/q"
+                folder.mkdir(parents=True)
+                (folder / "project.md").write_text(body)
+                self.assertEqual(board.stale_projects(pathlib.Path(tmp), self.TODAY, self.CRITERIA),
+                                 [("q", None)] if flagged else [])
 
     def test_line_rendered_after_stale_items(self):
         later = self.TODAY + board.datetime.timedelta(days=31)
@@ -1009,6 +1054,16 @@ class DeliverPlan(unittest.TestCase):
                 self.assertEqual(self.plan(text), (None, None))
 
 
+    def test_first_exact_plan_heading_counts(self):
+        plan = lambda sha: f"\n- **Branch:** b, from main @ {sha}\n"
+        for text, base in ((f"## Plan{plan('aaaaaaa')}## Plan{plan('bbbbbbb')}", "aaaaaaa"),
+                           (f"## Plan {plan('aaaaaaa')}## Plan{plan('bbbbbbb')}", "bbbbbbb"),
+                           (f"<!--\n## Plan{plan('aaaaaaa')}-->\n## Plan{plan('bbbbbbb')}", "aaaaaaa"),
+                           ("## Plan", None)):
+            with self.subTest(text=text):
+                self.assertEqual(self.plan(text), (base, None))
+
+
 class Verdict(unittest.TestCase):
     def test_hex_sha_only(self):
         m = board.VERDICT.match("review: failed: 1 blocking @ce61346 · coverage 28/28")
@@ -1191,6 +1246,16 @@ class StaleMemory(unittest.TestCase):
 
     def stale(self, criteria=None, problems=None):
         return board.stale_memory(self.folder, self.TODAY, criteria or self.criteria, problems)
+
+    def test_meta_closing_line(self):
+        for close, meta in (("---\n", {"type": "project"}), ("---", {"type": "project"}), ("--- x\n", {}), ("---x", {})):
+            with self.subTest(close=close):
+                self.assertEqual(board.memory_meta(f"---\nmetadata:\n  type: project\n{close}"), meta)
+
+    def test_meta_reads_only_keys_indented_under_metadata(self):
+        self.assertEqual(board.memory_meta("---\ntype: a\nother:\n  type: b\nmetadata:\n  type: \"c\"\n\tmodified: 'd' # e\n"
+                                           "  empty:\nlast: x\n  type: f\n---\n"),
+                         {"type": "c", "modified": "d' # e", "empty": ""})
 
     def test_past_and_under_threshold(self):
         self.memory("old.md", modified="2026-11-13T10:00:00Z")
@@ -1405,6 +1470,15 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(self.expect("supervised", "manual", "manual", problems=1),
                          ["projects/p/project.md: mode autonomous without `Autonomy allowed: yes`; counts as supervised"])
 
+    def test_mode_ignores_commented_headings_and_later_sections(self):
+        for body in ("## Mode\n<!--\n## Mode\nsupervised\n-->\nautonomous\nAutonomy allowed: yes\n",
+                     "<!--\n## Mode\nsupervised\n-->\n## Mode\nautonomous\nAutonomy allowed: yes\n## Mode\nsupervised\n",
+                     "## Mode \nsupervised\n## Mode\nautonomous\nAutonomy allowed: yes\n"):
+            with self.subTest(body=body):
+                (self.ws / "projects/p").mkdir(parents=True, exist_ok=True)
+                (self.ws / "projects/p/project.md").write_text(body)
+                self.expect("autonomous", "auto", "auto", allowed=True)
+
     def test_grant_covering_project(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
         self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
@@ -1471,6 +1545,11 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(grant["log"], [("2026-12-15 10:30", "p/001", "advanced"), ("2026-12-15 11:00", "p/002", "parked")])
         self.grant("b", "2026-12-15 11:00", ["p"])
         self.assertEqual((board.grants(self.ws)[0]["waives"], board.grants(self.ws)[0]["log"]), (False, []))
+
+    def test_grant_ignores_commented_headings_and_endings(self):
+        self.grant("a", "2026-12-15 10:00", ["p"], words="go\n<!--\n## Start\n2020-01-01 00:00\nended: 2020-01-01 00:00: x\n-->\non")
+        grant = board.grants(self.ws)[0]
+        self.assertEqual((grant["words"], grant["start"]), ("go on", "2026-12-15 10:00"))
 
     def test_several_active_grants(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -2043,6 +2122,15 @@ class Leftovers(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             board.main()
         self.assertEqual(json.loads(out.getvalue())["leftovers"], [{"kind": k, "name": n} for k, n in found])
+
+    def test_repos_come_from_the_first_exact_repos_heading(self):
+        line = f"- r: {self.repo()}, remote x\n"
+        found = [("branch", "r:feat/merged")]
+        for text, expected in ((f"## Repos\n{line}## Repos\nnone yet\n", found), (f"## Repos\nnone yet\n## Repos\n{line}", []),
+                               (f"## Repos \n{line}", []), (f"<!--\n## Repos\n{line}-->\n", found)):
+            with self.subTest(text=text):
+                (self.ws / "projects/p/project.md").write_text(text)
+                self.assertEqual(board.leftovers(self.ws), expected)
 
     def test_default_main_without_origin_head_and_no_origin_skipped(self):
         clone = self.repo()

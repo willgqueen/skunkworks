@@ -56,7 +56,7 @@ The caps' sources: CLAUDE.md's and SKILL.md's from vendor guidance; the descript
 
 ## Adding or changing a script
 
-Scripts live in `scripts/`. They use python3 and the standard library only, and are run with `python3 -I`. A script that implements a rule from process.md or criteria.md cites the section it implements, and changes to that rule update the script in the same change.
+Scripts live in `scripts/`. They use python3 and the standard library only, and are run with `python3 -I`. Helpers that several scripts share, such as the frontmatter and section readers, go in `scripts/common.py`, which imports no other script. A script that implements a rule from process.md or criteria.md cites the section it implements, and changes to that rule update the script in the same change.
 
 ## Recording the change
 

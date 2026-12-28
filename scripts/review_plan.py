@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 
 class PlanError(Exception):
     pass
@@ -33,8 +34,7 @@ def rules(docs):
     m_line = re.search(r"^\s*- M: \w+ finders: (.+)$", criteria, re.M)
     model = re.search(r"\*\*Model policy:\*\*.*?passes `model: (\w+)`", criteria)
     generated = board.generated_files(docs / "criteria.md")
-    dims = re.search(r"^## Dimensions\n(.*?)(?=^## |\Z)", rubric, re.S | re.M)
-    dims = re.findall(r"^### (.+)$", dims.group(1), re.M) if dims else []
+    dims = re.findall(r"^### (.+)$", common.section(rubric, "Dimensions") or "", re.M)
     missing = [name for name, v in (("the S file cap", cap), ("the M finder groups", m_line),
                                     ("the model policy", model), ("the generated files", generated)) if not v]
     if missing:

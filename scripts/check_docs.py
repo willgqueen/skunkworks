@@ -11,6 +11,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import common  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -65,8 +68,8 @@ def check_coverage(root=ROOT):
 
 
 def frontmatter(path):
-    m = re.match(r"---\n(.*?)\n---", path.read_text(), re.S)
-    return dict(re.findall(r"^(\w+):\s*(.*?)\s*$", m[1] if m else "", re.M))
+    block, _ = common.frontmatter(path.read_text(), close="")
+    return dict(re.findall(r"^(\w+):\s*(.*?)\s*$", block or "", re.M))
 
 
 def check_roster(root=ROOT):
@@ -97,10 +100,10 @@ CALL = rf"\bthe ({NAME}) skill|\bthrough ({NAME}(?:(?:, or |, | or | and ){NAME}
 
 def check_calls(root=ROOT):
     problems = []
-    sections = dict(re.findall(r"^## ([\w-]+)\n(.*?)(?=^## |\Z)", (root / "docs/skills.md").read_text(), re.M | re.S))
+    sections = dict(common.sections((root / "docs/skills.md").read_text()))
     skills = {p.parent.name: p for p in (root / ".claude/skills").glob("*/SKILL.md")}
     for name, path in sorted(skills.items()):
-        body = re.sub(r"\A---\n.*?\n---\n", "", path.read_text(), flags=re.S)
+        _, body = common.frontmatter(path.read_text())
         found = {n for m in re.findall(CALL, body) for n in re.findall(r"\*\*([\w-]+)\*\*", "".join(m))}
         calls = {n for n in found if n in skills and n != name}
         row = re.search(r"^\| \*\*Calls\*\* \|(.*)\|$", sections.get(name, ""), re.M)

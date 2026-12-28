@@ -178,6 +178,19 @@ class Plan(unittest.TestCase):
             review_plan.plan(docs)
 
 
+class Dimensions(unittest.TestCase):
+    def test_read_from_the_first_exact_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = pathlib.Path(tmp)
+            (docs / "criteria.md").write_text((DOCS / "criteria.md").read_text())
+            for text, dims in (("## Dimensions\n### A\n## Dimensions\n### B\n", ["a"]),
+                               ("## Dimensions \n### A\n## Dimensions\n### B\n", ["b"]),
+                               ("<!--\n## Dimensions\n### A\n-->\n### B\n", ["a", "b"])):
+                with self.subTest(text=text):
+                    (docs / "review-rubric.md").write_text(text)
+                    self.assertEqual(review_plan.rules(docs)[1]["L"], dims)
+
+
 class RealCriteria(unittest.TestCase):
     def test_reads_rules_from_real_docs(self):
         cap, groups, generated, model = review_plan.rules(DOCS)

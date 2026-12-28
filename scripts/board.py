@@ -31,6 +31,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import common  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
 PHASE_EVENT = re.compile(r"^(discover|define|develop|deliver) (drafted|revised|reopened|approved|auto-approved|waived)\b")
@@ -61,28 +64,18 @@ def phases_for(kind, size):
 
 def parse_item(path):
     text = path.read_text()
-    match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-    if not match:
+    block, _ = common.frontmatter(text)
+    if block is None:
         raise ValueError("no frontmatter")
     meta = {}
-    for line in match.group(1).splitlines():
-        key, sep, value = line.partition(":")
-        if sep:
-            value = value.strip()
-            quoted = re.match(r'^"([^"]*)"', value)
-            meta[key.strip()] = quoted.group(1) if quoted else re.split(r"\s#", value, 1)[0].strip()
+    for key, value in common.fields(block):
+        quoted = re.match(r'^"([^"]*)"', value)
+        meta[key.strip()] = quoted.group(1) if quoted else re.split(r"\s#", value, 1)[0].strip()
     for key in ("id", "title", "kind", "status", "phase", "size"):
         if not meta.get(key):
             raise ValueError(f"missing {key}")
-    log = []
-    in_log = False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            in_log = line.strip() == "## Log"
-            continue
-        m = LOG_LINE.match(line) if in_log else None
-        if m:
-            log.append((m.group(1), m.group(2)))
+    log = [m.groups() for name, body in common.sections(text) if name.rstrip() == "Log"
+           for line in body.splitlines() if (m := LOG_LINE.match(line))]
     return meta, log
 
 
@@ -320,17 +313,13 @@ def memory_dir(root, config=None):
 
 def memory_meta(text):
     """The `metadata:` block of a memory file's frontmatter."""
-    m = re.match(r"^---\n(.*?)\n---(?:\n|\Z)", text, re.S)
-    meta, block = {}, None
-    for line in m.group(1).splitlines() if m else []:
-        key, sep, value = line.partition(":")
-        if not sep:
-            continue
-        if line[:1] in (" ", "\t"):
-            if block == "metadata":
-                meta[key.strip()] = value.strip().strip("\"'")
+    meta, parent = {}, None
+    for key, value in common.fields(common.frontmatter(text, r"(?:\n|\Z)")[0] or ""):
+        if key[:1] in (" ", "\t"):
+            if parent == "metadata":
+                meta[key.strip()] = value.strip("\"'")
         else:
-            block = key.strip()
+            parent = key.strip()
     return meta
 
 
@@ -387,8 +376,7 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
             if problems is not None:
                 problems.append(f"{path.relative_to(workspace)}: {err}")
             continue
-        repos = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-        if repos and re.sub(r"<!--.*?-->", "", repos.group(1), flags=re.S).strip().casefold() == "none yet":
+        if common.strip_comments(common.section(text, "Repos") or "").strip().casefold() == "none yet":
             continue
         m = re.search(r"^_Last refreshed: (\d{4}-\d{2}-\d{2})_", text, re.M)
         try:
@@ -404,8 +392,8 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
 
 def section(text, name):
     """The non-blank lines of a `## <name>` section, comments removed, or None if there's no such section."""
-    m = re.search(rf"^## {re.escape(name)}\n(.*?)(?=^## |\Z)", re.sub(r"<!--.*?-->", "", text, flags=re.S), re.S | re.M)
-    return [line.strip() for line in m.group(1).splitlines() if line.strip()] if m else None
+    body = common.section(common.strip_comments(text), name)
+    return None if body is None else [line.strip() for line in body.splitlines() if line.strip()]
 
 
 def grants(workspace, include_ended=False):
@@ -416,7 +404,7 @@ def grants(workspace, include_ended=False):
     found = []
     for path in sorted((workspace / "grants").glob("*.md")):
         try:
-            text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.S)
+            text = common.strip_comments(path.read_text())
         except (UnicodeDecodeError, OSError):
             continue
         ended = re.search(r"^ended:\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})?:?\s*(.*)$", text, re.M)
@@ -526,8 +514,6 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
     own; all with no me."""
     if not me:
         return items
-    if str(ROOT / "scripts") not in sys.path:
-        sys.path.insert(0, str(ROOT / "scripts"))
     import sessions  # here, not at the top: sessions imports board
     taken = sessions.claimed_elsewhere(workspace, me, now) - set(own)
     return [i for i in items
@@ -537,8 +523,6 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
 def slot_items(workspace, grant):
     """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
     record."""
-    if str(ROOT / "scripts") not in sys.path:
-        sys.path.insert(0, str(ROOT / "scripts"))
     import sessions, slots  # here, not at the top: both import board
     try:
         rows = slots.load(workspace)["rows"]
@@ -662,8 +646,7 @@ def review_rounds(log):
 
 def plan_section(folder):
     path = folder / "deliver.md"
-    plan = re.search(r"^## Plan\n(.*?)(?=^## |\Z)", path.read_text() if path.exists() else "", re.S | re.M)
-    return plan.group(1) if plan else ""
+    return common.section(path.read_text() if path.exists() else "", "Plan") or ""
 
 
 def deliver_plan(folder):
@@ -739,10 +722,10 @@ def leftovers(workspace):
     repos = {}
     for path in sorted(workspace.glob("projects/*/project.md")):
         try:
-            section = re.search(r"^## Repos\n(.*?)(?=^## |\Z)", path.read_text(), re.S | re.M)
+            body = common.section(path.read_text(), "Repos") or ""
         except (UnicodeDecodeError, OSError):
             continue
-        for name, repo in re.findall(r"^- `?([^`:\s]+)`?: (/[^,\s]+)", section.group(1) if section else "", re.M):
+        for name, repo in re.findall(r"^- `?([^`:\s]+)`?: (/[^,\s]+)", body, re.M):
             repos.setdefault(repo, name)
     for repo, name in repos.items():
         found += [("branch", f"{name}:{b}") for b in merged_branches(repo) or [] if b not in branches]

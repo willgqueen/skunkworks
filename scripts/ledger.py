@@ -21,13 +21,9 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 
 ROOT = board.ROOT
-
-
-def section(text, name):
-    m = re.search(rf"^## {name}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    return m.group(1).strip() if m else ""
 
 
 def entries(workspace):
@@ -43,7 +39,7 @@ def entries(workspace):
         develop = (folder / "develop.md").read_text() if (folder / "develop.md").exists() else ""
         sha = r"`?[0-9a-f]{7,40}`?"
         tasks = {n: re.sub(rf"(?:\s+\({sha}(?:,\s*{sha})*\)|\s*\(story: [^)]*\))+$", "", t)
-                 for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", section(deliver, "Tasks"), re.M)}
+                 for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", (common.section(deliver, "Tasks") or "").strip(), re.M)}
         changes, notes, committed = [], [], {}
         for date, line in log:
             if m := re.match(r"task (\d+) committed (\S+)", line):
@@ -60,7 +56,8 @@ def entries(workspace):
         done = [d for d, l in log if board.is_done_line(l)]
         if not changes and meta["status"] == "done":
             # Items closed without per-task commit lines (bootstrap): one unlinked entry from the Outcome.
-            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith(("<!--", "#", "|"))]
+            outcome = [l for l in (common.section(deliver, "Outcome") or "").strip().splitlines()
+                       if l.strip() and not l.startswith(("<!--", "#", "|"))]
             changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
         if not changes:
             continue

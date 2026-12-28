@@ -14,6 +14,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import common  # noqa: E402
 from agent_log import ENVELOPE  # noqa: E402
 
 MODELS = re.compile(r"\b(opus|sonnet|haiku|fable)\b", re.I)
@@ -25,11 +26,8 @@ PHASES = {
 
 
 def frontmatter(path):
-    m = re.match(r"^---\n(.*?)\n---\n", path.read_text(), re.S)
-    if not m:
-        return {}
-    pairs = (line.split(":", 1) for line in m.group(1).splitlines() if ":" in line)
-    return {k.strip(): v.strip() for k, v in pairs if v.strip()}
+    block, _ = common.frontmatter(path.read_text())
+    return {k.strip(): v for k, v in common.fields(block or "") if v}
 
 
 def pattern(entry):
@@ -101,15 +99,10 @@ FANOUT = ("verifier", "reviewer", "researcher")
 OUTLINE = ("Objective", "Inputs", "Plan excerpts", "Boundaries", "Report format")
 
 
-def section(text, heading):
-    m = re.search(rf"^## {heading}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    return m.group(1) if m else None
-
-
 def contract(path):
     """A fan-out agent's `## You receive` names each outline part and its `## Report` each envelope field."""
     text, problems = path.read_text(), []
-    receive, report = section(text, "You receive"), section(text, "Report")
+    receive, report = common.section(text, "You receive"), common.section(text, "Report")
     if receive is None:
         problems.append(f"agent {path.stem}: no ## You receive section")
     else:
@@ -144,11 +137,10 @@ def lint(root=ROOT):
             line = full or short
             if not in_vocabulary(line, vocab):
                 problems.append(f"{name}: log line not in the vocabulary: {line}")
-    _, found, shared = (root / "docs/process.md").read_text().partition("\n## Phase skill steps\n")
-    if not found:
+    shared = common.section((root / "docs/process.md").read_text(), "Phase skill steps")
+    if shared is None:
         problems.append("process.md: no ## Phase skill steps section")
-    shared = shared.split("\n## ", 1)[0]
-    for full, short in LOGGED.findall(shared):
+    for full, short in LOGGED.findall(shared or ""):
         if not in_vocabulary(full or short, vocab):
             problems.append(f"process.md#phase-skill-steps: log line not in the vocabulary: {full or short}")
     for path in sorted((root / ".claude/agents").glob("*.md")):

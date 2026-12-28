@@ -29,6 +29,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 import reserve_id  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -45,9 +46,8 @@ REQUIRABLE = FIELDS[1:]
 
 def _table(path):
     """The Record kinds table's lines, header first, or None without the section."""
-    text = pathlib.Path(path or REGISTRY).read_text()
-    m = re.search(r"^## Record kinds\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    return [r.strip() for r in m.group(1).splitlines() if r.startswith("|")] if m else None
+    body = common.section(pathlib.Path(path or REGISTRY).read_text(), "Record kinds")
+    return None if body is None else [r.strip() for r in body.splitlines() if r.startswith("|")]
 
 
 def _cells(row):

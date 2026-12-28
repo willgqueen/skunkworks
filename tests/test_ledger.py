@@ -53,6 +53,30 @@ class Ledger(unittest.TestCase):
                 self.assertIn("- 2026-10-02 T (abc1234)\n", out)
                 self.assertNotIn("story:", out)
 
+    def changes(self, deliver, status="active", log=("task 1 committed abc1234",)):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp) / "projects/p/items/001-x"
+            folder.mkdir(parents=True)
+            (folder / "item.md").write_text(item_md("001", status, log))
+            (folder / "deliver.md").write_text(deliver)
+            return [summary for summary, _ in ledger.entries(pathlib.Path(tmp))[0]["changes"]]
+
+    def test_tasks_read_from_the_first_exact_heading(self):
+        for deliver, summary in (("## Tasks\n- [x] 1. A\n## Tasks\n- [x] 1. B\n", "A"),
+                                 ("## Tasks \n- [x] 1. A\n## Tasks\n- [x] 1. B\n", "B"),
+                                 ("<!--\n## Tasks\n- [x] 1. A\n-->\n", "A"),
+                                 ("## Tasks\n\n  - [x] 1. A\n", "A"),
+                                 ("## Tasks", "Task 1")):
+            with self.subTest(deliver=deliver):
+                self.assertEqual(self.changes(deliver), [summary])
+
+    def test_outcome_read_from_the_first_exact_heading(self):
+        for deliver, summary in (("## Outcome\nA.\n## Outcome\nB.\n", "A."), ("## Outcome \nA.\n## Outcome\nB.\n", "B."),
+                                 ("## Outcome\n\n  A.\n", "A."), ("## Outcome\n<!-- c -->\nA.\n", "A."),
+                                 ("## Outcome\n", "Done")):
+            with self.subTest(deliver=deliver):
+                self.assertEqual(self.changes(deliver, "done", ("done",)), [summary])
+
     def test_recommitted_task_is_one_entry(self):
         # 52bc91d is logged twice and shown once.
         self.assertEqual(self.items["045"]["changes"], [
