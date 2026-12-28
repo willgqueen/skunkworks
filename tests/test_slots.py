@@ -334,8 +334,8 @@ class Picks(SlotsCase):
     def plan(self, n, project="skunkworks", now=None):
         return slots.plan(self.ws, "hq", project, n, now or self.NOW, self.criteria)
 
-    def assign(self, target, sid="hq"):
-        return slots.assign(self.ws, sid, target, self.NOW, self.criteria)
+    def assign(self, target, sid="hq", now=None):
+        return slots.assign(self.ws, sid, target, now or self.NOW, self.criteria)
 
 
 class Plan(Picks):
@@ -382,6 +382,16 @@ class Plan(Picks):
         self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=12)),
                          ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
 
+    def test_no_item_under_a_lapsed_grant(self):
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=10, minutes=59)),
+                         ["skunkworks/001 active sk-1 · 001 develop", "skunkworks/002 proposed sk-2 · 002 discover"])
+        lapsed = self.NOW + datetime.timedelta(hours=11)
+        self.assertEqual(self.plan(2, now=lapsed),
+                         ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
+        self.assertEqual(self.plan(2, project="elsewhere", now=lapsed), ["only 0 of 2: elsewhere isn't in grant g"])
+
     def test_cli_is_read_only_and_needs_the_active_grant(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                    "hq (hq one)")
@@ -406,6 +416,13 @@ class Next(Picks):
         self.assertEqual(self.plan(1), ["only 0 of 1: no other item in skunkworks waits on Claude or can start"])
         self.assertIsNone(self.assign("a"))
         self.assertEqual(self.record()["rows"], {"a": row(item=None), "b": row(number=2, item="skunkworks/001")})
+
+    def test_none_under_a_lapsed_grant(self):
+        self.item("001")
+        self.item("002", status="proposed", phase="discover")
+        self.record({"a": row()})
+        self.assertIsNone(self.assign("a", now=self.NOW + datetime.timedelta(hours=11)))
+        self.assertEqual(self.record()["rows"], {"a": row(item=None)})
 
     def test_cli_prints_the_line_or_none_and_is_owner_only(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
@@ -531,8 +548,8 @@ class Slots(Picks):
         return {p.name: p.read_bytes() for p in [slots.path(self.ws), *self.ws.glob("sessions/*.json")]
                 } | {"records": [r["text"] for r in sessions.notices(self.ws, None, self.NOW, full=True)]}
 
-    def check(self, listing):
-        return slots.check(self.ws, listing, self.NOW, self.criteria)
+    def check(self, listing, now=None):
+        return slots.check(self.ws, listing, now or self.NOW, self.criteria)
 
     def ago(self, minutes):
         return (self.NOW - datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).isoformat()
@@ -597,6 +614,24 @@ class Check(Slots):
                             {"skunkworks/1": times + old, "skunkworks/2": [self.ago(1)] * 3,
                              "other/1": [self.ago(1)] * 3})
                 self.assertEqual(self.check([{"sessionId": "a", "state": "failed"}]), ["remove a", last])
+
+    def test_a_lapsed_grant_releases_and_drops_under_and_at_the_budget(self):
+        self.item("001")
+        self.hold("a", "skunkworks/001")
+        now = self.NOW + datetime.timedelta(hours=11)
+        for times, live in (([], "replace a skunkworks/001"),
+                            ([self.ago(-659)] * 3, "escalate a skunkworks/001 unlisted")):
+            with self.subTest(live=live):
+                self.record({"a": row(item="skunkworks/001")}, {"skunkworks/1": times})
+                self.assertEqual(self.check([], now - datetime.timedelta(minutes=1)), ["remove a", live])
+                self.assertEqual(self.check([], now), ["remove a", "release a skunkworks/001", "drop a"])
+
+    def test_an_ended_grant_past_the_time_limit_isnt_lapsed(self):
+        self.item("001")
+        self.record({"a": row(item="skunkworks/001")})
+        self.end_grant()
+        self.assertEqual(self.check([], self.NOW + datetime.timedelta(hours=11)),
+                         ["remove a", "replace a skunkworks/001"])
 
     def test_another_runs_attempts_dont_count(self):
         self.item("001")

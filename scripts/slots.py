@@ -16,8 +16,8 @@ Usage:
     python3 -I scripts/slots.py plan <project> <n>
         prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`, by
         docs/criteria.md's Carry-on start rule (board.py --next-start's), less items another fresh session claims or
-        the record assigns, the plan's own proposed picks counted against the starts cap; with fewer than n, then
-        `only <k> of <n>: <reason>`
+        the record assigns, the plan's own proposed picks counted against the starts cap; none under a lapsed grant;
+        with fewer than n, then `only <k> of <n>: <reason>`
     python3 -I scripts/slots.py next <sid>
         assigns the slot the pick plan would print first, printing its line, else prints `none` and clears its item
     python3 -I scripts/slots.py drop <sid>
@@ -30,11 +30,11 @@ Usage:
         prints this session's row's owner, `<id> <name or id>`; exit 1 without a row
     python3 -I scripts/slots.py check
         per dead slot of those table shows (listed `failed` or `stopped`, or unlisted once listed), by its record
-        row: `remove <sid>`; then, for an ending or itemless row, `release <sid> <scope>` per scope its session files
-        hold and `drop <sid>`; for an item another fresh session holds, `drop <sid>`; for an item no longer waiting
-        on Claude (board items), the releases and `drop <sid>`; else `replace <sid> <item>`, or `escalate <sid>
-        <item> <last state>` once the number's attempts in the restart window reach the restart budget. Exit 2 when
-        the listing fails. Needs no session id
+        row: `remove <sid>`; then, for an ending or itemless row, or any row under a lapsed grant, `release <sid>
+        <scope>` per scope its session files hold and `drop <sid>`; for an item another fresh session holds, `drop
+        <sid>`; for an item no longer waiting on Claude (board items), the releases and `drop <sid>`; else `replace
+        <sid> <item>`, or `escalate <sid> <item> <last state>` once the number's attempts in the restart window
+        reach the restart budget. Exit 2 when the listing fails. Needs no session id
     python3 -I scripts/slots.py rename <sid> <project>/<id>
         for a listed slot not `failed` or `stopped`, the item its row's: `claude --resume <sid> --bg --name <new>
         --permission-mode auto "/hq slot <item>"`, <new> the slot's name for the item's phase, then waits up to the
@@ -251,14 +251,16 @@ def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITE
     """Up to n of the project's items by Carry-on's start rule, less those the record assigns, and why fewer."""
     if project not in live["projects"]:
         return [], f"{project} isn't in grant {live['id']}"
+    if lapsed := board.lapse(live, now, criteria_path):
+        return [], f"the grant has lapsed ({lapsed})"
     taken = {r["item"] for r in record["rows"].values()}
     left = [i for i in board.unclaimed(workspace, board.collect(workspace, criteria_path=criteria_path)[0], me, now)
             if i["project"] == project and ref(i) not in taken]
     out = [i for i in left if i["status"] == "active" and i["waiting_on"] == "claude"][:n]
     while len(out) < n:
         starts = [("", ref(i), "started") for i in out if i["status"] == "proposed"]
-        found = not board.lapsed(live, now, criteria_path) and board.backlog_next(
-            workspace, {**live, "log": live["log"] + starts}, [i for i in left if i not in out], criteria_path)
+        found = board.backlog_next(workspace, {**live, "log": live["log"] + starts},
+                                   [i for i in left if i not in out], criteria_path)
         if not found:
             break
         out.append(found)
@@ -266,8 +268,6 @@ def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITE
         return out, None
     cap = board.run_caps(criteria_path)[1]
     started = [e for *_, e in live["log"]].count("started") + sum(i["status"] == "proposed" for i in out)
-    if lapsed := board.lapse(live, now, criteria_path):
-        return out, f"the grant has lapsed ({lapsed})"
     return out, f"the starts cap ({cap}) is reached" if started >= cap else \
         f"no other item in {project} waits on Claude or can start"
 
@@ -465,6 +465,7 @@ def check(workspace, listing, now=None, criteria_path=CRITERIA):
     """What hq does with each dead slot, one action per line."""
     record = load(workspace)
     rows, agents = shown(record, listing)
+    lapsed = any(board.lapsed(g, now, criteria_path) for g in board.grants(workspace)[:1])
     now, limits = sessions._utc(now), numbers(criteria_path)
     everyone = sessions.read(workspace, now)
     items = {ref(i): i for i in board.collect(workspace, criteria_path=criteria_path)[0]}
@@ -477,7 +478,7 @@ def check(workspace, listing, now=None, criteria_path=CRITERIA):
         held = next((sessions._scopes(s) for s in everyone if s["id"] == sid), [])
         release = [f"release {sid} {scope}" for scope in held] + [f"drop {sid}"]
         out.append(f"remove {sid}")
-        if r["ending"] or not r["item"]:
+        if lapsed or r["ending"] or not r["item"]:
             out += release
         elif any(s["id"] != sid and not s["stale"] and sessions._holds(s, r["item"]) for s in everyone):
             out.append(f"drop {sid}")
