@@ -946,9 +946,17 @@ class Stop(Slots):
         self.item("156")
         self.hold("b")
         self.assertIsNone(self.assign("a"))
+        self.hold("b", "skunkworks/156")
         with self.assertRaises(ValueError):
             self.stop("b", listing=lambda: [{"sessionId": "b", "state": "blocked"}])
-        self.assertEqual(self.assign("a"), "skunkworks/156 active sk-1 · 156 develop")
+        self.assertIsNone(self.assign("a"))
+        rows, offered = self.record()["rows"], "skunkworks/156 active sk-1 · 156 develop"
+        with self.subTest("stale"):
+            self.assertEqual(self.assign("a", now=self.NOW + datetime.timedelta(minutes=26)), offered)
+        with self.subTest("released"):
+            self.record(rows)
+            sessions.release_holder("hq", "b", "skunkworks/156", now=self.NOW, workspace=self.ws)
+            self.assertEqual(self.assign("a"), offered)
 
     def test_an_unreadable_listing_or_a_dead_state_counts_as_stopped(self):
         for listing in (None, [{"sessionId": "a", "state": "failed"}], [{"sessionId": "a", "state": "stopped"}]):
