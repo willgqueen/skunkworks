@@ -1,6 +1,7 @@
 """PreToolUse hook on agent launches (docs/agents.md#reminders-on-agent-launches).
 
-Reads the payload on stdin; denies model-policy slips and prints other notes as additionalContext reminders.
+Reads the payload on stdin; denies the DENIED agents and model-policy slips,
+and prints other notes as additionalContext reminders.
 Subagent calls, and any error, give no output and exit 0.
 """
 import json
@@ -18,6 +19,8 @@ except Exception:
 
 POLICY = "docs/criteria.md#agents-and-parallelism"
 MODEL_NOTE = "Model policy"
+DENIED_NOTE = "Denied agent"
+DENIED = ("general-purpose", "fork", "claude")
 
 
 def custom_agents(root=ROOT):
@@ -65,6 +68,9 @@ def advice(data, workspace, home):
     args = data.get("tool_input") or {}
     kind, model, prompt = (str(args.get(k) or "") for k in ("subagent_type", "model", "prompt"))
     kind = kind or "general-purpose"
+    if kind in DENIED:
+        return [f"{DENIED_NOTE} ({POLICY}): {kind} (general-purpose when no type is named) is never launched here; "
+                "pick an agent from docs/agents.md#roster."]
     custom = custom_agents()
     notes = []
     if kind in custom and custom[kind] != "opus" and model != "opus":
@@ -78,9 +84,9 @@ def advice(data, workspace, home):
 
 
 def split(notes):
-    """(the model-policy note or None, the other notes)."""
-    model = [n for n in notes if n.startswith(MODEL_NOTE)]
-    return (model[0] if model else None), [n for n in notes if not n.startswith(MODEL_NOTE)]
+    """(the denial note or None, the other notes)."""
+    denials = [n for n in notes if n.startswith((DENIED_NOTE, MODEL_NOTE))]
+    return (denials[0] if denials else None), [n for n in notes if n not in denials]
 
 
 def main():
@@ -89,10 +95,10 @@ def main():
     data = json.loads(sys.stdin.read())
     if not isinstance(data, dict) or data.get("agent_id"):
         return
-    model, rest = split(advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~")))
+    denial, rest = split(advice(data, board.find_workspace(board.ROOT), os.path.expanduser("~")))
     out = {"hookEventName": "PreToolUse"}
-    if model:
-        out.update(permissionDecision="deny", permissionDecisionReason=model)
+    if denial:
+        out.update(permissionDecision="deny", permissionDecisionReason=denial)
     if rest:
         out["additionalContext"] = "\n".join(rest)
     if len(out) > 1:

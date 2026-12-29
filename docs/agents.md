@@ -101,10 +101,15 @@ Notices are one-line posts on an item, a project or `all` ([who posts which](pro
 ## Reminders on agent launches
 
 [`.claude/hooks/agent_advice.py`](../.claude/hooks/agent_advice.py) is a separate PreToolUse hook on `Agent|Task` (older builds name the tool `Task`). It ignores subagent calls. It resolves the item from an item folder in the prompt (`projects/<project>/items/<NNN>-`) or from the worktree path (`workspace/worktrees/<repo>/<branch>`) in an open item's deliver.md *Plan*. It checks:
+- **Agent type (denied):** general-purpose, fork and `claude`, and a launch naming no type (it counts as general-purpose). The reason names the type and points to the [roster](#roster).
 - **Model policy (denied):** a custom agent whose default isn't opus, started without `model: opus` for an L or risk-area item ([criteria.md](criteria.md#agents-and-parallelism)). The reason names the item and says to pass `model: opus`; the main session relaunches.
 - **Roster rule (reminded, as `additionalContext`):** an agent that isn't a custom agent, a `built-in` row above, or a user-scope agent in `~/.claude/agents/`.
 
 Any error gives no output (fails open).
+
+[`.claude/settings.json`](../.claude/settings.json) backs this up:
+- **Denied agents:** `permissions.deny` holds `Agent(<type>)` for the same three types, so Claude Code itself refuses Claude's launches of them. A test keeps the rules equal to the hook's `DENIED`; change both together.
+- **Nesting:** `env` sets `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` to `"1"`, so only the main session starts agents. The [guard](#safety-subagents-cant-act-outward) also refuses `Agent` and `Task` to subagents.
 
 Deny tested interactively: 2026-12-17, Claude Code 2.1.341, slipped launches denied twice (this build runs every agent in the background), relaunch with `model: opus` started.
 

@@ -1,7 +1,15 @@
 {
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
   "permissions": {
     "additionalDirectories": [
       "../"
+    ],
+    "deny": [
+      "Agent(general-purpose)",
+      "Agent(fork)",
+      "Agent(claude)"
     ]
   },
   "statusLine": {
