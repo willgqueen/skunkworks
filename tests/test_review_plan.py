@@ -1,41 +1,30 @@
 import contextlib
 import io
-import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import review_plan  # noqa: E402
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 DOCS = ROOT / "docs"
 M_GROUPS = "correctness + tests; security + performance and reliability"
 L_GROUPS = "correctness; tests; security; performance and reliability"
 
 
-def sh(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
-
-
 class Plan(unittest.TestCase):
     def setUp(self):
-        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-        patch = mock.patch.dict(os.environ, clear=True,
-                                values={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        patch.start()
-        self.addCleanup(patch.stop)
+        patch_git_env(self, **GIT)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ws = pathlib.Path(tmp.name) / "ws"
         self.repo = pathlib.Path(tmp.name) / "repo"
         self.repo.mkdir()
-        sh(self.repo, "init", "-q")
-        sh(self.repo, "config", "user.email", "t@example.com")
-        sh(self.repo, "config", "user.name", "t")
+        git(self.repo, "init", "-q")
         self.base = self.commit("README.md")
 
     def commit(self, *names):
@@ -43,9 +32,9 @@ class Plan(unittest.TestCase):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(path.read_text() + "x" if path.exists() else "x")
-        sh(self.repo, "add", ".")
-        sh(self.repo, "commit", "-qm", "c")
-        return sh(self.repo, "rev-parse", "--short", "HEAD")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "c")
+        return git(self.repo, "rev-parse", "--short", "HEAD")
 
     def item(self, size="M", risk=None, reviews=(), base=True, frontmatter=True):
         folder = self.ws / "projects/p/items/007-thing"

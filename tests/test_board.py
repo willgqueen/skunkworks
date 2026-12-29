@@ -11,9 +11,11 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
 import staleness  # noqa: E402
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/workspace"
 
@@ -1433,17 +1435,14 @@ class StaleMemory(unittest.TestCase):
         self.assertEqual((problems, board.aged_deferral_days(ROOT / "docs/criteria.md")), ([], 30))
 
     def test_worktree_reads_main_checkout_memory(self):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patch_git_env(self, **GIT)
         main, tree = self.tmp / "repo", self.tmp / "tree"
-        git = lambda *args: subprocess.run(["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@example.com",
-                                            *args], check=True, capture_output=True, env=env)
         main.mkdir()
-        git("init", "-q")
-        git("commit", "-q", "--allow-empty", "-m", "x")
-        git("worktree", "add", "-q", str(tree))
-        with mock.patch.dict(os.environ, env, clear=True):
-            folder = board.memory_dir(main, self.tmp / "config")
-            self.assertEqual(board.memory_dir(tree, self.tmp / "config"), folder)
+        git(main, "init", "-q")
+        git(main, "commit", "-q", "--allow-empty", "-m", "x")
+        git(main, "worktree", "add", "-q", str(tree))
+        folder = board.memory_dir(main, self.tmp / "config")
+        self.assertEqual(board.memory_dir(tree, self.tmp / "config"), folder)
         self.assertEqual(folder, self.tmp / "config/projects" / board.re.sub(r"[^A-Za-z0-9]", "-", str(main)) / "memory")
         self.assertEqual(board.memory_dir(self.tmp, self.tmp / "config").parent.name, board.re.sub(r"\W|_", "-", str(self.tmp)))
 
@@ -2215,17 +2214,10 @@ class Leftovers(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name)
         self.ws = self.tmp / "workspace"
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        patch = mock.patch.dict(os.environ, env, clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
+        patch_git_env(self, **GIT)
         self.item("001", "Open", branch="feat/open")
         self.item("002", "Tidy 2026-12-01", status="done")
         self.item("003", "Tidy 2026-12-02")
-
-    def git(self, repo, *args):
-        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                              check=True, capture_output=True, text=True).stdout
 
     def item(self, item_id, title, status="active", branch=None):
         folder = self.ws / f"projects/p/items/{item_id}-x"
@@ -2237,17 +2229,17 @@ class Leftovers(unittest.TestCase):
 
     def repo(self, default="main"):
         origin, clone = self.tmp / "origin.git", self.tmp / "repo"
-        self.git(self.tmp, "init", "-q", "--bare", "-b", default, str(origin))
-        self.git(self.tmp, "clone", "-q", str(origin), str(clone))
-        self.git(clone, "checkout", "-q", "-B", default)
-        self.git(clone, "commit", "-q", "--allow-empty", "-m", "x")
-        self.git(clone, "push", "-q", "origin", f"HEAD:{default}")
-        self.git(clone, "remote", "set-head", "origin", "-a")
+        git(self.tmp, "init", "-q", "--bare", "-b", default, str(origin))
+        git(self.tmp, "clone", "-q", str(origin), str(clone))
+        git(clone, "checkout", "-q", "-B", default)
+        git(clone, "commit", "-q", "--allow-empty", "-m", "x")
+        git(clone, "push", "-q", "origin", f"HEAD:{default}")
+        git(clone, "remote", "set-head", "origin", "-a")
         for branch in ("feat/merged", "feat/open", "feat/held"):
-            self.git(clone, "branch", branch)
-        self.git(clone, "switch", "-q", "-c", "feat/ahead")
-        self.git(clone, "commit", "-q", "--allow-empty", "-m", "y")
-        self.git(clone, "worktree", "add", "-q", str(self.tmp / "held"), "feat/held")
+            git(clone, "branch", branch)
+        git(clone, "switch", "-q", "-c", "feat/ahead")
+        git(clone, "commit", "-q", "--allow-empty", "-m", "y")
+        git(clone, "worktree", "add", "-q", str(self.tmp / "held"), "feat/held")
         (self.ws / "projects/p/project.md").write_text(
             f"## Repos\n- `r`: {clone}, remote x, default branch `{default}`\n- Other repos: read-only clones in /x\n")
         return clone
@@ -2300,9 +2292,9 @@ class Leftovers(unittest.TestCase):
 
     def test_default_main_without_origin_head_and_no_origin_skipped(self):
         clone = self.repo()
-        self.git(clone, "remote", "set-head", "origin", "-d")
+        git(clone, "remote", "set-head", "origin", "-d")
         self.assertEqual(board.leftovers(self.ws), [("branch", "r:feat/merged")])
-        self.git(clone, "remote", "remove", "origin")
+        git(clone, "remote", "remove", "origin")
         self.assertEqual(board.leftovers(self.ws), [])
 
 
