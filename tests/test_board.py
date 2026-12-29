@@ -446,7 +446,7 @@ class CalibrationDue(unittest.TestCase):
         return problems
 
     def test_due_by_done_count_since_latest_calibration(self):
-        self.item(("2026-10-05", "done"))  # before the latest calibration
+        self.item(("2026-10-05", "done"))
         self.item(("2026-10-20", "done (note)"))
         self.assertEqual(self.due(), [])
         self.item(("2026-10-22", "delivered; done"))
@@ -455,7 +455,7 @@ class CalibrationDue(unittest.TestCase):
     def test_done_count_waits_for_the_days(self):
         self.item(("2026-10-21", "done"))
         self.item(("2026-10-22", "done"))
-        self.today = board.datetime.date(2026, 10, 24)  # 4 days after the latest calibration
+        self.today = board.datetime.date(2026, 10, 24)  # a day short of the 5-day minimum
         self.assertEqual(self.due(), [])
         self.today = board.datetime.date(2026, 10, 25)
         self.assertEqual(self.due(), ["2 items done since 2026-10-20"])

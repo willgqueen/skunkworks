@@ -30,7 +30,7 @@ class Repo:
         self.tmp = pathlib.Path(tmp.name).resolve()
         self.root, self.target, config = self.tmp / "repo", self.tmp / "target", self.tmp / "config"
         self.utc = datetime.datetime.now(datetime.timezone.utc)
-        # A fixed offset that makes it about noon, so no run crosses midnight.
+        # So no run crosses midnight.
         offset = self.utc.hour - 12
         self.now = self.utc.replace(tzinfo=None) - datetime.timedelta(hours=offset)
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "CLAUDE_CONFIG_DIR": str(config),

@@ -8,7 +8,7 @@ GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
 
 
 def clean_env(**extra):
-    # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
+    # A pre-commit hook's GIT_INDEX_FILE would aim the tests' git at the caller's index.
     return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **extra}
 
 

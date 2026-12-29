@@ -83,7 +83,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.changes("## Tasks\n- [x] 1. A (ABC1234)\n"), ["A (ABC1234)"])
 
     def test_recommitted_task_is_one_entry(self):
-        # 52bc91d is logged twice and shown once.
+        # The fixture logs 52bc91d twice.
         self.assertEqual(self.items["045"]["changes"], [
             ("Fix the thing", [("2026-10-04", "edc95bf"), ("2026-10-07", "52bc91d")]),
             ("Other thing", [("2026-10-05", "1111111")])])
