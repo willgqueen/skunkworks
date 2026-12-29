@@ -47,12 +47,13 @@ def mode(workspace=None):
     try:
         import board
         import common
+        import runs
         workspace = workspace or board.find_workspace()
         if not common.project_dir(workspace, PROJECT).is_dir():
             return ""
-        active = board.grants(workspace)
-        live = bool(active) and not board.lapsed(active[0])
-        return f" · {board.project_policy(workspace, PROJECT, active=active)['mode']}" + (" · grant" if live else "")
+        active = runs.grants(workspace)
+        live = bool(active) and not runs.lapsed(active[0])
+        return f" · {runs.project_policy(workspace, PROJECT, active=active)['mode']}" + (" · grant" if live else "")
     except Exception:
         return ""
 
