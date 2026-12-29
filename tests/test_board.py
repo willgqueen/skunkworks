@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
+import staleness  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/workspace"
 
@@ -833,8 +834,9 @@ class InboxFlags(unittest.TestCase):
                 return today
 
         out = io.StringIO()
+        clock = types.SimpleNamespace(date=Today)
         with mock.patch.object(board, "ROOT", self.root), contextlib.redirect_stdout(out), \
-                mock.patch.object(board, "datetime", types.SimpleNamespace(date=Today)), \
+                mock.patch.object(board, "datetime", clock), mock.patch.object(staleness, "datetime", clock), \
                 mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.root / "workspace"), *args]):
             board.main()
         return out.getvalue()
