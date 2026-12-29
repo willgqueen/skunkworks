@@ -12,7 +12,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|NotebookRead|mcp__.*",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

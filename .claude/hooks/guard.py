@@ -2,6 +2,7 @@
 
 Reads a PreToolUse payload on stdin. Exit 0 allows, exit 2 blocks (reason on
 stderr). Only called for payloads with an agent_id; any error blocks.
+Built-in tools pass when in CHECKED, subject to its rules, or UNCHECKED.
 MCP tools pass when listed in the committed mcp-allow.txt or in the local
 ~/.claude/skunkworks/mcp-allow/<agent_type>.txt (a missing file is ignored).
 """
@@ -32,6 +33,8 @@ for _root in OVERLAYS:  # so symlink targets are protected too
     for _base, _dirs, _files in os.walk(_root):
         for _name in _dirs + _files:
             USER_DIRS |= forms(os.path.join(_base, _name))
+CHECKED = {"Bash", "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "NotebookRead"}
+UNCHECKED = {"SubagentHandback", "ToolSearch", "TodoWrite", "LSP", "SendMessage", "WebFetch", "WebSearch"}
 NETWORK = {"curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp", "socat"}
 WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "xargs", "stdbuf"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
@@ -166,7 +169,9 @@ def main():
         raise Blocked("guard hook got unexpected input.")
     if not data.get("agent_id"):
         return 0
-    tool = data.get("tool_name") or ""
+    tool = data.get("tool_name")
+    if not tool or not isinstance(tool, str):
+        tool = "a call without a tool name"
     args = data.get("tool_input") or {}
     cwd = data.get("cwd") or os.getcwd()
     if not isinstance(args, dict):
@@ -184,6 +189,9 @@ def main():
             raise Blocked(f"{tool} is not in .claude/hooks/mcp-allow.txt or the local list for "
                           f"{agent_type if local else 'this agent'}; MCP tools are main-session only unless allowlisted.")
         return 0
+    if tool not in CHECKED | UNCHECKED:
+        raise Blocked(f"{tool} is main-session only; the tools subagents may use are in docs/agents.md "
+                      "(Safety: subagents can't act outward).")
     check_tool(tool, args, cwd)
     if tool == "Bash":
         command = args.get("command") or ""

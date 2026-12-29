@@ -12,8 +12,8 @@ The roster of agents that skills hand work to, and how they run in parallel. The
 | [researcher](../.claude/agents/researcher.md) | custom | Answers one research question from code, docs and the web, with sources. | sonnet · medium | Read, Grep, Glob, WebFetch, WebSearch | discover, develop, integrate, hq (tidy, several items), architect |
 | [architect](../.claude/agents/architect.md) | custom | Drafts architecture options with a boring baseline, the weighted matrix and the recommendation per [decision-matrix.md](architecture/decision-matrix.md); lists the facts to check. | opus · high | Read, Grep, Glob | architect |
 | [challenger](../.claude/agents/challenger.md) | custom | Challenges one planning doc against the [challenge rubric](challenge-rubric.md); reports `pass` or findings, and any needs-user condition. | opus · high | Read, Grep, Glob | discover, define, develop, under the [gate policy](criteria.md#gate-policy) |
-| Explore | built-in | Fast read-only search across a codebase; returns conclusions. | built-in default | read-only | define, discover, develop, repo-context, hq (several items) |
-| Plan | built-in | Drafts implementation options for a broad design. | built-in default | read-only | develop |
+| Explore | built-in | Fast read-only search across a codebase; returns conclusions. | built-in default | Bash; no Edit or Write | define, discover, develop, repo-context, hq (several items) |
+| Plan | built-in | Drafts implementation options for a broad design. | built-in default | Bash; no Edit or Write | develop |
 
 ## Parallelism
 
@@ -63,7 +63,11 @@ For an item, every run whose brief asks for the envelope is recorded in the agen
 
 ## Safety: subagents can't act outward
 
-[`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on Bash, the file tools and every MCP tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):
+[`.claude/hooks/guard.py`](../.claude/hooks/guard.py), run by [`guard-subagent-outward.sh`](../.claude/hooks/guard-subagent-outward.sh), is a PreToolUse hook on every tool, registered in [`.claude/settings.json`](../.claude/settings.json) with `onFailure: block` (Claude Code ≥ 2.1.295). For subagent calls (the input has an `agent_id`):
+- **Allowed tools:** a non-MCP tool on neither of `guard.py`'s lists (matched by exact name) is refused as main-session only, new Claude Code tools included.
+  - `CHECKED`, under the Bash and file rules below: Bash, Read, Grep, Glob, Edit, Write, MultiEdit, NotebookEdit, NotebookRead
+  - `UNCHECKED`, passed as is: SubagentHandback, ToolSearch, TodoWrite, LSP, SendMessage, WebFetch, WebSearch
+  - To add one, put it in `CHECKED` with its rule, or in `UNCHECKED` if it's safe without one, and update this list and the tests. It's a [guardrail change](criteria.md#merge-rule), so the user merges it.
 - **MCP:** blocked unless the full tool name is in [`mcp-allow.txt`](../.claude/hooks/mcp-allow.txt) or in the local list `~/.claude/skunkworks/mcp-allow/<agent_type>.txt` of that agent type (a missing file means the committed list only), for client-specific tools that must not be committed ([integrations.md](integrations.md#local-overlays)). Read-only tools only, added through `/integrate`.
 - **Bash** is parsed, not pattern-matched (quotes, operators, `$(…)`, `bash -c`, `env`/`sudo` wrappers):
   - `git push`, `merge`, `pull` and `send-pack`, git aliases and `GIT_CONFIG_*` overrides are blocked
@@ -78,7 +82,7 @@ Main-session calls exit immediately, so deliver can still push and merge after i
 
 Background sessions (`claude --bg`, hq's [slots](process.md#parallel-sessions)) are main sessions too: each has its own `session_id` and no `agent_id`, so the guard leaves them alone. They run in auto mode, never with a flag that skips permission prompts. `"worktree": {"bgIsolation": "none"}` in `settings.json` runs them in the checkout, not an isolation worktree, so they can write `workspace/`.
 
-**It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell at all: only `implementer`, which never sees web pages, MCP results or PR text. The guard catches its mistakes. Full containment would need the Claude Code sandbox, which is off.
+**It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell. On the roster that's `implementer`, which never sees web pages, MCP results or PR text, and the built-in Explore and Plan; the other custom agents have none. The guard catches their mistakes. Full containment would need the Claude Code sandbox, which is off.
 
 Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user, and any active grant, survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
 
