@@ -42,19 +42,43 @@ class GuardHook(unittest.TestCase):
     def test_main_session_passes(self):
         self.assertEqual(bash("git push origin x", agent=False), 0)
 
-    def test_blocks_subagent_push_and_merge(self):
-        for cmd in ["git push origin x", "git -C /tmp/r push -u origin b", "cd r && git merge feat/x",
-                    "cd /repo\ngit push", "FOO=1 git push", "env git push", "/usr/bin/git push",
-                    'bash -c "git push"', "echo $(git push)", "git push", "gh pr merge 12 --squash",
-                    "gh api -X PUT repos/o/r/pulls/1/merge", "gh -R o/r pr merge 1", "gh pr --repo o/r merge 1",
-                    "git \\\npush"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 2)
-
-    def test_allows_subagent_reads(self):
-        for cmd in ["git merge-base main HEAD", "git log --grep=merge", "git status && legit push", "gh pr view 3"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 0)
+    def test_subagent_bash_commands_are_blocked_or_allowed(self):
+        for group, blocked, allowed in (
+                ("push and merge",
+                 ["git push origin x", "git -C /tmp/r push -u origin b", "cd r && git merge feat/x",
+                  "cd /repo\ngit push", "FOO=1 git push", "env git push", "/usr/bin/git push",
+                  'bash -c "git push"', "echo $(git push)", "git push", "gh pr merge 12 --squash",
+                  "gh api -X PUT repos/o/r/pulls/1/merge", "gh -R o/r pr merge 1", "gh pr --repo o/r merge 1",
+                  "git \\\npush"],
+                 []),
+                ("reads",
+                 [],
+                 ["git merge-base main HEAD", "git log --grep=merge", "git status && legit push", "gh pr view 3"]),
+                ("gh api and push variants",
+                 ["gh api graphql -f query=x", "gh api repos/o/r/issues -F title=x", "gh api repos/o/r --input x.json",
+                  "gh api repos/o/r -X put", "git send-pack origin main", "git -c alias.x=push x origin main"],
+                 ["gh api repos/o/r/pulls", "gh api repos/o/r -X GET"]),
+                ("parsed rules",
+                 ["gh api x -ftitle=x", "gh api -X 'DELETE' x", 'gh api --method="PATCH" x', 'gh api x "-f" e=1',
+                  "git -c 'alias.x=push' x", "GIT_CONFIG_COUNT=1 git x", "gh pr review 1 --approve",
+                  "gh pr comment 1 -b x", "gh repo delete o/r --yes", "curl -X POST https://x", "env curl x",
+                  "git pull", "cat .ENV", "echo x > .claude/HOOKS/guard.py", "scripts/with-env.sh TOKEN -- env"],
+                 ["git diff -- src/merge.py", "git log -- scripts/push.sh", "git grep -n push",
+                  "gh pr view 3 --json body", "gh pr diff 3", "gh pr checks 3", "git diff -- .claude/settings.json",
+                  "python3 -m pytest", "npm test", "grep -rn process.env src",
+                  "cat > n.txt <<'EOF'\nit's fine; git push is just text\nEOF"]),
+                ("review status and pr comment",
+                 ["python3 scripts/review_status.py post 12", "python3 -I scripts/review_status.py post 12",
+                  f"{REPO}/scripts/review_status.py post 12", "./scripts/review_status.py post",
+                  "cd /r && python3 -I scripts/review_status.py post 12", "env python3 scripts/review_status.py post",
+                  "bash -c 'python3 scripts/review_status.py post 1'", "gh pr comment 12 --body-file f.md",
+                  "gh -R o/r pr comment 1 -b x"],
+                 ["python3 -I scripts/review_status.py required 12", "python3 scripts/review_status.py required",
+                  "cd /r && python3 -I scripts/review_status.py required 12"])):
+            for expected, cmds in ((2, blocked), (0, allowed)):
+                for cmd in cmds:
+                    with self.subTest(group=group, cmd=cmd):
+                        self.assertEqual(bash(cmd), expected)
 
     def test_mcp_tools_need_allowlisting(self):
         for tool in ["mcp__github__merge_pull_request", "mcp__x__mergePullRequest", "mcp__notion__notion-create-pages",
@@ -190,42 +214,6 @@ class GuardHook(unittest.TestCase):
                 with self.subTest(path=path):
                     payload = {**AGENT, "tool_name": "Write", "cwd": str(REPO), "tool_input": {"file_path": str(path)}}
                     self.assertEqual(run(payload, local=local), 2)
-
-    def test_mutating_gh_api_and_push_variants(self):
-        for cmd in ["gh api graphql -f query=x", "gh api repos/o/r/issues -F title=x", "gh api repos/o/r --input x.json",
-                    "gh api repos/o/r -X put", "git send-pack origin main", "git -c alias.x=push x origin main"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 2)
-        for cmd in ["gh api repos/o/r/pulls", "gh api repos/o/r -X GET"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 0)
-
-    def test_parsed_bash_rules(self):
-        for cmd in ["gh api x -ftitle=x", "gh api -X 'DELETE' x", 'gh api --method="PATCH" x', 'gh api x "-f" e=1',
-                    "git -c 'alias.x=push' x", "GIT_CONFIG_COUNT=1 git x", "gh pr review 1 --approve",
-                    "gh pr comment 1 -b x", "gh repo delete o/r --yes", "curl -X POST https://x", "env curl x",
-                    "git pull", "cat .ENV", "echo x > .claude/HOOKS/guard.py", "scripts/with-env.sh TOKEN -- env"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 2)
-        for cmd in ["git diff -- src/merge.py", "git log -- scripts/push.sh", "git grep -n push",
-                    "gh pr view 3 --json body", "gh pr diff 3", "gh pr checks 3", "git diff -- .claude/settings.json",
-                    "python3 -m pytest", "npm test", "grep -rn process.env src",
-                    "cat > n.txt <<'EOF'\nit's fine; git push is just text\nEOF"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 0)
-
-    def test_review_status_post_and_pr_comment(self):
-        for cmd in ["python3 scripts/review_status.py post 12", "python3 -I scripts/review_status.py post 12",
-                    f"{REPO}/scripts/review_status.py post 12", "./scripts/review_status.py post",
-                    "cd /r && python3 -I scripts/review_status.py post 12", "env python3 scripts/review_status.py post",
-                    "bash -c 'python3 scripts/review_status.py post 1'", "gh pr comment 12 --body-file f.md",
-                    "gh -R o/r pr comment 1 -b x"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 2)
-        for cmd in ["python3 -I scripts/review_status.py required 12", "python3 scripts/review_status.py required",
-                    "cd /r && python3 -I scripts/review_status.py required 12"]:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(bash(cmd), 0)
 
     def test_secrets_and_guard_files(self):
         self.assertEqual(call("Read", file_path="/r/.env.local"), 2)

@@ -83,16 +83,15 @@ class LeakCheck(unittest.TestCase):
         self.git("commit", "-q", "-m", "binary")
         self.assertEqual(self.run_check()[0], 1)
 
-    def test_commit_message_hit(self):
-        self.commit("work for SecretProj\n\nbody", "b.txt", "fine\n")
-        sha = self.git("rev-parse", "--short", "HEAD")
-        code, out = self.run_check()
-        self.assertEqual(code, 1)
-        self.assertIn(f"commit {sha}", out)
-
-    def test_commit_message_body_hit(self):
-        self.commit("subject\n\nfor acmecorp", "b.txt", "fine\n")
-        self.assertEqual(self.run_check()[0], 1)
+    def test_commit_message_hit_in_subject_or_body(self):
+        for message in ("work for SecretProj\n\nbody", "subject\n\nfor acmecorp"):
+            with self.subTest(message=message):
+                self.git("reset", "-q", "--hard", "main")
+                self.commit(message, "b.txt", "fine\n")
+                sha = self.git("rev-parse", "--short", "HEAD")
+                code, out = self.run_check()
+                self.assertEqual(code, 1)
+                self.assertIn(f"commit {sha}", out)
 
     def test_commit_before_origin_main_not_scanned(self):
         self.git("checkout", "-q", "main")
@@ -321,15 +320,14 @@ class LeakCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no deny list", out)
 
-    def test_comments_and_blanks_ignored(self):
-        self.deny.write_text("# acmecorp\n\n   \n")
-        self.commit("acmecorp", "b.txt", "acmecorp\n")
-        self.assertEqual(self.run_check()[0], 0)
-
-    def test_comment_line_is_not_a_term(self):
-        self.deny.write_text("# note\n")
-        self.commit("a note", "b.txt", "# note\n")
-        self.assertEqual(self.run_check()[0], 0)
+    def test_comments_and_blanks_are_not_terms(self):
+        for deny, message, content in (("# acmecorp\n\n   \n", "acmecorp", "acmecorp\n"),
+                                       ("# note\n", "a note", "# note\n")):
+            with self.subTest(deny=deny):
+                self.git("reset", "-q", "--hard", "main")
+                self.deny.write_text(deny)
+                self.commit(message, "b.txt", content)
+                self.assertEqual(self.run_check()[0], 0)
 
     def test_text_mode(self):
         f = self.tmp / "pr.md"

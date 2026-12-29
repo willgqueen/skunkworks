@@ -119,19 +119,19 @@ class Main(unittest.TestCase):
         self.assertEqual((code, gh.calls), (1, []))
         self.assertIn("bad PR number", err)
 
-    def test_required_bad_base(self):
-        for base in ("-x", "a..b", "a b"):
-            gh = FakeGh(pr(base), "[]")
-            code, _, err = run_main("required", "o/r", "7", run=gh)
-            self.assertEqual((code, len(gh.calls)), (1, 1), base)
-            self.assertIn("bad branch", err)
-
-    def test_bad_pr_response(self):
-        for stdout in ("not json", "{}", "[1]", '{"baseRefName": 1}'):
-            gh = FakeGh(stdout, "[]")
-            code, _, err = run_main("required", "o/r", "7", run=gh)
-            self.assertEqual((code, len(gh.calls)), (1, 1), stdout)
-            self.assertIn("bad PR response", err)
+    def test_required_rejects_bad_responses(self):
+        for reason, calls, responses in (
+                ("bad branch", 1, [(pr(base), "[]") for base in ("-x", "a..b", "a b")]),
+                ("bad PR response", 1, [(out, "[]") for out in ("not json", "{}", "[1]", '{"baseRefName": 1}')]),
+                ("bad rules response", None, [(pr(), out) for out in ("not json", '{"message": "x"}', "[1]")])):
+            for stdouts in responses:
+                with self.subTest(stdouts=stdouts):
+                    gh = FakeGh(*stdouts)
+                    code, _, err = run_main("required", "o/r", "7", run=gh)
+                    self.assertEqual(code, 1)
+                    self.assertIn(reason, err)
+                    if calls:
+                        self.assertEqual(len(gh.calls), calls)
 
     def test_rules_failure(self):
         code, out, err = run_main("required", "o/r", "7", run=FakeGh(pr(), "", returncode=1, stderr="HTTP 403\n"))
@@ -147,12 +147,6 @@ class Main(unittest.TestCase):
                 code, out, err = run_main(*args, run=gh)
                 self.assertEqual((code, out), (1, ""), args)
                 self.assertIn(reason, err)
-
-    def test_bad_rules_response(self):
-        for stdout in ("not json", '{"message": "x"}', "[1]"):
-            code, _, err = run_main("required", "o/r", "7", run=FakeGh(pr(), stdout))
-            self.assertEqual(code, 1, stdout)
-            self.assertIn("bad rules response", err)
 
     def test_bad_args_exit_nonzero(self):
         code, _, err = run_main("post", "o/r", "nothex!", "review: passed", run=FakeGh())

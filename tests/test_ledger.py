@@ -241,13 +241,17 @@ class Changelog(unittest.TestCase):
         self.assertIn(expected, err)
         self.assertFalse(self.out.exists())
 
-    def test_item_adds_open_item_to_done_and_merged(self):
-        self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)
-        text = self.out.read_text()
-        for id_ in ("085", "087", "088"):
-            self.assertIn(f"{id_} T{id_}", text)
-        for id_ in ("086", "089", "090"):
-            self.assertNotIn(f"{id_} T{id_}", text)
+    def test_changelog_lists_done_or_merged_items_and_the_named_one(self):
+        for args, listed, left_out in ((("--item", "85"), ("085", "087", "088"), ("086", "089", "090")),
+                                       ((), ("087", "088"), ("085", "086"))):
+            with self.subTest(args=args):
+                self.out.unlink(missing_ok=True)
+                self.assertEqual(self.run_main("--changelog", *args)[0], 0)
+                text = self.out.read_text()
+                for id_ in listed:
+                    self.assertIn(f"{id_} T{id_}", text)
+                for id_ in left_out:
+                    self.assertNotIn(f"{id_} T{id_}", text)
 
     def test_padded_and_unpadded_item_match(self):
         self.run_main("--changelog", "--item", "85")
@@ -265,14 +269,6 @@ class Changelog(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             ledger.main()
         self.assertIn("## 2026-10-02 · skunkworks · Grant\n- 2026-10-02 10:00, active", out.getvalue())
-
-    def test_without_item_only_done_or_merged(self):
-        self.assertEqual(self.run_main("--changelog")[0], 0)
-        text = self.out.read_text()
-        self.assertIn("087 T087", text)
-        self.assertIn("088 T088", text)
-        self.assertNotIn("085 T085", text)
-        self.assertNotIn("086 T086", text)
 
     def test_unknown_item_writes_nothing(self):
         for item in ("99", "090", "abc"):

@@ -22,13 +22,12 @@ class Render(unittest.TestCase):
     def test_below_threshold(self):
         self.assertEqual(statusline.render(49, 50), "context 49%")
 
-    def test_at_threshold(self):
-        self.assertIn(statusline.NUDGE, statusline.render(50, 50))
-
-    def test_above_threshold(self):
-        line = statusline.render(80, 50)
-        self.assertTrue(line.startswith("context 80%"))
-        self.assertIn(statusline.NUDGE, line)
+    def test_nudges_from_the_threshold_up(self):
+        for used in (50, 80):
+            with self.subTest(used=used):
+                line = statusline.render(used, 50)
+                self.assertTrue(line.startswith(f"context {used}%"))
+                self.assertIn(statusline.NUDGE, line)
 
     def test_unknown(self):
         self.assertEqual(statusline.render(None, 50), "context -")
@@ -62,15 +61,12 @@ class Installed(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    def test_below_threshold(self):
-        out = self.run_script('{"context_window":{"used_percentage":10}}')
-        self.assertIn("context 10%", out)
-        self.assertNotIn(statusline.NUDGE, out)
-
-    def test_above_threshold(self):
-        out = self.run_script('{"context_window":{"used_percentage":90}}')
-        self.assertIn("context 90%", out)
-        self.assertIn(statusline.NUDGE, out)
+    def test_nudge_only_past_the_threshold(self):
+        for used, nudged in ((10, False), (90, True)):
+            with self.subTest(used=used):
+                out = self.run_script(f'{{"context_window":{{"used_percentage":{used}}}}}')
+                self.assertIn(f"context {used}%", out)
+                self.assertEqual(statusline.NUDGE in out, nudged)
 
     def test_unknown_input(self):
         for raw in ["", "not json", '{"context_window":{"used_percentage":Infinity}}']:
