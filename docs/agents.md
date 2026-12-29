@@ -111,7 +111,7 @@ Any error gives no output (fails open).
 - **Denied agents:** `permissions.deny` holds `Agent(<type>)` for the same three types, so Claude Code itself refuses Claude's launches of them. A test keeps the rules equal to the hook's `DENIED`; change both together.
 - **Nesting:** `env` sets `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` to `"1"`, so only the main session starts agents. The [guard](#safety-subagents-cant-act-outward) also refuses `Agent` and `Task` to subagents.
 
-Deny tested interactively: 2026-12-17, Claude Code 2.1.341, slipped launches denied twice (this build runs every agent in the background), relaunch with `model: opus` started.
+Deny tested interactively: 2026-12-29, Claude Code 2.1.358, a slipped launch denied once, relaunch with `model: opus` started.
 
 To re-test when the installed version changes, run [deliver scenario L23](../tests/scenarios/deliver.md) and [integrate scenario G4](../tests/scenarios/integrate.md), each in its own sandbox, and replace the line above, keeping its format; if a deny doesn't hold, open an item.
 
