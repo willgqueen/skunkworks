@@ -17,7 +17,7 @@ Each dimension is a finder's brief; smaller reviews group them ([scaling](criter
 - Docs that describe the changed behavior don't misstate it.
 
 ### Tests
-- Each changed behavior and acceptance criterion has a test of its own that would fail without the change, except where [criteria.md's](criteria.md#testing) *Needs a test* allows another check or the repo has no test command.
+- Each changed behavior and acceptance criterion has a test of its own that would fail without the change, except where [criteria.md's](criteria.md#testing) *Needs a test* allows another check or the repo has no test command, and in a [local-config item](criteria.md#building-blocks), which has no repo.
 - Tests check behavior, not implementation details: would a pure refactor (no behavior change) break one? If so, it's a finding ([standard](testing.md#writing-tests-from-acceptance-criteria)). No flaky timing or ordering.
 - Every edited or deleted existing test has a class and reason, and fits a case [criteria.md](criteria.md#testing) allows; a test weakened (an assertion loosened, removed or skipped) outside those cases is Blocking.
 
@@ -54,6 +54,6 @@ A re-review reports only what [re-review severity](criteria.md#agents-and-parall
 - `review: failed: <n> blocking @<sha> · coverage <covered>/<total>`: any Blocking finding.
 - `review: incomplete @<sha> · coverage <covered>/<total>`: some file wasn't covered by an applicable dimension, or the scope was empty ([complete coverage](criteria.md#complete-coverage)). Never passes, and **takes precedence over `failed`**: Blocking findings are still listed, but the verdict is incomplete until coverage is.
 
-`<sha>` is the reviewed head, or `no commit` in a repo without one.
+`<sha>` is the reviewed head, the change id for a [local-config item](criteria.md#building-blocks), or `no commit` in a repo without one.
 
-User-accepted Blocking findings don't make a review pass; they mean the user merges ([merge rule](criteria.md#merge-rule)).
+User-accepted Blocking findings don't make a review pass; they mean the user merges ([merge rule](criteria.md#merge-rule)), or that a local-config item can close ([done rule](criteria.md#definitions-of-done)).

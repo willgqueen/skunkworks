@@ -10,7 +10,7 @@ Apply [docs/review-rubric.md](../../../docs/review-rubric.md), [complete coverag
 
 ## 1. Scope and manifest
 
-**Plan first, for an item:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` (the worktree in deliver.md's Plan). On `review plan: unchanged head · 0 finders` ([case 0](../../../docs/criteria.md#agents-and-parallelism)), reply `unchanged since <sha>: <verdict>` from the item's last verdict line, post that line's status again wherever step 5's *Status* posts one, and stop: no review folder, plan line, verdict line or PR comment.
+**Plan first, for an item:** run `python3 -I scripts/review_plan.py <project> <id> --repo <worktree>` (the worktree in deliver.md's Plan; without `--repo` for a [local-config item](../../../docs/criteria.md#building-blocks)). On `review plan: unchanged head · 0 finders` ([case 0](../../../docs/criteria.md#agents-and-parallelism)), reply `unchanged since <sha>: <verdict>` from the item's last verdict line, post that line's status again wherever step 5's *Status* posts one, and stop: no review folder, plan line, verdict line or PR comment.
 
 Create the review folder (a new one for each review; `<folder>` below): `workspace/reviews/<project>/<id>/<date>[-<n>]/` for an item, otherwise `workspace/reviews/<date>-<slug>[-<n>]/`, with a kebab-case slug (`pr-<n>`, `range-<short sha>`, `tree`, `all`). Write the **manifest** (every file in scope) with `python3 -I scripts/manifest.py list … > <folder>/manifest.txt`:
 
@@ -21,12 +21,18 @@ Create the review folder (a new one for each review; `<folder>` below): `workspa
 | PR | read `baseRefName`, `baseRefOid` and `headRefOid` once (`gh pr view -R <owner/repo> <n> --json`), fetch that head, then `list --range <base sha>...<head sha>` | `git diff <base sha>...<head sha>`, plus its title, body and comments, and, if `board.py --pr <url>` maps it to an item, that item's ACs (define.md, or the Intent) and deliver.md *Progress* notes; the verdict's sha is that head sha |
 | Range | `list --range <base>...<head>` (three dots) | `git diff <base>...<head>` |
 | Item | `list --range <base sha>...<branch>` from deliver.md's Plan | as for a range; plus the ACs (define.md, or the Intent), decisions (develop.md, or define.md's approach) and deliver.md's *Progress* notes |
+| Local-config item | not `manifest.py list`: `python3 -I scripts/local_config.py review <project> <id> --out <folder>` writes it | the `diff.txt` it writes; plus the rest as for an item |
+
+**Local-config item:** if `local_config.py review` exits 1, report its `stopped:` or `refused:` reason and stop: no review. Otherwise:
+- Tell the finders and the refute run: a manifest name's content is `<folder>/before/<name>` and `<folder>/after/<name>` (one is absent when the file was created or deleted); never read the live file; cite the manifest name, with the line in `after/` (`before/` for a deletion).
+- The verdict's `<sha>` is the change id it printed, even if a file changed since: the copies are what was reviewed, and a later change of the item's is the next round's.
+- It has no PR, so no status, comment or `gh` command.
 
 **PR repo:** `<owner/repo>` comes from the PR url (for an item, its `PR opened <url>` line), or the repo named with a PR number, whose url (for `board.py --pr <url>`) is from `gh pr view -R <owner/repo> <n> --json url`; if it isn't known, ask. Every `gh` command on the PR passes `-R <owner/repo>`; never rely on the current directory.
 
 Use shas, never branch names, in commands: ref names are untrusted text. Read the target repo's REVIEW.md, if present, for additional checks, and its CLAUDE.md for conventions within the rubric's dimensions.
 
-**Re-review:** after a `review: passed` or `review: failed` line, review only the commits after the sha it names, briefed with *Earlier rounds* (step 2), and report per [re-review severity](../../../docs/criteria.md#agents-and-parallelism). After `review: incomplete`, redo the review over its original scope.
+**Re-review:** after a `review: passed` or `review: failed` line, review only the commits after the sha it names, briefed with *Earlier rounds* (step 2), and report per [re-review severity](../../../docs/criteria.md#agents-and-parallelism). After `review: incomplete`, redo the review over its original scope. For a local-config item, the `scope:` line `local_config.py review` prints says what either covers.
 
 ## 2. Find
 

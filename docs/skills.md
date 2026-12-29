@@ -37,6 +37,7 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
 | **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's hand PRs as the [merge rule](criteria.md#merge-rule) allows; PRs an item delivers are left to its deliver |
+| **On a [local-config item](criteria.md#building-blocks)** | Reviews each changed file before and after the item's changes, from the copies `scripts/local_config.py review` writes; posts nothing |
 
 ## split
 
