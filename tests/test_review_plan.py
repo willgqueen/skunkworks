@@ -180,15 +180,5 @@ class Dimensions(unittest.TestCase):
                     self.assertEqual(review_plan.rules(docs)[1]["L"], dims)
 
 
-class RealCriteria(unittest.TestCase):
-    def test_reads_rules_from_real_docs(self):
-        cap, groups, generated, model = review_plan.rules(DOCS)
-        self.assertEqual(cap, 6)
-        self.assertEqual("; ".join(groups["M"]), M_GROUPS)
-        self.assertEqual(len(groups["L"]), 4)
-        self.assertIn("CHANGELOG.md", generated)
-        self.assertEqual(model, "opus")
-
-
 if __name__ == "__main__":
     unittest.main()

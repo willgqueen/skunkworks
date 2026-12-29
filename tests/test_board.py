@@ -544,12 +544,6 @@ class CalibrationDue(unittest.TestCase):
             '---\nid: "002"\ntitle: t\nkind: feature\nstatus: done\nphase: deliver\nsize: M\n---\n\n## Log\n- 2026-10-22: done\n')
         self.assertEqual(self.due(), ["2 items done since 2026-10-20"])
 
-    def test_real_criteria_thresholds_are_readable(self):
-        problems = []
-        with tempfile.TemporaryDirectory() as tmp:
-            board.calibration_due(pathlib.Path(tmp), ROOT / "docs/criteria.md", problems=problems)
-        self.assertEqual(problems, [])
-
 
 class ConsolidationDue(unittest.TestCase):
     TODAY = board.datetime.date(2026, 12, 13)
@@ -718,11 +712,6 @@ class ConsolidationDue(unittest.TestCase):
         found, problems = self.due(criteria=self.root / "none.md")
         self.assertEqual((found, len(problems)), ({}, 3))
 
-    def test_real_criteria_thresholds_are_readable(self):
-        problems = []
-        board.consolidation_due(self.workspace, ROOT / "docs/criteria.md", problems=problems)
-        self.assertEqual(problems, [])
-
 
 class InboxFlags(unittest.TestCase):
     TODAY = board.datetime.date(2026, 12, 13)
@@ -821,11 +810,6 @@ class InboxFlags(unittest.TestCase):
             self.criteria.write_text(self.CRITERIA.replace(old, new))
             with self.subTest(new=new, line=line):
                 self.assertEqual(self.flags(line), (reasons, []))
-
-    def test_real_criteria_thresholds_are_readable(self):
-        problems = []
-        board.inbox_flags([], ROOT / "docs/criteria.md", problems=problems)
-        self.assertEqual(problems, [])
 
     def run_main(self, *args):
         today = self.TODAY
@@ -1229,9 +1213,6 @@ class ReviewRounds(unittest.TestCase):
 
 
 class GeneratedFiles(unittest.TestCase):
-    def test_real_criteria(self):
-        self.assertIn("CHANGELOG.md", board.generated_files(ROOT / "docs/criteria.md"))
-
     def test_unreadable(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "criteria.md"
@@ -1428,11 +1409,6 @@ class StaleMemory(unittest.TestCase):
         problems = []
         self.assertEqual(self.stale(problems=problems), [("yesterday.md", False)])
         self.assertEqual(problems, [])
-
-    def test_real_criteria_thresholds_are_readable(self):
-        problems = []
-        board.stale_memory(self.folder, self.TODAY, ROOT / "docs/criteria.md", problems)
-        self.assertEqual((problems, board.aged_deferral_days(ROOT / "docs/criteria.md")), ([], 30))
 
     def test_worktree_reads_main_checkout_memory(self):
         patch_git_env(self, **GIT)

@@ -1,4 +1,4 @@
-"""Thresholds read from the real docs/criteria.md that no other module tests against it."""
+"""The tests that exist to check the real docs/criteria.md."""
 import pathlib
 import re
 import sys
@@ -6,10 +6,18 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import agent_log  # noqa: E402
 import board  # noqa: E402
 import lint_skills  # noqa: E402
+import review_plan  # noqa: E402
+import sessions  # noqa: E402
+import slots  # noqa: E402
+import statusline  # noqa: E402
+from tests.test_review_plan import M_GROUPS  # noqa: E402
+from tests.test_sessions import LIMITS  # noqa: E402
+from tests.test_slots import NUMBERS  # noqa: E402
 
 CRITERIA = ROOT / "docs/criteria.md"
 
@@ -76,6 +84,52 @@ class RealCriteria(unittest.TestCase):
         level = lint_skills.budgets(ROOT)[2]
         self.assertGreater(level or 0, 0)
         self.assertIn(f"warns at **{level}%**", bullet("Size budgets"))
+
+    def test_calibration_thresholds(self):
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            board.calibration_due(pathlib.Path(tmp), CRITERIA, problems=problems)
+        self.assertEqual(problems, [])
+
+    def test_consolidation_thresholds(self):
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            board.consolidation_due(pathlib.Path(tmp), CRITERIA, problems=problems)
+        self.assertEqual(problems, [])
+
+    def test_inbox_thresholds(self):
+        problems = []
+        board.inbox_flags([], CRITERIA, problems=problems)
+        self.assertEqual(problems, [])
+
+    def test_stale_memory_and_aged_deferral_thresholds(self):
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            board.stale_memory(pathlib.Path(tmp), criteria_path=CRITERIA, problems=problems)
+        self.assertEqual((problems, board.aged_deferral_days(CRITERIA)), ([], 30))
+
+    def test_generated_files(self):
+        self.assertIn("CHANGELOG.md", board.generated_files(CRITERIA))
+
+    def test_fill_threshold(self):
+        self.assertIsInstance(statusline.fill_threshold(), int)
+
+    def test_review_rules(self):
+        cap, groups, generated, model = review_plan.rules(ROOT / "docs")
+        self.assertEqual(cap, 6)
+        self.assertEqual("; ".join(groups["M"]), M_GROUPS)
+        self.assertEqual(len(groups["L"]), 4)
+        self.assertIn("CHANGELOG.md", generated)
+        self.assertEqual(model, "opus")
+
+    def test_session_limits(self):
+        self.assertEqual(sessions.thresholds(), LIMITS)
+
+    def test_beat_interval(self):
+        self.assertEqual(sessions.beat_interval(sessions.CRITERIA), sessions.thresholds()["beat"])
+
+    def test_slot_numbers(self):
+        self.assertEqual(slots.numbers(), NUMBERS)
 
 
 if __name__ == "__main__":

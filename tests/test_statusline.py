@@ -79,9 +79,6 @@ class Installed(unittest.TestCase):
 
 
 class Threshold(unittest.TestCase):
-    def test_real_criteria(self):
-        self.assertIsInstance(statusline.fill_threshold(), int)
-
     def test_parses_bullet(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "criteria.md"

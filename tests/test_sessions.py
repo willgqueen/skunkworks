@@ -661,7 +661,6 @@ class Tool(unittest.TestCase):
                     if text:
                         path.write_text(text)
                     self.assertEqual(sessions.beat_interval(path), sessions.thresholds(path)["beat"])
-        self.assertEqual(sessions.beat_interval(sessions.CRITERIA), sessions.thresholds()["beat"])
 
     def test_find_workspace_matches_board(self):
         import board
@@ -1720,9 +1719,6 @@ class Registered(unittest.TestCase):
 
 
 class Thresholds(unittest.TestCase):
-    def test_reads_criteria(self):
-        self.assertEqual(sessions.thresholds(), LIMITS)
-
     def test_reads_other_values_and_defaults_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "criteria.md"
