@@ -7,9 +7,10 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import common  # noqa: E402
-from common import PHASE_EVENT, item_paths, item_ref, pad, parse_item  # noqa: E402
+from common import PHASE_EVENT, item_paths, item_ref, local_config, pad, parse_item  # noqa: E402
 
 TASK_LINE = re.compile(rf"task \d+ committed {common.SHA} · \d+ files, \+\d+/-\d+")
+APPLIED_LINE = re.compile(rf"task \d+ applied (?:{common.SHA} · \d+ files, \+\d+/-\d+|none · 0 files, \+0/-0)")
 VERDICT = re.compile(rf"review: (passed|failed|incomplete)[^@]*@({common.SHA})\b")
 
 
@@ -121,6 +122,7 @@ def log_checks(workspace):
         if common.archived(path) or meta["status"] in ("done", "dropped"):
             continue
         ref, approved = f"{project}/{item_id}", {}
+        task_line = APPLIED_LINE if local_config(meta) else TASK_LINE
         for date, e in log:
             m = PHASE_EVENT.match(e)
             if m:
@@ -131,7 +133,7 @@ def log_checks(workspace):
                     approved.pop(phase, None)
                 elif event == "revised" and phase in approved:
                     found.append((ref, f'{date}: "{phase} revised" after "{phase} {approved[phase]}" with no "{phase} reopened"'))
-            if e.startswith("task ") and not TASK_LINE.fullmatch(e):
+            if e.startswith("task ") and not task_line.fullmatch(e):
                 found.append((ref, f'{date}: task line not in the vocabulary: "{e}"'))
             m = re.match(r"check deferred to (\d+)\b(?! \(from)", e)
             if m:

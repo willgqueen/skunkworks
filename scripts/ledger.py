@@ -2,7 +2,8 @@
 
 One entry per committed task or merge (from item logs and deliver.md tasks),
 grouped under its item. Items without such lines get one entry from their
-Outcome. Grants are listed by their start, never in the changelog. See
+Outcome; a closed local-config item gets a fixed one, since its records can name
+local paths or a client. Grants are listed by their start, never in the changelog. See
 docs/how-to.md#see-what-changed.
 
 Usage:
@@ -54,14 +55,18 @@ def entries(workspace):
             elif line.startswith("ledger: "):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
-        if not changes and meta["status"] == "done":
+        decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
+        if board.local_config(meta) and (not changes or any(re.match(r"task \d+ applied\b", l) for _, l in log)):
+            changes, notes, decisions = [], [], []
+            if meta["status"] == "done":
+                changes.append(("Local config changed", [(done[-1] if done else log[-1][0], "")]))
+        elif not changes and meta["status"] == "done":
             # Bootstrap items closed without per-task commit lines.
             outcome = [l for l in (common.section(deliver, "Outcome") or "").strip().splitlines()
                        if l.strip() and not l.startswith(("<!--", "#", "|"))]
             changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
         if not changes:
             continue
-        decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "status": meta["status"],
                       "merged": any(s.startswith("Merged") for s, _ in changes), "repos": meta.get("repos", ""), "changes": changes,

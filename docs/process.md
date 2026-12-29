@@ -51,11 +51,12 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (under a [standing authorization](criteria.md#gate-policy), none for the actions it covers) | claude |
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
-| Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
+| Phase deliver, latest deliver line is `review: passed …`, [local-config item](criteria.md#building-blocks) | Resume deliver, which closes the item | claude |
+| Phase deliver, latest deliver line is `review: passed …`, any other item | Merge, or resume deliver | you |
 | Phase deliver, latest deliver line is `answered: …` | Resume deliver, which applies the answers | claude |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line (never a local-config item), adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 

@@ -106,6 +106,11 @@ def parse_item(path):
     return meta, log
 
 
+def local_config(meta):
+    """Whether this is a local-config item (docs/criteria.md#building-blocks)."""
+    return meta["kind"] in ("feature", "task") and bool(re.fullmatch(r"\[\s*\]", meta.get("repos", "")))
+
+
 def is_done_line(line):
     """A log line that closes the item: `done`, `done (<note>)`, or `<note>; done`."""
     return bool(re.match(r"(?:[^:]*;\s*)?done\b", line))
