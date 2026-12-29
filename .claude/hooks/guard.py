@@ -28,7 +28,7 @@ OVERLAYS = (f"{HOME}/.claude/skunkworks", f"{HOME}/.claude/agents", LOCAL_ALLOW_
 USER_DIRS = set().union(*map(forms, OVERLAYS))
 for _file in glob.glob(f"{HOME}/.claude/settings*.json"):
     USER_FILES |= forms(_file)
-for _root in OVERLAYS:  # existing entries too, so symlink targets are protected
+for _root in OVERLAYS:  # so symlink targets are protected too
     for _base, _dirs, _files in os.walk(_root):
         for _name in _dirs + _files:
             USER_DIRS |= forms(os.path.join(_base, _name))
@@ -104,7 +104,6 @@ def commands(text):
 
 
 def check_command(tokens, cwd):
-    # Leading assignments, then wrappers like env/sudo.
     while tokens and (re.match(r"^\w+=", tokens[0]) or os.path.basename(tokens[0]) in WRAPPERS):
         if tokens[0].upper().startswith("GIT_CONFIG"):
             raise Blocked("git config overrides are main-session only.")
@@ -201,6 +200,6 @@ if __name__ == "__main__":
     except Blocked as err:
         sys.stderr.write(f"Blocked: {err}\n")
         sys.exit(2)
-    except Exception as err:  # fail closed
+    except Exception as err:
         sys.stderr.write(f"Blocked: guard hook error ({type(err).__name__}).\n")
         sys.exit(2)

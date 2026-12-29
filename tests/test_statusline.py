@@ -11,6 +11,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
+import runs  # noqa: E402
 import sessions  # noqa: E402
 import statusline  # noqa: E402
 
@@ -135,7 +136,7 @@ class Mode(unittest.TestCase):
 
     def test_board_raises(self):
         self.project("## Mode\nsupervised\n")
-        with mock.patch.object(board, "project_policy", side_effect=RuntimeError):
+        with mock.patch.object(runs, "project_policy", side_effect=RuntimeError):
             self.assertEqual(statusline.mode(self.ws), "")
 
 

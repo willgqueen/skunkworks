@@ -21,19 +21,15 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 
 ROOT = board.ROOT
-
-
-def section(text, name):
-    m = re.search(rf"^## {name}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    return m.group(1).strip() if m else ""
 
 
 def entries(workspace):
     items = []
     for path in board.item_paths(workspace):
-        project = path.parts[-4] if path.parts[-3] == "items" else path.parts[-3]
+        project, _ = common.item_ref(path)
         try:
             meta, log = board.parse_item(path)
         except ValueError:
@@ -41,9 +37,9 @@ def entries(workspace):
         folder = path.parent
         deliver = (folder / "deliver.md").read_text() if (folder / "deliver.md").exists() else ""
         develop = (folder / "develop.md").read_text() if (folder / "develop.md").exists() else ""
-        sha = r"`?[0-9a-f]{7,40}`?"
+        sha = rf"`?{common.SHA}`?"
         tasks = {n: re.sub(rf"(?:\s+\({sha}(?:,\s*{sha})*\)|\s*\(story: [^)]*\))+$", "", t)
-                 for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", section(deliver, "Tasks"), re.M)}
+                 for n, t in re.findall(r"^- \[x\] (\d+)\. (.+)$", (common.section(deliver, "Tasks") or "").strip(), re.M)}
         changes, notes, committed = [], [], {}
         for date, line in log:
             if m := re.match(r"task (\d+) committed (\S+)", line):
@@ -59,8 +55,9 @@ def entries(workspace):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
         if not changes and meta["status"] == "done":
-            # Items closed without per-task commit lines (bootstrap): one unlinked entry from the Outcome.
-            outcome = [l for l in section(deliver, "Outcome").splitlines() if l.strip() and not l.startswith(("<!--", "#", "|"))]
+            # Bootstrap items closed without per-task commit lines.
+            outcome = [l for l in (common.section(deliver, "Outcome") or "").strip().splitlines()
+                       if l.strip() and not l.startswith(("<!--", "#", "|"))]
             changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
         if not changes:
             continue
@@ -72,16 +69,15 @@ def entries(workspace):
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
 
-# docs/criteria.md#building-blocks: secrets, personal data, local machine details, internal URLs.
 SENSITIVE = re.compile("|".join([
-    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",                                  # local paths
+    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
     r"\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\b(?:hf|npm)_\w{20,}",
-    r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",               # tokens and keys
+    r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",
     r"\beyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY|\bBearer\s+\S{12,}",
     r"(?i:\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
-    r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",                                       # emails
-    r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",  # hosts, internal URLs
-    r"\b\w+://[^/\s:@]+:[^/\s@]+@",                                                 # credentials in URLs
+    r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",
+    r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",
+    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
 ]))
 
 
@@ -89,7 +85,7 @@ def render(items, since=None, until=None, project=None, grants=()):
     """grants: board.grants(..., include_ended=True); their words are never shown."""
     blocks = []
     for i in items:
-        changes = []  # (date of the latest in-range commit, summary, in-range shas)
+        changes = []
         for summary, commits in i["changes"]:
             hit = [(d, r) for d, r in commits if (not since or d >= since) and (not until or d <= until)]
             if hit:
@@ -114,9 +110,9 @@ def render(items, since=None, until=None, project=None, grants=()):
 
 def write_changelog(items, path, item=None):
     """Write skunkworks' done or merged entries, plus item, to path, refusing if any line looks sensitive (docs/criteria.md#building-blocks)."""
-    item = item and item.zfill(3)
+    item = item and common.pad(item)
     items = [i for i in items if i["project"] == "skunkworks"
-             and (i["status"] == "done" or i["merged"] or i["id"].zfill(3) == item)]
+             and (i["status"] == "done" or i["merged"] or common.pad(i["id"]) == item)]
     if not items:
         return ["no skunkworks entries found: wrong workspace?"]
     body = render(items, project="skunkworks")
@@ -143,7 +139,7 @@ def git(*args):
 def unlogged(workspace, item):
     """(sha, subject) of each commit since the item's base sha that touches more than generated files and has no
     `task <n> committed` line. Raises CheckError when that can't be read or ROOT isn't the item's worktree."""
-    paths = sorted(workspace.glob(f"projects/skunkworks/items/{item}-*/item.md")) + \
+    paths = sorted(common.project_dir(workspace, "skunkworks").glob(f"items/{item}-*/item.md")) + \
         sorted(workspace.glob(f"archive/skunkworks/{item}-*/item.md"))
     if not paths:
         raise CheckError(f"no item folder for {item}")
@@ -158,7 +154,7 @@ def unlogged(workspace, item):
     generated = board.generated_files(ROOT / "docs/criteria.md")
     if generated is None:
         raise CheckError("can't read the generated files in docs/criteria.md")
-    logged = [m.group(1) for _, line in log if (m := re.match(r"task \d+ committed `?([0-9a-f]{7,40})", line))]
+    logged = [m.group(1) for _, line in log if (m := re.match(rf"task \d+ committed `?({common.SHA})", line))]
     missing = []
     for commit in git("log", "--format=%x00%H %s", "--name-only", f"{base}..HEAD").split("\0")[1:]:
         head, *files = [f for f in commit.splitlines() if f]
@@ -189,7 +185,7 @@ def main():
     workspace = a.workspace.resolve()
     item = None
     if a.item:
-        item = a.item.strip().zfill(3)
+        item = common.pad(a.item.strip())
         if ("skunkworks", item) not in board.all_statuses(workspace):
             print(f"no skunkworks item {a.item} in {workspace}; nothing written", file=sys.stderr)
             return 1

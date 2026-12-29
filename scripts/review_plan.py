@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 
 class PlanError(Exception):
     pass
@@ -33,8 +34,7 @@ def rules(docs):
     m_line = re.search(r"^\s*- M: \w+ finders: (.+)$", criteria, re.M)
     model = re.search(r"\*\*Model policy:\*\*.*?passes `model: (\w+)`", criteria)
     generated = board.generated_files(docs / "criteria.md")
-    dims = re.search(r"^## Dimensions\n(.*?)(?=^## |\Z)", rubric, re.S | re.M)
-    dims = re.findall(r"^### (.+)$", dims.group(1), re.M) if dims else []
+    dims = re.findall(r"^### (.+)$", common.section(rubric, "Dimensions") or "", re.M)
     missing = [name for name, v in (("the S file cap", cap), ("the M finder groups", m_line),
                                     ("the model policy", model), ("the generated files", generated)) if not v]
     if missing:
@@ -74,7 +74,7 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
         return ("no item, risk area", groups["L"], upgrade) if risk else ("no item", groups["M"], "default")
     if not (re.fullmatch(r"[\w.-]+", project) and item_id.isdigit()):
         raise PlanError(f"bad item {project}/{item_id}")
-    paths = sorted(workspace.glob(f"projects/{project}/items/{item_id.zfill(3)}-*/item.md"))
+    paths = sorted(common.project_dir(workspace, project).glob(f"items/{common.pad(item_id)}-*/item.md"))
     if not paths:
         raise PlanError(f"no item.md for {project}/{item_id}")
     try:

@@ -33,6 +33,19 @@ class Kinds(unittest.TestCase):
                                           "retention": "7", "pickup": "a test reader"}})
 
 
+    def test_table_read_from_the_first_exact_heading(self):
+        table = lambda kind: f"\n| K | S | R | D | P |\n|---|---|---|---|---|\n| `{kind}` | session | `text` | 7 | x |\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "kinds.md"
+            for text, found in ((f"## Record kinds{table('a')}## Record kinds{table('b')}", ["a"]),
+                                (f"## Record kinds {table('a')}## Record kinds{table('b')}", ["b"]),
+                                (f"<!--\n## Record kinds{table('a')}-->\n", ["a"]),
+                                ("## Record kinds", [])):
+                with self.subTest(text=text):
+                    path.write_text(text)
+                    self.assertEqual(list(records.kinds(path)), found)
+
+
 class Validate(unittest.TestCase):
     def test_valid_record_passes(self):
         self.assertIsNone(check())

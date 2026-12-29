@@ -1,0 +1,340 @@
+{
+  "items": [
+    {
+      "project": "demo",
+      "id": "003",
+      "title": "Fix the build",
+      "kind": "task",
+      "size": "S",
+      "phase": "deliver",
+      "status": "blocked",
+      "next": "Resolve the block (the build server is down), then resume",
+      "waiting_on": "you",
+      "group": "blocked",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/003-build",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "001",
+      "title": "Storage rework",
+      "kind": "initiative",
+      "size": "L",
+      "phase": "define",
+      "status": "active",
+      "next": "Answer and approve the define gate \u00b7 children: 1/2",
+      "waiting_on": "you",
+      "group": "you",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/001-storage",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "002",
+      "title": "Add search",
+      "kind": "feature",
+      "size": "M",
+      "phase": "deliver",
+      "status": "active",
+      "next": "Resume /deliver",
+      "waiting_on": "claude",
+      "group": "active",
+      "parent": "001",
+      "depends_on": [],
+      "tickets": [
+        "ABC-1",
+        "ABC-2"
+      ],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/002-search",
+      "depth": 1
+    },
+    {
+      "project": "demo",
+      "id": "007",
+      "title": "Export API",
+      "kind": "feature",
+      "size": "M",
+      "phase": "deliver",
+      "status": "active",
+      "next": "Merge, or resume /deliver \u00b7 review auto-decisions in the PR",
+      "waiting_on": "you",
+      "group": "you",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 2,
+      "risk": [
+        "public interfaces"
+      ],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/007-export-api",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "004",
+      "title": "Themes",
+      "kind": "feature",
+      "size": "M",
+      "phase": "define",
+      "status": "proposed",
+      "next": "Run /define",
+      "waiting_on": "claude",
+      "group": "proposed",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": true,
+      "review_rounds": 0,
+      "risk": [
+        "unknown"
+      ],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/004-themes",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "005",
+      "title": "Tidy logs: shorter lines",
+      "kind": "task",
+      "size": "S",
+      "phase": "deliver",
+      "status": "proposed",
+      "next": "Run /deliver: plan, then one approval",
+      "waiting_on": "claude",
+      "group": "proposed",
+      "parent": null,
+      "depends_on": [
+        "020"
+      ],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/005-tidy-logs",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "006",
+      "title": "Search filters",
+      "kind": "feature",
+      "size": "M",
+      "phase": "define",
+      "status": "proposed",
+      "next": "Run /define \u00b7 after 002",
+      "waiting_on": "claude",
+      "group": "proposed",
+      "parent": null,
+      "depends_on": [
+        "002"
+      ],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": false,
+      "path": "workspace/projects/demo/items/006-search-filters",
+      "depth": 0
+    },
+    {
+      "project": "demo",
+      "id": "009",
+      "title": "Load test",
+      "kind": "task",
+      "size": "S",
+      "phase": "deliver",
+      "status": "proposed",
+      "next": "Run /deliver: plan, then one approval",
+      "waiting_on": "claude",
+      "group": "proposed",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/demo/items/009-load-test",
+      "depth": 0
+    },
+    {
+      "project": "skunkworks",
+      "id": "002",
+      "title": "Colours",
+      "kind": "feature",
+      "size": "M",
+      "phase": "define",
+      "status": "active",
+      "next": "red or blue? (framing: notes/colours.md)",
+      "waiting_on": "you",
+      "group": "you",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/skunkworks/items/002-colours",
+      "depth": 0
+    },
+    {
+      "project": "skunkworks",
+      "id": "001",
+      "title": "Docs pass",
+      "kind": "feature",
+      "size": "M",
+      "phase": "define",
+      "status": "active",
+      "next": "Run /deliver",
+      "waiting_on": "claude",
+      "group": "active",
+      "parent": null,
+      "depends_on": [],
+      "tickets": [],
+      "stale": false,
+      "review_rounds": 0,
+      "risk": [],
+      "deps_met": true,
+      "path": "workspace/projects/skunkworks/items/001-docs",
+      "depth": 0
+    }
+  ],
+  "inbox": 4,
+  "inbox_flags": [
+    "3 entries",
+    "oldest entry dated {{date-12d}} (12 days)"
+  ],
+  "calibration_due": [],
+  "consolidation_due": {
+    "demo": [
+      "4 open items",
+      "last tidy {{date-20d}} (20 days ago)"
+    ]
+  },
+  "stale_projects": [
+    {
+      "project": "bare",
+      "refreshed": null
+    },
+    {
+      "project": "demo",
+      "refreshed": "{{date-90d}}"
+    }
+  ],
+  "stale_memory": [
+    {
+      "file": "old-plan.md",
+      "missing": false
+    },
+    {
+      "file": "gone.md",
+      "missing": true
+    }
+  ],
+  "aged_deferrals": [
+    {
+      "item": "demo/009",
+      "count": 1,
+      "oldest": "{{date-20d}}"
+    }
+  ],
+  "leftovers": [
+    {
+      "kind": "review folder",
+      "name": "reviews/2026-01-01-tidy"
+    },
+    {
+      "kind": "review folder",
+      "name": "reviews/demo/020"
+    },
+    {
+      "kind": "worktree",
+      "name": "worktrees/target/feat/old"
+    },
+    {
+      "kind": "branch",
+      "name": "target:chore/merged"
+    }
+  ],
+  "policy": {
+    "bare": {
+      "mode": "supervised",
+      "gate": "manual",
+      "merge": "manual",
+      "standing": false,
+      "autonomy_allowed": false,
+      "grant": null,
+      "waives": false
+    },
+    "demo": {
+      "mode": "autonomous",
+      "gate": "auto",
+      "merge": "auto",
+      "standing": true,
+      "autonomy_allowed": true,
+      "grant": "first",
+      "waives": true
+    },
+    "skunkworks": {
+      "mode": "supervised",
+      "gate": "manual",
+      "merge": "manual",
+      "standing": false,
+      "autonomy_allowed": false,
+      "grant": null,
+      "waives": false
+    }
+  },
+  "problems": [
+    "projects/demo/items/004-themes/item.md: tickets 'ABC-3' isn't an inline list like [ABC-1]",
+    "projects/demo/items/010-broken/item.md: no frontmatter",
+    "projects/bare/project.md: invalid mode 'turbo' (supervised or autonomous)",
+    "run limit N not stated in docs/criteria.md#operating-modes; using 15",
+    "inbox.md: bad on: date '2026-13-01'"
+  ],
+  "log_checks": [
+    {
+      "item": "demo/007",
+      "issue": "{{date-6d}}: deferred to 005, whose log has no \"check deferred to 005 (from 007)\" line"
+    },
+    {
+      "item": "demo/007",
+      "issue": "{{date-6d}}: deferred to 099, which doesn't exist"
+    },
+    {
+      "item": "demo/007",
+      "issue": "2 review verdicts but 0 review plan lines in deliver.md"
+    },
+    {
+      "item": "skunkworks/001",
+      "issue": "{{date-3d}}: \"define revised\" after \"define approved\" with no \"define reopened\""
+    },
+    {
+      "item": "skunkworks/001",
+      "issue": "{{date-2d}}: task line not in the vocabulary: \"task 1 done\""
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+## demo
+
+| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
+|---|---|---|---|---|---|---|---|
+| 003 | Fix the build | task | S | deliver | blocked | Resolve the block (the build server is down), then resume | you |
+| 001 | Storage rework | initiative | L | define | active | Answer and approve the define gate · children: 1/2 | you |
+| ↳ 002 | Add search (ABC-1, ABC-2) | feature | M | deliver | active | Resume /deliver | claude |
+| 007 | Export API | feature | M | deliver | active | Merge, or resume /deliver · review auto-decisions in the PR | you |
+| 004 | Themes | feature | M | define | proposed | Run /define | claude |
+| 005 | Tidy logs: shorter lines | task | S | deliver | proposed | Run /deliver: plan, then one approval | claude |
+| 006 | Search filters | feature | M | define | proposed | Run /define · after 002 | claude |
+| 009 | Load test | task | S | deliver | proposed | Run /deliver: plan, then one approval | claude |
+
+## skunkworks
+
+| ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
+|---|---|---|---|---|---|---|---|
+| 002 | Colours | feature | M | define | active | red or blue? (framing: notes/colours.md) | you |
+| 001 | Docs pass | feature | M | define | active | Run /deliver | claude |
+
+Inbox: 4 entries
+Inbox needs triage (run /hq inbox): 3 entries; oldest entry dated {{date-12d}} (12 days)
+Stale: demo/004
+Stale project.md (refresh with /repo-context): bare (no refresh date), demo ({{date-90d}})
+Stale memory: old-plan.md, gone.md (missing)
+Deferred checks waiting: demo/009 (1, oldest {{date-20d}})
+Leftovers: review folder reviews/2026-01-01-tidy, review folder reviews/demo/020, worktree worktrees/target/feat/old, branch target:chore/merged
+Calibration due (run /hq tidy): 2 items done since {{date-15d}}; re-size trigger 'more than one commit' logged 2 times
+Problem: projects/demo/items/004-themes/item.md: tickets 'ABC-3' isn't an inline list like [ABC-1]
+Problem: projects/demo/items/010-broken/item.md: no frontmatter
+Problem: projects/bare/project.md: invalid mode 'turbo' (supervised or autonomous)
+Problem: run limit N not stated in docs/criteria.md#operating-modes; using 15
+Problem: grants: 2 active grants; the newest (second) applies
+Problem: inbox.md: bad on: date '2026-13-01'
+Log check: demo/007: {{date-6d}}: deferred to 005, whose log has no "check deferred to 005 (from 007)" line
+Log check: demo/007: {{date-6d}}: deferred to 099, which doesn't exist
+Log check: demo/007: 2 review verdicts but 0 review plan lines in deliver.md
+Log check: skunkworks/001: {{date-3d}}: "define revised" after "define approved" with no "define reopened"
+Log check: skunkworks/001: {{date-2d}}: task line not in the vocabulary: "task 1 done"

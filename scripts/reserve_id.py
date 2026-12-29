@@ -21,6 +21,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
+import common  # noqa: E402
 
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+){0,4}$")
 ITEM_DIR = re.compile(r"^(\d{3})-")
@@ -54,7 +55,7 @@ def workspace_lock(workspace, wait=None):
 
 def next_id(workspace, project):
     top = 0
-    for folder in (workspace / "projects" / project / "items", workspace / "archive" / project):
+    for folder in (common.project_dir(workspace, project) / "items", workspace / "archive" / project):
         if folder.is_dir():
             for d in folder.iterdir():
                 m = ITEM_DIR.match(d.name)
@@ -68,15 +69,15 @@ def reserve(workspace, project, slug):
         raise ValueError(f"slug '{slug}' isn't 1-5 kebab-case words")
     if project in ("", ".", "..") or "/" in project or "\\" in project:
         raise ValueError(f"bad project name '{project}'")
-    root = workspace / "projects" / project
+    root = common.project_dir(workspace, project)
     if not root.is_dir():
         raise ValueError(f"no project folder {root}")
     with workspace_lock(workspace):
-        n = next_id(workspace, project)
-        path = root / "items" / f"{n:03}-{slug}"
+        n = common.pad(next_id(workspace, project))
+        path = root / "items" / f"{n}-{slug}"
         path.parent.mkdir(exist_ok=True)
         path.mkdir(exist_ok=False)
-    return f"{n:03}", path
+    return n, path
 
 
 def main():

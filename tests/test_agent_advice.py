@@ -143,9 +143,9 @@ class AgentAdviceDeny(unittest.TestCase):
         self.hook.parent.mkdir(parents=True)
         shutil.copy(HOOK, self.hook)
         shutil.copytree(ROOT / ".claude/agents", self.root / ".claude/agents")
-        for rel in ("scripts/board.py", "docs/agents.md"):
-            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, self.root / rel)
+        shutil.copytree(ROOT / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        (self.root / "docs").mkdir()
+        shutil.copy(ROOT / "docs/agents.md", self.root / "docs")
         self.ws = self.root / "workspace"
         item(self.ws, "001-big", "L", "none", tree=TREE)
         item(self.ws, "003-risky", "M", "[hooks]")

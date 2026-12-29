@@ -112,6 +112,54 @@ class CheckDocs(unittest.TestCase):
     def test_real_calls_match(self):
         self.assertEqual(check_docs.check_calls(), [])
 
+    def roster_of(self, agent):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / ".claude/agents").mkdir(parents=True)
+            (root / "docs").mkdir()
+            (root / ".claude/agents/a.md").write_text(agent)
+            (root / "docs/agents.md").write_text("| [a](../.claude/agents/a.md) | custom | Role. | opus · high | Read, Grep | b |\n")
+            return [p.split(", frontmatter ")[1] for p in check_docs.check_roster(root)]
+
+    def test_roster_frontmatter_closes_at_any_dashes(self):
+        for close in ("---\n", "---", "--- x\n", "---x"):
+            with self.subTest(close=close):
+                self.assertEqual(self.roster_of(f"---\nmodel: opus\neffort: high\ntools: Read, Grep\n{close}"), [])
+
+    def test_roster_values_are_raw_and_an_empty_one_takes_the_next_line(self):
+        self.assertEqual(self.roster_of('---\nmodel: "opus"\neffort: high # c\ntools: Read, Grep\n---\n'),
+                         ["'\"opus\"'", "'high # c'"])
+        self.assertEqual(self.roster_of("---\nmodel:\neffort: high\ntools: Read, Grep\n---\n"), ["'effort: high'", "''"])
+
+    def test_roster_keys_are_unindented_words(self):
+        self.assertEqual(self.roster_of("---\nmodel: opus\neffort: high\n  model: x\nother-model: y\ntools : Read, Grep\n---\n"),
+                         ["''"])
+
+    def calls_of(self, skill, doc):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for name, text in {"a": skill, "b": "x\n"}.items():
+                (root / f".claude/skills/{name}").mkdir(parents=True)
+                (root / f".claude/skills/{name}/SKILL.md").write_text(text)
+            (root / "docs").mkdir()
+            (root / "docs/skills.md").write_text(doc)
+            return check_docs.check_calls(root)
+
+    def test_calls_skip_only_frontmatter_closed_by_a_full_line(self):
+        found = ["no Calls row in docs/skills.md for a, which calls b"]
+        for close, problems in (("---\n", []), ("---", found), ("--- x\n", found)):
+            with self.subTest(close=close):
+                self.assertEqual(self.calls_of(f"---\ndescription: with **b**\n{close}", ""), problems)
+
+    def test_calls_row_read_from_the_last_exact_heading(self):
+        row, none = "| **Calls** | b |\n", "| **Calls** | |\n"
+        for doc, problems in ((f"## a\n{none}## a\n{row}", []),
+                              (f"## a\n{row}## a\n{none}", ["call missing from a's Calls row: b"]),
+                              (f"## a\n{row}## a \n{none}", []),
+                              (f"## a\n{none}<!--\n## a\n{row}-->\n", [])):
+            with self.subTest(doc=doc):
+                self.assertEqual(self.calls_of("Run the **b** skill.\n", doc), problems)
+
     def test_fixtures_excluded_from_repo_scan(self):
         self.assertFalse(any("tests/fixtures" in str(f) for f in check_docs.tracked_markdown()))
 
@@ -208,6 +256,45 @@ class LintSkills(unittest.TestCase):
     def test_description_over_char_budget(self):
         problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD.replace("description: d", "description: " + "d" * 21)})
         self.assertIn(".claude/skills/good/SKILL.md description: over 20 characters", problems)
+
+    def test_frontmatter_closing_line_must_end_with_a_newline(self):
+        problem = "good: frontmatter needs name, description, argument-hint"
+        fields = "---\nname: good\ndescription: d\nargument-hint: a\n"
+        for close, missing in (("---\n", False), ("---", True), ("--- x\n", True)):
+            with self.subTest(close=close):
+                self.assertEqual(problem in self.lint_with(**{".claude__skills__good__SKILL.md": fields + close}), missing)
+
+    def test_description_measured_with_quotes_and_comment(self):
+        for value, over in (('"d" # ' + "c" * 14, False), ('"d" # ' + "c" * 15, True)):
+            with self.subTest(value=value):
+                problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD.replace("description: d", f"description: {value}")})
+                self.assertEqual(".claude/skills/good/SKILL.md description: over 20 characters" in problems, over)
+
+    def test_empty_frontmatter_value_counts_as_missing_and_never_replaces_one(self):
+        problem = "good: frontmatter needs name, description, argument-hint"
+        for value, missing in (("description:", True), ("description: d\ndescription: ", False)):
+            with self.subTest(value=value):
+                problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD.replace("description: d", value)})
+                self.assertEqual(problem in problems, missing)
+
+    def test_contract_reads_the_first_exact_heading(self):
+        text = (self.root / ".claude/agents/verifier.md").read_text()
+        for changed, problems in ((text + "\n## Report\nnothing\n", []),
+                                  (text.replace("## Report\n", "## Report \n"), ["agent verifier: no ## Report section"]),
+                                  (text.replace("## Report\n", "<!--\n## Report\n") + "\n-->\n", [])):
+            with self.subTest(changed=changed):
+                found = self.lint_with(**{".claude__agents__verifier.md": changed})
+                self.assertEqual([p for p in found if p.startswith("agent verifier:")], problems)
+
+    def test_shared_steps_read_from_the_first_exact_heading(self):
+        step = lambda n: f"\nLog `bogus {n}`.\n"
+        problem = "process.md#phase-skill-steps: log line not in the vocabulary: bogus "
+        for text, problems in ((f"# P\n## Phase skill steps{step(1)}## Phase skill steps{step(2)}", [problem + "1"]),
+                               (f"# P\n<!--\n## Phase skill steps{step(1)}-->\n", [problem + "1"]),
+                               (f"# P\n## Phase skill steps {step(1)}", ["process.md: no ## Phase skill steps section"])):
+            with self.subTest(text=text):
+                found = self.lint_with(**{"docs__process.md": text})
+                self.assertEqual([p for p in found if p.startswith("process.md")], problems)
 
     def test_claude_md_over_line_budget(self):
         problems = self.lint_with(**{"CLAUDE.md": "x\n" * 4})

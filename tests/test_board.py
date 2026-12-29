@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import board  # noqa: E402
+import staleness  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/workspace"
 
@@ -23,6 +24,38 @@ def setUpModule():
     patch.start()
     unittest.addModuleCleanup(patch.stop)
     unittest.addModuleCleanup(tmp.cleanup)
+
+
+class ItemFile(unittest.TestCase):
+    FIELDS = 'id: "001"\ntitle: T\nkind: task\nstatus: active\nphase: deliver\nsize: S'
+
+    def parse(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "item.md"
+            path.write_text(text)
+            return board.parse_item(path)
+
+    def test_closing_line_must_end_with_a_newline(self):
+        self.assertEqual(self.parse(f"---\n{self.FIELDS}\n---\n")[0]["id"], "001")
+        for close in ("---", "--- x\n"):
+            with self.subTest(close=close), self.assertRaisesRegex(ValueError, "no frontmatter"):
+                self.parse(f"---\n{self.FIELDS}\n{close}")
+
+    def test_quotes_comments_and_empty_values(self):
+        meta = self.parse(f"---\n{self.FIELDS}\na: \"x # y\" # z\nb: x # y\nc: x#y\nd:\ne: # y\nf: 'x'\n"
+                          "g: h: i\n  j-k : l\nno colon\n---\n")[0]
+        self.assertEqual({k: meta[k] for k in meta if k not in ("id", "title", "kind", "status", "phase", "size")},
+                         {"a": "x # y", "b": "x", "c": "x#y", "d": "", "e": "# y", "f": "'x'", "g": "h: i", "j-k": "l"})
+
+    def test_log_joins_repeated_and_trailing_space_headings(self):
+        log = self.parse(f"---\n{self.FIELDS}\n---\n- 2026-01-01: before\n## Log\n- 2026-01-02: a\n## Other\n"
+                         "- 2026-01-03: other\n## Log  \n- 2026-01-04: b\n### Log\n- 2026-01-05: c\n"
+                         "## Logs\n- 2026-01-06: logs\n")[1]
+        self.assertEqual(log, [("2026-01-02", "a"), ("2026-01-04", "b"), ("2026-01-05", "c")])
+
+    def test_log_reads_through_comments(self):
+        log = self.parse(f"---\n{self.FIELDS}\n---\n<!--\n## Log\n- 2026-01-01: a\n-->\n- 2026-01-02: b\n")[1]
+        self.assertEqual(log, [("2026-01-01", "a"), ("2026-01-02", "b")])
 
 
 class NextActionTable(unittest.TestCase):
@@ -321,6 +354,18 @@ class StaleProjects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(board.stale_projects(FIXTURE, self.TODAY, pathlib.Path(tmp) / "missing.md"), [])
 
+    def test_zero_threshold_is_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "criteria.md").write_text("last refreshed more than 0 days ago\n")
+            for name, date in (("today", "2026-10-23"), ("yesterday", "2026-10-22")):
+                (root / "projects" / name).mkdir(parents=True)
+                (root / "projects" / name / "project.md").write_text(f"_Last refreshed: {date}_\n")
+            problems = []
+            self.assertEqual(board.stale_projects(root, self.TODAY, root / "criteria.md", problems),
+                             [("yesterday", "2026-10-22")])
+            self.assertEqual(problems, [])
+
     def test_unreadable_project_md_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = pathlib.Path(tmp)
@@ -331,6 +376,19 @@ class StaleProjects(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertTrue(problems[0].startswith("projects/bad/project.md: "))
             self.assertIn("Problem: projects/bad/project.md: ", board.render([], problems, 0, []))
+
+    def test_none_yet_read_from_the_first_repos_section_before_comments_go(self):
+        for body, flagged in (("## Repos\nNone yet\n<!-- a\nb -->\n## Repos\n- r: /r\n", False),
+                              ("## Repos\n- r: /r\n## Repos\nnone yet\n", True),
+                              ("## Repos \nnone yet\n", True),
+                              ("## Repos\n", True),
+                              ("## Repos\nnone yet\n<!--\n## Old\n-->\n", True)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
+                folder = pathlib.Path(tmp) / "projects/q"
+                folder.mkdir(parents=True)
+                (folder / "project.md").write_text(body)
+                self.assertEqual(board.stale_projects(pathlib.Path(tmp), self.TODAY, self.CRITERIA),
+                                 [("q", None)] if flagged else [])
 
     def test_line_rendered_after_stale_items(self):
         later = self.TODAY + board.datetime.timedelta(days=31)
@@ -459,6 +517,17 @@ class CalibrationDue(unittest.TestCase):
         self.criteria.write_text("after 2 items have reached `done`\ntrigger has fired 3 times\n")
         self.assertEqual(self.problems(), msg)  # no days threshold
 
+    def test_zero_thresholds_are_used(self):
+        self.item(("2026-10-20", "re-sized M→L: a"))
+        self.today = board.datetime.date(2026, 10, 20)
+        for old, new, due in (("after 2 items", "after 0 items", []),
+                              ("at least 5 days", "at least 0 days", ["0 items done since 2026-10-20"]),
+                              ("fired 3 times", "fired 0 times", ["0 items done since 2026-10-20",
+                                                                  "re-size trigger 'a' logged 1 times"])):
+            self.criteria.write_text(self.criteria.read_text().replace(old, new))
+            with self.subTest(new=new):
+                self.assertEqual(self.due(), due)
+
     def test_item_with_two_done_lines_counts_once(self):
         self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
         self.assertEqual(self.due(), [])
@@ -537,6 +606,11 @@ class ConsolidationDue(unittest.TestCase):
         self.item("projects/p/items/003-x", extra="parent: 001\n")
         self.item("projects/p/items/004-x", status="active")
         self.item("projects/p/items/005-x", status="blocked")
+        self.assertEqual(self.due(), ({}, []))
+
+    def test_archived_items_not_counted(self):
+        self.items(2)
+        self.item("archive/p/003-x")
         self.assertEqual(self.due(), ({}, []))
 
     def test_projects_counted_separately(self):
@@ -618,6 +692,17 @@ class ConsolidationDue(unittest.TestCase):
         path = self.root / "missing.md"
         path.write_text(self.CRITERIA.replace("reach **3**", "x"))
         self.assertEqual(self.due(criteria=path)[0], {})
+
+    def test_zero_thresholds_are_used(self):
+        self.items(1)
+        self.tidy(0)
+        for old, new, found in (("reach **3**", "reach **0**", {}),
+                                ("least **7** days", "least **0** days", {"p": ["1 open items"]}),
+                                ("least **30** days", "least **0** days",
+                                 {"p": ["1 open items", "last tidy 2026-12-13 (0 days ago)"]})):
+            self.criteria.write_text(self.criteria.read_text().replace(old, new))
+            with self.subTest(old=old):
+                self.assertEqual(self.due(), (found, []))
 
     def test_bad_tidy_date_is_a_problem_and_ignored(self):
         self.items(3)
@@ -723,6 +808,18 @@ class InboxFlags(unittest.TestCase):
         path.write_text(self.CRITERIA.replace("kept within the last **30** days", "x"))
         self.assertEqual(self.flags(*["- a kept:2026-12-12"] * 3, criteria=path)[0], ["3 entries"])
 
+    def test_zero_thresholds_are_used(self):
+        for old, new, line, reasons in (
+                ("least **3** entries", "least **0** entries", "", ["0 entries"]),
+                ("than **14** days", "than **0** days", "- a on:2026-12-13", []),
+                ("than **14** days", "than **0** days", "- a on:2026-12-12", ["oldest entry dated 2026-12-12 (1 days)"]),
+                ("last **30** days", "last **0** days", "- a on:2026-11-01 kept:2026-12-13", []),
+                ("last **30** days", "last **0** days", "- a on:2026-11-01 kept:2026-12-12",
+                 ["oldest entry dated 2026-11-01 (42 days)"])):
+            self.criteria.write_text(self.CRITERIA.replace(old, new))
+            with self.subTest(new=new, line=line):
+                self.assertEqual(self.flags(line), (reasons, []))
+
     def test_real_criteria_thresholds_are_readable(self):
         problems = []
         board.inbox_flags([], ROOT / "docs/criteria.md", problems=problems)
@@ -737,8 +834,9 @@ class InboxFlags(unittest.TestCase):
                 return today
 
         out = io.StringIO()
+        clock = types.SimpleNamespace(date=Today)
         with mock.patch.object(board, "ROOT", self.root), contextlib.redirect_stdout(out), \
-                mock.patch.object(board, "datetime", types.SimpleNamespace(date=Today)), \
+                mock.patch.object(board, "datetime", clock), mock.patch.object(staleness, "datetime", clock), \
                 mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.root / "workspace"), *args]):
             board.main()
         return out.getvalue()
@@ -827,6 +925,32 @@ class InboxFlags(unittest.TestCase):
         self.assertIn("Problem: can't read the calibration thresholds in docs/criteria.md#calibration", text)
         self.assertIn("Problem: can't read the aged-deferral threshold in docs/criteria.md#context", text)
         self.assertNotIn("Calibration due", text)
+
+    def test_unreadable_thresholds_reported_in_order(self):
+        self.write_workspace("- a")
+        self.criteria.write_text("")
+        self.assertEqual([line for line in self.run_main().splitlines() if line.startswith("Problem: ")], [
+            "Problem: can't read the calibration thresholds in docs/criteria.md#calibration",
+            "Problem: can't read the stale-item threshold in docs/criteria.md#context",
+            "Problem: can't read the stale project.md threshold in docs/criteria.md#context",
+            "Problem: can't read the stale-memory threshold in docs/criteria.md#context",
+            "Problem: can't read the aged-deferral threshold in docs/criteria.md#context",
+            "Problem: can't read the inbox count threshold in docs/criteria.md#context",
+            "Problem: can't read the inbox age threshold in docs/criteria.md#context",
+            "Problem: can't read the keep threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation count threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation floor threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation interval threshold in docs/criteria.md#context"])
+
+    def test_zero_stale_item_threshold_flags_nothing_and_is_no_problem(self):
+        self.write_workspace("- a")
+        item = self.root / "workspace/projects/p/items/001-x/item.md"
+        item.write_text(item.read_text().replace(f"- {self.TODAY}: x", "- 2026-01-01: x"))
+        stale = lambda: [i["id"] for i in board.collect(self.root / "workspace", self.TODAY, self.criteria)[0] if i["stale"]]
+        self.assertEqual(stale(), ["001"])
+        self.criteria.write_text(self.criteria.read_text().replace("in the last 30 days", "in the last 0 days"))
+        self.assertEqual(stale(), [])
+        self.assertNotIn("Problem: ", self.run_main())
 
 
 class ItemRisk(unittest.TestCase):
@@ -1009,12 +1133,56 @@ class DeliverPlan(unittest.TestCase):
                 self.assertEqual(self.plan(text), (None, None))
 
 
+    def test_upper_case_base_sha_is_not_read(self):
+        self.assertEqual(self.plan("## Plan\n- **Branch:** b, from main @ ABC1234\n"), (None, None))
+
+    def test_first_exact_plan_heading_counts(self):
+        plan = lambda sha: f"\n- **Branch:** b, from main @ {sha}\n"
+        for text, base in ((f"## Plan{plan('aaaaaaa')}## Plan{plan('bbbbbbb')}", "aaaaaaa"),
+                           (f"## Plan {plan('aaaaaaa')}## Plan{plan('bbbbbbb')}", "bbbbbbb"),
+                           (f"<!--\n## Plan{plan('aaaaaaa')}-->\n## Plan{plan('bbbbbbb')}", "aaaaaaa"),
+                           ("## Plan", None)):
+            with self.subTest(text=text):
+                self.assertEqual(self.plan(text), (base, None))
+
+
 class Verdict(unittest.TestCase):
     def test_hex_sha_only(self):
         m = board.VERDICT.match("review: failed: 1 blocking @ce61346 · coverage 28/28")
         self.assertEqual(m.groups(), ("failed", "ce61346"))
         for line in ("review: passed @HEAD", "review: passed", "review: done @abc1234"):
             self.assertIsNone(board.VERDICT.match(line), line)
+
+
+class ItemRefs(unittest.TestCase):
+    """Items whose frontmatter id is unpadded and isn't the folder's."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        for folder, item_id, status, extra, log in (
+                ("projects/p/items/012-x", "7", "active", "", "check deferred to 7: x"),
+                ("projects/p/items/013-x", "8", "active", "parent: 7\ndepends_on: [7, 9]\n", "PR opened u8"),
+                ("archive/q/014-x", "9", "done", "parent: 6\n", "PR opened u9")):
+            (self.ws / folder).mkdir(parents=True)
+            (self.ws / folder / "item.md").write_text(
+                f"---\nid: {item_id}\ntitle: t\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n{extra}---\n\n"
+                f"## Log\n- 2026-01-01: {log}\n")
+
+    def test_id_comes_from_the_frontmatter_padded(self):
+        self.assertEqual(board.all_statuses(self.ws), {("p", "007"): ("active", None), ("p", "008"): ("active", "007"),
+                                                       ("q", "009"): ("done", "006")})
+        self.assertEqual([r for r, _, _ in board.aged_deferrals(self.ws)], ["p/007"])
+        self.assertEqual([r for r, _ in board.log_checks(self.ws)], ["p/007"])
+
+    def test_pr_item_keeps_the_id_as_written(self):
+        self.assertEqual([board.pr_item(self.ws, url) for url in ("u8", "u9")], ["p/8", "q/9"])
+
+    def test_board_pads_links_and_keeps_the_id_as_written(self):
+        first, second = board.collect(self.ws)[0]
+        self.assertEqual((first["id"], second["id"], second["parent"], second["depends_on"]), ("7", "8", "007", ["007", "009"]))
+        self.assertTrue(first["next"].endswith("children: 0/1"))
 
 
 CAP = "review cap reached: 1 open Blocking (fix and re-review, or accept)"
@@ -1113,6 +1281,11 @@ class LogChecks(unittest.TestCase):
             '2026-12-01: task line not in the vocabulary: "task 2 done (no commit)"',
             '2026-12-01: task line not in the vocabulary: "task 3 committed abc1234 · 1 files, +6"'])
 
+    def test_upper_case_sha_is_outside_the_vocabulary(self):
+        self.item("001", "task 1 committed ABC1234 · 1 files, +1/-0", "review: passed @ABC1234 · coverage 1/1", risk="none")
+        self.assertEqual([i for _, i in self.checks()],
+                         ['2026-12-01: task line not in the vocabulary: "task 1 committed ABC1234 · 1 files, +1/-0"'])
+
     def test_review_plan_lines(self):
         verdicts = ("review: failed: 1 blocking @abc1234 · coverage 1/1", "review: passed @def5678 · coverage 1/1")
         self.item("001", *verdicts, risk="[hooks]", deliver="- review plan: first · 3 finders (a) · opus\n")
@@ -1192,6 +1365,16 @@ class StaleMemory(unittest.TestCase):
     def stale(self, criteria=None, problems=None):
         return board.stale_memory(self.folder, self.TODAY, criteria or self.criteria, problems)
 
+    def test_meta_closing_line(self):
+        for close, meta in (("---\n", {"type": "project"}), ("---", {"type": "project"}), ("--- x\n", {}), ("---x", {})):
+            with self.subTest(close=close):
+                self.assertEqual(board.memory_meta(f"---\nmetadata:\n  type: project\n{close}"), meta)
+
+    def test_meta_reads_only_keys_indented_under_metadata(self):
+        self.assertEqual(board.memory_meta("---\ntype: a\nother:\n  type: b\nmetadata:\n  type: \"c\"\n\tmodified: 'd' # e\n"
+                                           "  empty:\nlast: x\n  type: f\n---\n"),
+                         {"type": "c", "modified": "d' # e", "empty": ""})
+
     def test_past_and_under_threshold(self):
         self.memory("old.md", modified="2026-11-13T10:00:00Z")
         self.memory("edge.md", modified="2026-11-14T10:00:00Z")
@@ -1224,6 +1407,25 @@ class StaleMemory(unittest.TestCase):
         self.assertEqual(problems, ["can't read the stale-memory threshold in docs/criteria.md#context"])
         self.assertIn("Problem: can't read the stale-memory threshold in docs/criteria.md#context",
                       board.render([], problems, 0, []))
+
+    def test_unreadable_threshold_still_lists_missing_index_entries(self):
+        self.memory("old.md", modified="2020-01-01")
+        (self.folder / "MEMORY.md").write_text("- [Gone](gone.md) — hook\n")
+        self.criteria.write_text("")
+        self.assertEqual(self.stale(), [("gone.md", True)])
+
+    def test_unreadable_threshold_reported_without_a_folder(self):
+        problems = []
+        self.assertEqual(board.stale_memory(self.tmp / "none", self.TODAY, self.tmp / "missing.md", problems), [])
+        self.assertEqual(problems, ["can't read the stale-memory threshold in docs/criteria.md#context"])
+
+    def test_zero_threshold_is_used(self):
+        self.memory("today.md", modified="2026-12-14")
+        self.memory("yesterday.md", modified="2026-12-13")
+        self.criteria.write_text(self.CRITERIA.replace("**30**", "**0**"))
+        problems = []
+        self.assertEqual(self.stale(problems=problems), [("yesterday.md", False)])
+        self.assertEqual(problems, [])
 
     def test_real_criteria_thresholds_are_readable(self):
         problems = []
@@ -1323,6 +1525,13 @@ class AgedDeferrals(unittest.TestCase):
         self.assertEqual(self.aged(self.workspace / "missing.md", problems), [])
         self.assertEqual(problems, ["can't read the aged-deferral threshold in docs/criteria.md#context"])
 
+    def test_zero_threshold_is_used(self):
+        self.item("001", ("2026-12-13", "check deferred to 001: a"), ("2026-12-14", "check deferred to 001: b"))
+        self.criteria.write_text("`check deferred to` line more than **0** days old\n")
+        problems = []
+        self.assertEqual(self.aged(problems=problems), [("p/001", 1, "2026-12-13")])
+        self.assertEqual(problems, [])
+
     def test_render_and_json(self):
         self.assertEqual(board.render([], [], 0, [], deferrals=[("p/001", 2, "2026-11-13"), ("q/004", 1, "2026-10-01")])
                          .splitlines()[-1], "Deferred checks waiting: p/001 (2, oldest 2026-11-13), q/004 (1, oldest 2026-10-01)")
@@ -1364,6 +1573,12 @@ class ProjectPolicy(unittest.TestCase):
         problems = []
         return board.project_policy(self.ws, "p", problems, now=self.NOW, criteria_path=self.criteria), problems
 
+    def test_policies_list_project_folders_in_name_order(self):
+        for name in ("c", "a", "b"):
+            self.project("", name)
+        (self.ws / "projects/notes.md").write_text("")
+        self.assertEqual(list(board.policies(self.ws, criteria_path=self.criteria)), ["a", "b", "c"])
+
     def collect_problems(self):
         return board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[1]
 
@@ -1404,6 +1619,15 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
         self.assertEqual(self.expect("supervised", "manual", "manual", problems=1),
                          ["projects/p/project.md: mode autonomous without `Autonomy allowed: yes`; counts as supervised"])
+
+    def test_mode_ignores_commented_headings_and_later_sections(self):
+        for body in ("## Mode\n<!--\n## Mode\nsupervised\n-->\nautonomous\nAutonomy allowed: yes\n",
+                     "<!--\n## Mode\nsupervised\n-->\n## Mode\nautonomous\nAutonomy allowed: yes\n## Mode\nsupervised\n",
+                     "## Mode \nsupervised\n## Mode\nautonomous\nAutonomy allowed: yes\n"):
+            with self.subTest(body=body):
+                (self.ws / "projects/p").mkdir(parents=True, exist_ok=True)
+                (self.ws / "projects/p/project.md").write_text(body)
+                self.expect("autonomous", "auto", "auto", allowed=True)
 
     def test_grant_covering_project(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1472,6 +1696,11 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("b", "2026-12-15 11:00", ["p"])
         self.assertEqual((board.grants(self.ws)[0]["waives"], board.grants(self.ws)[0]["log"]), (False, []))
 
+    def test_grant_ignores_commented_headings_and_endings(self):
+        self.grant("a", "2026-12-15 10:00", ["p"], words="go\n<!--\n## Start\n2020-01-01 00:00\nended: 2020-01-01 00:00: x\n-->\non")
+        grant = board.grants(self.ws)[0]
+        self.assertEqual((grant["words"], grant["start"]), ("go on", "2026-12-15 10:00"))
+
     def test_several_active_grants(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
         self.grant("2026-12-15-new", "2026-12-15 10:00", ["q"])
@@ -1490,6 +1719,15 @@ class ProjectPolicy(unittest.TestCase):
                           "run limit starts cap not stated in docs/criteria.md#operating-modes; using 5"])
         self.assertEqual(board.run_limits(self.criteria), [3, 15, 2])
         self.assertEqual(board.run_caps(self.criteria), [3, 5])
+
+    def test_missing_or_zero_limits_use_the_defaults(self):
+        for text in ("no limits\n", "- **Run limits:** **0** results (K), **0** items (N), **0** hours (T), "
+                                    "**0** parks (park breaker), **0** starts (starts cap).\n"):
+            self.criteria.write_text(text)
+            with self.subTest(text=text):
+                self.assertEqual((board.run_limits(self.criteria), board.run_caps(self.criteria)), ([3, 15, 12], [3, 5]))
+                self.assertEqual(board.unstated_limits(self.criteria),
+                                 [("K", 3), ("N", 15), ("T", 12), ("park breaker", 3), ("starts cap", 5)])
 
     def test_waiting_prints_active_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -2025,6 +2263,13 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(board.leftovers(self.ws), [])
         self.assertNotIn("Leftovers", board.render([], [], 0, []))
 
+    def test_review_folders_of_open_and_unreadable_items_stay(self):
+        self.item("004", "Bad")
+        (self.ws / "projects/p/items/004-x/item.md").write_text("no frontmatter\n")
+        for path in ("reviews/p/1", "reviews/p/004", "reviews/p/2", "reviews/q/001"):
+            (self.ws / path).mkdir(parents=True)
+        self.assertEqual(board.leftovers(self.ws), [("review folder", "reviews/p/2"), ("review folder", "reviews/q/001")])
+
     def test_each_kind(self):
         for path in ("reviews/p/004", "reviews/p/001", "reviews/2026-12-01-tidy", "reviews/2026-12-02-tidy-2"):
             (self.ws / path).mkdir(parents=True)
@@ -2043,6 +2288,15 @@ class Leftovers(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             board.main()
         self.assertEqual(json.loads(out.getvalue())["leftovers"], [{"kind": k, "name": n} for k, n in found])
+
+    def test_repos_come_from_the_first_exact_repos_heading(self):
+        line = f"- r: {self.repo()}, remote x\n"
+        found = [("branch", "r:feat/merged")]
+        for text, expected in ((f"## Repos\n{line}## Repos\nnone yet\n", found), (f"## Repos\nnone yet\n## Repos\n{line}", []),
+                               (f"## Repos \n{line}", []), (f"<!--\n## Repos\n{line}-->\n", found)):
+            with self.subTest(text=text):
+                (self.ws / "projects/p/project.md").write_text(text)
+                self.assertEqual(board.leftovers(self.ws), expected)
 
     def test_default_main_without_origin_head_and_no_origin_skipped(self):
         clone = self.repo()

@@ -121,6 +121,64 @@ class LeakCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("commit scan skipped", out)
 
+    def origin_head(self, target):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", target)
+
+    def commit_and_clean(self):
+        self.commit("add b", "b.txt", "acmecorp\n")
+        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        self.commit("clean b", "b.txt", "fine\n")
+        return sha
+
+    def assert_only_hit(self, sha):
+        code, out = self.run_check()
+        self.assertEqual((code, out.strip()), (1, f"leak check: denied term at commit {sha}"))
+
+    def test_commits_ahead_of_default_branch_scanned_without_origin_main(self):
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.origin_head("refs/remotes/origin/trunk")
+        self.assert_only_hit(self.commit_and_clean())
+
+    def test_default_branch_wins_over_origin_main(self):
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.origin_head("refs/remotes/origin/trunk")
+        sha = self.commit_and_clean()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assert_only_hit(sha)
+
+    def test_origin_head_naming_missing_ref_falls_back_to_origin_main(self):
+        self.origin_head("refs/remotes/origin/gone")
+        self.assert_only_hit(self.commit_and_clean())
+
+    def test_origin_head_at_local_branch_falls_back_to_origin_main(self):
+        self.origin_head("refs/heads/feature")
+        self.assert_only_hit(self.commit_and_clean())
+
+    def test_origin_head_reaching_local_branch_through_origin_ref_falls_back(self):
+        self.git("symbolic-ref", "refs/remotes/origin/x", "refs/heads/feature")
+        self.origin_head("refs/remotes/origin/x")
+        self.assert_only_hit(self.commit_and_clean())
+
+    def test_origin_head_at_plain_commit_falls_back_to_origin_main(self):
+        sha = self.commit_and_clean()
+        self.git("update-ref", "refs/remotes/origin/HEAD", "HEAD")
+        self.assert_only_hit(sha)
+
+    def test_local_branch_named_like_origin_main_is_not_the_base(self):
+        sha = self.commit_and_clean()
+        self.git("update-ref", "refs/heads/origin/main", "HEAD")
+        self.git("update-ref", "refs/tags/origin/main", "HEAD")
+        self.assert_only_hit(sha)
+
+    def test_origin_head_at_local_branch_without_origin_main_skips_commit_scan(self):
+        self.origin_head("refs/heads/feature")
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.commit_and_clean()
+        code, out = self.run_check()
+        self.assertEqual(code, 0)
+        self.assertIn("leak check: no origin/main, commit scan skipped\n", out)
+
     def test_repo_option(self):
         self.commit("add b", "b.txt", "acmecorp\n")
         code, out = self.run_check("--repo", str(self.repo), cwd=self.tmp)

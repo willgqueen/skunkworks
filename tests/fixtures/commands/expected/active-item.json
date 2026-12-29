@@ -1,0 +1,24 @@
+{
+  "project": "demo",
+  "id": "002",
+  "title": "Add search",
+  "kind": "feature",
+  "size": "M",
+  "phase": "deliver",
+  "status": "active",
+  "next": "Resume /deliver",
+  "waiting_on": "claude",
+  "group": "active",
+  "parent": "001",
+  "depends_on": [],
+  "tickets": [
+    "ABC-1",
+    "ABC-2"
+  ],
+  "stale": false,
+  "review_rounds": 0,
+  "risk": [],
+  "deps_met": true,
+  "path": "workspace/projects/demo/items/002-search",
+  "depth": 1
+}

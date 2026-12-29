@@ -49,12 +49,13 @@ def items(workspace, prompt):
             continue
         if meta["status"] in ("done", "dropped"):
             continue
-        named = (path.parts[-4], path.parent.name[:3]) in folders
+        project, item_id = board.item_ref(path)
+        named = (project, item_id[:3]) in folders
         tree = None if named else board.deliver_plan(path.parent)[1]
         if tree:
             named = re.search(r"(?<![\w.-])" + re.escape(tree) + r"(?![\w-]|\.[\w-])", prompt)
         if named:
-            found.append((f"{path.parts[-4]}/{meta['id']}", meta))
+            found.append((f"{project}/{meta['id']}", meta))
     return found
 
 

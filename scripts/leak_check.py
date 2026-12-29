@@ -1,9 +1,9 @@
 """Fail when a term from the private deny list reaches the repo.
 
 Scans staged content and tracked paths (the index), what each commit ahead of
-origin/main adds (lines, paths, message), and the branch name. Reports locations
-only, never the term (nor a path containing it: `tracked path #N`, N = 1-based
-position in `git ls-files`).
+the default branch (`origin/HEAD`'s, else `origin/main`) adds (lines, paths,
+message), and the branch name. Reports locations only, never the term (nor a path
+containing it: `tracked path #N`, N = 1-based position in `git ls-files`).
 
 Usage:
     python3 -I scripts/leak_check.py [--repo PATH]   scan the repo
@@ -75,11 +75,24 @@ def scan_index(repo, terms):
     return found
 
 
-def scan_commits(repo, terms):
+def default_ref(repo):
+    def run(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+
+    head = os.fsdecode(run("symbolic-ref", "-q", "refs/remotes/origin/HEAD").stdout).rstrip("\n")
+    # A local branch as the base would hide its unpushed commits.
+    refs = [head] if head.startswith("refs/remotes/origin/") else []
+    for ref in [*refs, "refs/remotes/origin/main"]:
+        if not run("rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode:
+            return ref
+    return None
+
+
+def scan_commits(repo, terms, base):
     mark = secrets.token_hex(16)
     log = git(repo, "-c", "core.quotePath=false", "log", "-p", "-U0", "--no-color", "--no-ext-diff",
               "--no-textconv", "--text", "--diff-merges=first-parent", f"--format={mark}%h%x00%B%x00",
-              "origin/main..HEAD").decode("utf-8", "ignore")
+              f"{base}..HEAD").decode("utf-8", "ignore")
     found = []
     for entry in log.split(mark)[1:]:
         sha, body, patch = entry.split("\0", 2)
@@ -98,11 +111,11 @@ def scan_commits(repo, terms):
 
 def scan_repo(repo, terms):
     found = scan_index(repo, terms)
-    if subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "origin/main"],
-                      capture_output=True).returncode:
-        print("leak check: no origin/main, commit scan skipped")
+    base = default_ref(repo)
+    if base:
+        found += scan_commits(repo, terms, base)
     else:
-        found += scan_commits(repo, terms)
+        print("leak check: no origin/main, commit scan skipped")
     if hit(git(repo, "branch", "--show-current").decode("utf-8", "ignore"), terms):
         found.append("branch name")
     return found
