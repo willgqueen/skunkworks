@@ -7,15 +7,10 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from tests.helpers import GIT, clean_env, git  # noqa: E402
+
 SCRIPT = ROOT / "scripts/leak_check.py"
-GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-
-
-def env(**extra):
-    # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **GIT, **extra}
 
 
 class LeakCheck(unittest.TestCase):
@@ -33,8 +28,7 @@ class LeakCheck(unittest.TestCase):
         self.git("checkout", "-q", "-b", "feature")
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo), *args], env=env(),
-                              check=True, capture_output=True, text=True).stdout
+        return git(self.repo, *args, env=clean_env(**GIT))
 
     def commit(self, msg, name, content):
         (self.repo / name).write_text(content)
@@ -43,7 +37,7 @@ class LeakCheck(unittest.TestCase):
 
     def run_check(self, *args, deny=True, cwd=None):
         p = subprocess.run([sys.executable, "-I", str(SCRIPT), *args],
-                           env=env(LEAK_DENY=str(self.deny if deny else self.tmp / "missing.txt")),
+                           env=clean_env(**GIT, LEAK_DENY=str(self.deny if deny else self.tmp / "missing.txt")),
                            capture_output=True, text=True, cwd=cwd or self.repo)
         out = p.stdout + p.stderr
         for term in ("acmecorp", "secretproj"):
@@ -89,16 +83,15 @@ class LeakCheck(unittest.TestCase):
         self.git("commit", "-q", "-m", "binary")
         self.assertEqual(self.run_check()[0], 1)
 
-    def test_commit_message_hit(self):
-        self.commit("work for SecretProj\n\nbody", "b.txt", "fine\n")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
-        code, out = self.run_check()
-        self.assertEqual(code, 1)
-        self.assertIn(f"commit {sha}", out)
-
-    def test_commit_message_body_hit(self):
-        self.commit("subject\n\nfor acmecorp", "b.txt", "fine\n")
-        self.assertEqual(self.run_check()[0], 1)
+    def test_commit_message_hit_in_subject_or_body(self):
+        for message in ("work for SecretProj\n\nbody", "subject\n\nfor acmecorp"):
+            with self.subTest(message=message):
+                self.git("reset", "-q", "--hard", "main")
+                self.commit(message, "b.txt", "fine\n")
+                sha = self.git("rev-parse", "--short", "HEAD")
+                code, out = self.run_check()
+                self.assertEqual(code, 1)
+                self.assertIn(f"commit {sha}", out)
 
     def test_commit_before_origin_main_not_scanned(self):
         self.git("checkout", "-q", "main")
@@ -126,7 +119,7 @@ class LeakCheck(unittest.TestCase):
 
     def commit_and_clean(self):
         self.commit("add b", "b.txt", "acmecorp\n")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.commit("clean b", "b.txt", "fine\n")
         return sha
 
@@ -195,7 +188,7 @@ class LeakCheck(unittest.TestCase):
 
     def test_term_in_intermediate_commit(self):
         self.commit("add b", "b.txt", "acmecorp\n")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.commit("clean b", "b.txt", "fine\n")
         code, out = self.run_check()
         self.assertEqual(code, 1)
@@ -206,10 +199,10 @@ class LeakCheck(unittest.TestCase):
         self.commit("add b", "b.txt", "fine\n")
         self.git("mv", "b.txt", "secretproj.txt")
         self.git("commit", "-q", "-m", "rename")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.git("mv", "secretproj.txt", "c.txt")
         self.git("commit", "-q", "-m", "rename back")
-        back = self.git("rev-parse", "--short", "HEAD").strip()
+        back = self.git("rev-parse", "--short", "HEAD")
         code, out = self.run_check()
         self.assertEqual(code, 1)
         self.assertIn(f"commit {sha}", out)
@@ -226,7 +219,7 @@ class LeakCheck(unittest.TestCase):
 
     def test_empty_file_with_denied_path_in_commit(self):
         self.commit("add", "secretproj.txt", "")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.git("rm", "-q", "secretproj.txt")
         self.git("commit", "-q", "-m", "remove")
         code, out = self.run_check()
@@ -241,7 +234,7 @@ class LeakCheck(unittest.TestCase):
         (self.repo / "a.txt").write_text("acmecorp\n")
         self.git("add", "a.txt")
         self.git("commit", "-q", "-m", "merge")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.commit("clean a", "a.txt", "nothing here\n")
         code, out = self.run_check()
         self.assertEqual(code, 1)
@@ -250,7 +243,7 @@ class LeakCheck(unittest.TestCase):
     def test_binary_attributed_file_in_commit(self):
         self.commit("attrs", ".gitattributes", "*.dat -diff\n")
         self.commit("add", "x.dat", "acmecorp\n")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.commit("clean", "x.dat", "fine\n")
         code, out = self.run_check()
         self.assertEqual(code, 1)
@@ -258,14 +251,14 @@ class LeakCheck(unittest.TestCase):
 
     def test_control_char_in_commit(self):
         self.commit("note\x01 here", "b.txt", "x\x01y\nacmecorp\n")
-        sha = self.git("rev-parse", "--short", "HEAD").strip()
+        sha = self.git("rev-parse", "--short", "HEAD")
         self.commit("clean", "b.txt", "fine\n")
         code, out = self.run_check()
         self.assertEqual(code, 1)
         self.assertIn(f"commit {sha}", out)
 
     def test_submodule_skipped_without_misalignment(self):
-        sha = self.git("rev-parse", "HEAD").strip()
+        sha = self.git("rev-parse", "HEAD")
         self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},sub")
         self.git("update-index", "--add", "--cacheinfo", f"160000,{sha},sub2")
         (self.repo / "z.txt").write_text("ok\nacmecorp\n")
@@ -327,15 +320,14 @@ class LeakCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no deny list", out)
 
-    def test_comments_and_blanks_ignored(self):
-        self.deny.write_text("# acmecorp\n\n   \n")
-        self.commit("acmecorp", "b.txt", "acmecorp\n")
-        self.assertEqual(self.run_check()[0], 0)
-
-    def test_comment_line_is_not_a_term(self):
-        self.deny.write_text("# note\n")
-        self.commit("a note", "b.txt", "# note\n")
-        self.assertEqual(self.run_check()[0], 0)
+    def test_comments_and_blanks_are_not_terms(self):
+        for deny, message, content in (("# acmecorp\n\n   \n", "acmecorp", "acmecorp\n"),
+                                       ("# note\n", "a note", "# note\n")):
+            with self.subTest(deny=deny):
+                self.git("reset", "-q", "--hard", "main")
+                self.deny.write_text(deny)
+                self.commit(message, "b.txt", content)
+                self.assertEqual(self.run_check()[0], 0)
 
     def test_text_mode(self):
         f = self.tmp / "pr.md"

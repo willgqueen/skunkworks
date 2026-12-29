@@ -11,6 +11,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from tests.helpers import GIT, git  # noqa: E402
+
 FIXTURE = ROOT / "tests/fixtures/commands"
 ME = "session-me"
 UNITS = {"d": "days", "h": "hours", "m": "minutes"}
@@ -27,12 +30,11 @@ class Repo:
         self.tmp = pathlib.Path(tmp.name).resolve()
         self.root, self.target, config = self.tmp / "repo", self.tmp / "target", self.tmp / "config"
         self.utc = datetime.datetime.now(datetime.timezone.utc)
-        # A fixed offset that makes it about noon, so no run crosses midnight.
+        # So no run crosses midnight.
         offset = self.utc.hour - 12
         self.now = self.utc.replace(tzinfo=None) - datetime.timedelta(hours=offset)
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "CLAUDE_CONFIG_DIR": str(config),
-                    "TZ": f"TST{offset:+d}", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                    **{f"GIT_{who}_{key}": "t@example.invalid" for who in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}}
+                    "TZ": f"TST{offset:+d}", **GIT}
         shutil.copytree(ROOT / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
         memory = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.root)) / "memory"
         workspace = self.root / "workspace"
@@ -43,7 +45,7 @@ class Repo:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(self.fill(path.read_text()))
         (self.root / ".gitignore").write_text("/workspace/\n")
-        self.git(self.root, "init", "-q")
+        git(self.root, "init", "-q", env=self.env)
         for branch in ("old", "search"):
             tree = workspace / "worktrees/target/feat" / branch
             tree.mkdir(parents=True)
@@ -52,10 +54,7 @@ class Repo:
         for args in (("init", "-q", "-b", "main"), ("commit", "-q", "--allow-empty", "-m", "x"),
                      ("remote", "add", "origin", "."), ("update-ref", "refs/remotes/origin/main", "HEAD"),
                      ("branch", "chore/merged"), ("branch", "feat/search")):
-            self.git(self.target, *args)
-
-    def git(self, folder, *args):
-        subprocess.run(["git", "-C", str(folder), *args], check=True, env=self.env)
+            git(self.target, *args, env=self.env)
 
     def fill(self, text):
         def value(m):

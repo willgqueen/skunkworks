@@ -20,6 +20,7 @@ SESSIONS = ROOT / "scripts/sessions.py"
 TEMPLATE = (ROOT / "templates/workspace/grant.md").read_text()
 COMMENT = "<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->"
 NAME = "sk-1 · 155 deliver"
+NUMBERS = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60}
 
 
 def run(ws, *args, sid=None, script=SCRIPT):
@@ -86,14 +87,12 @@ class Names(SlotsCase):
         self.assertEqual(slots.free_number({"rows": {}}, "skunkworks"), 1)
 
     def test_launch_wait_from_criteria(self):
-        defaults = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60}
-        self.assertEqual(slots.numbers(), defaults)
         crit = self.ws / "criteria.md"
         crit.write_text("- **Slots:** a launched slot must list within **2.5** seconds (launch wait).\n")
-        self.assertEqual(slots.numbers(crit), {**defaults, "launch wait": 2.5})
+        self.assertEqual(slots.numbers(crit), {**NUMBERS, "launch wait": 2.5})
         crit.write_text("- **Sessions:** within **9** seconds (launch wait).\n")
-        self.assertEqual(slots.numbers(crit), defaults)
-        self.assertEqual(slots.numbers(self.ws / "missing.md"), defaults)
+        self.assertEqual(slots.numbers(crit), NUMBERS)
+        self.assertEqual(slots.numbers(self.ws / "missing.md"), NUMBERS)
 
     def test_restart_budget_from_criteria(self):
         crit = self.ws / "criteria.md"
