@@ -11,10 +11,12 @@ The single source for every condition skills and the process branch on.
 - **Item risk:** item.md's `risk:` is `none` or a list of risk areas; missing or blank means `none` on an S item, a risk area on M or L.
 - **Generated files** (only scripts write them): `CHANGELOG.md`.
 - **Hard to reverse:** undoing it takes more than a revert: written or migrated data, a published interface others depend on, external side effects (a deploy, release, sent messages), or a choice other code builds on (framework, datastore, core abstraction).
-- **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings).
+- **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings, local config).
   - Not one: the repo's own setup: packages its manifest or lockfile declares, installed into an environment made for the repo (a venv or `node_modules` in its worktree, or one its package manager keeps, like Poetry's), what their install steps download, and its package manager's caches.
   - One: installing into a shared interpreter or bin directory, a tool fetched on the fly (`npx -y`, `uvx`) or a toolchain the repo pins. Checks run with every auto-fetch off that the tooling allows ([examples](process.md#host-changes)); a fetch that can't be turned off, such as `./gradlew`'s, is a host change.
-  - It needs the user's explicit approval; deliver's per-item authorization never covers one.
+  - It needs the user's explicit approval; deliver's per-item authorization covers none but a local-config item's listed local-config changes. That approval, and one for any unlisted change (even a fix), is asked at once, never parked or standing.
+- **Local config:** exactly the skunkworks checkout's gitignored `.claude/settings.local.json`, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json`, and `~/.claude.json` changed only through `claude mcp`. Never Claude's own state or a credential file: `.env*`, a token or key file, any local-config file or `claude mcp` server entry holding an `env` or header value or text `scripts/ledger.py` refuses as secret.
+- **Local-config item:** a feature or task whose item.md says `repos: []` (not a missing key). Rules here read its applied changes as commits, their change id as a sha.
 - **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends one of about three innovation tokens per project *(provisional)*, justified by the product's differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
 - **On the standard CI:** the CI caller's three `uses:` lines (stack, `ci-workflow-lint.yml`, `ci-gate.yml`) call skunkworks' workflows from the owner of skunkworks' `origin`.
 - **Owns its CI:** all three `uses:` lines call local `./.github/workflows/` files.
@@ -176,12 +178,13 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 
 ### By kind
 
-- **Code item** (feature, task):
+- **Code item** (other feature or task):
   - every task committed
   - every acceptance criterion verified or [deferred](#deferring-a-check)
   - review passed, or its findings resolved or explicitly accepted by the user
   - merged into the default branch
   - worktree removed, item archived
+- **Local-config item:** every task applied, its checks passed; criteria and review as for a code item; archived; no commit, push, PR or merge.
 - **Investigation:** every question in define.md answered in deliver.md's *Outcome*, with evidence that meets define.md's standard (or deferred when it needs an unavailable tool), plus a recommendation. Recommended follow-up work is proposed as items.
 - **Initiative:** every child item is done or dropped, and its own acceptance criteria are verified.
 
