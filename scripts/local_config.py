@@ -1,4 +1,5 @@
-"""Track a local-config item's changes: what the user approves, as exact text before and after.
+"""Track a local-config item's changes as exact text before and after: what the user approves, whether it's in place,
+and how to undo it without touching anyone else's edits.
 
 Usage:
     python3 -I scripts/local_config.py plan <project> <id> < CHANGE.json
@@ -7,6 +8,18 @@ Usage:
         print each change as `change <n>: <what> at <where> via <how>` and its diff
     python3 -I scripts/local_config.py drop <project> <id> <n>
         remove a change that isn't in place; numbers are never reused
+    python3 -I scripts/local_config.py begin <project> <id> <n>
+        before making a change: needs item.md's log line `host change approved: change <n>: ...`, checks that the change
+        still fits and saves the target's prior state, once per target. Safe to repeat
+    python3 -I scripts/local_config.py end <project> <id> <n> [--keep-others]
+        after making it: check that it's in place and that nothing else differs from what `begin` saw.
+        --keep-others accepts and records another difference
+    python3 -I scripts/local_config.py status <project> <id>
+        check that every made change is still in place; print the change id, which a review verdict names, and any other
+        difference since the last `end`
+    python3 -I scripts/local_config.py undo <project> <id>
+        print each changed target's prior state and the command, run in the item's folder, that removes only the item's
+        changes; where there's none, how to restore the prior state, exit 1
     --workspace <path>    use another workspace (tests)
 
 CHANGE.json is one object:
@@ -16,7 +29,11 @@ CHANGE.json is one object:
     {"kind": "executable", "path": P, "executable": true or false}
     {"kind": "mcp", "name": N, "scope": "local" or "user", "before": ENTRY or null, "after": ENTRY or null}
 
-The changes are kept in the item's folder, in local-config/changes.json. The script never writes a local-config file.
+A check that fails prints `stopped: <what>: <why>` and the difference, exit 1.
+
+In the item's folder, local-config/ holds changes.json (the changes in the order made, then the planned ones, and each
+target's prior and last seen state), before/ (saved copies) and undo/ (what the undo commands read). The script never
+writes a local-config file and never copies ~/.claude.json, only the named server's entry.
 Which items and paths it takes, and the credentials it refuses, are docs/criteria.md#building-blocks' *Local-config
 item* and *Local config*. A refusal never shows a file's content or the change's text.
 """
@@ -25,6 +42,7 @@ import contextlib
 import difflib
 import fcntl
 import fnmatch
+import hashlib
 import json
 import os
 import pathlib
@@ -56,6 +74,10 @@ class Refused(Exception):
 
 class Misfit(Exception):
     pass
+
+
+class Stopped(Exception):
+    """The report of a failed check."""
 
 
 def item_folder(workspace, project, item_id):
@@ -241,6 +263,10 @@ def move(change, state, back=False):
         if text != old:
             raise Misfit("the file exists" if old is None else "the file doesn't exist" if text is None else
                          "the file's content isn't exactly the change's")
+        if new is None:
+            if executable and not back:
+                raise Misfit("the file is executable")
+            executable = False
         text = new
     elif text is None:
         raise Misfit("the file doesn't exist")
@@ -275,13 +301,19 @@ def in_place(change, state):
 def fit(change, state):
     """The state after the change, which must be reversible and recognisable as made."""
     after = move(change, state)
+    if in_place(change, state):
+        raise Misfit("the new text is already there")
     if not in_place(change, after) or move(change, after, back=True) != state:
         raise Misfit("the new text couldn't be told apart from the rest of the file: give more context")
     return after
 
 
 def target(change):
-    return (change["scope"], change["name"]) if change["kind"] == "mcp" else change["path"]
+    return f"mcp {change['scope']} {change['name']}" if change["kind"] == "mcp" else change["path"]
+
+
+def same_target(record, change):
+    return [c for c in record["changes"] if target(c) == target(change)]
 
 
 def pending(changes, state):
@@ -295,6 +327,36 @@ def pending(changes, state):
         elif change["state"] == "begun":
             found.insert(0, change)
     return found
+
+
+def applied(changes, state):
+    """Which of the changes, all to one target in this live state, are made, or begun and in place."""
+    return [c for c in changes if c["state"] == "made" or c["state"] == "begun" and in_place(c, state)]
+
+
+def reverse(changes, state):
+    """The state without the changes, and None or the first one found not in place, newest first."""
+    for change in reversed(changes):
+        if not in_place(change, state):
+            return state, change
+        state = move(change, state, back=True)
+    return state, None
+
+
+def made(record):
+    return [c for c in record["changes"] if c["state"] == "made"]
+
+
+def change_id(changes):
+    """40 hex characters that identify these changes, in this order."""
+    def identity(change):
+        if change["kind"] == "mcp":
+            return ["mcp", change["name"], change["scope"], change["before"], change["after"], None]
+        path = pathlib.Path(change["path"])
+        home = below(path, pathlib.Path.home())
+        return [change["kind"], "/".join(("~", *home)) if home else str(path), None, change.get("old"),
+                change.get("new"), change.get("executable")]
+    return hashlib.sha256(json.dumps([identity(c) for c in changes], sort_keys=True).encode()).hexdigest()[:40]
 
 
 @contextlib.contextmanager
@@ -316,12 +378,15 @@ def load(folder):
 
 
 def save(folder, record):
-    path = folder / "local-config/changes.json"
-    path.parent.mkdir(exist_ok=True)
-    tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
+    write(folder / "local-config/changes.json", json.dumps(record, indent=2) + "\n")
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False)
     try:
         with tmp:
-            tmp.write(json.dumps(record, indent=2) + "\n")
+            tmp.write(text.encode())
         os.replace(tmp.name, path)
     except BaseException:
         os.unlink(tmp.name)
@@ -347,6 +412,10 @@ def label(change):
     return f"MCP server {change['name']} in {where(change)}" if change["kind"] == "mcp" else where(change)
 
 
+def commands(steps):
+    return "`" + " && ".join(map(shlex.join, steps)) + "`"
+
+
 def how(change, workspace):
     if change["kind"] == "mcp":
         flags = ["--scope", change["scope"], change["name"]]
@@ -355,25 +424,41 @@ def how(change, workspace):
             steps.append(["claude", "mcp", "add-json", *flags, json.dumps(change["after"])])
         if change["scope"] == "local":
             steps.insert(0, ["cd", str(workspace.parent)])
-        return "`" + " && ".join(map(shlex.join, steps)) + "`"
+        return commands(steps)
     if change["kind"] == "delete":
-        return f"`{shlex.join(['rm', change['path']])}`"
+        return commands([["rm", change["path"]]])
     steps = {"edit": ["the Edit tool"], "create": ["the Write tool"]}.get(change["kind"], [])
     if "executable" in change:
-        steps.append(f"`{shlex.join(['chmod', '+x' if change['executable'] else '-x', change['path']])}`")
+        steps.append(commands([["chmod", "+x" if change["executable"] else "-x", change["path"]]]))
     return ", then ".join(steps)
 
 
-def diff(old, new):
-    """Every line of both texts, marked as in a unified diff."""
+def diff(old, new, context=None):
+    """The hunks of a unified diff, or without `context` every line of both texts, marked the same way."""
     old, new = (re.findall(r"[^\n]*\n|[^\n]+", text or "") for text in (old, new))
-    lines = list(difflib.unified_diff(old, new, n=len(old) + len(new)))[3:]
+    if context is None:
+        lines = list(difflib.unified_diff(old, new, n=len(old) + len(new)))[3:]
+    else:
+        lines = list(difflib.unified_diff(old, new, n=context))[2:]
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end\n" for line in lines)
 
 
 def visible(text):
     """text with characters that could hide or disguise part of it on screen escaped."""
     return "".join(c if c.isprintable() or c in "\n\t" else c.encode("unicode_escape").decode() for c in text)
+
+
+def difference(change, old, new):
+    if change["kind"] == "mcp":
+        return visible(diff(*(None if state is None else entry_text(state) for state in (old, new)), 3))
+    was, now = ("no file" if text is None else "executable" if executable else "not executable"
+                for text, executable in (old, new))
+    return ("" if was == now else f"-({was})\n+({now})\n") + visible(diff(old[0], new[0], 3))
+
+
+def stopped(change, why, expected, actual):
+    return (f"stopped: change {change['n']} at {label(change)}: {why}; expected (-), actual (+):\n"
+            + difference(change, expected, actual))
 
 
 def render(change, workspace):
@@ -423,7 +508,7 @@ def plan(folder, workspace, data):
         change["path"] = str(locate(change["path"], workspace))
     record = load(folder)
     state = live(change, workspace)
-    for earlier in pending([c for c in record["changes"] if target(c) == target(change)], state):
+    for earlier in pending(same_target(record, change), state):
         try:
             state = fit(earlier, state)
         except Misfit as err:
@@ -437,22 +522,28 @@ def plan(folder, workspace, data):
     check(change, state)
     check(change, after, " after the change")
     change = {"n": record["next"], "state": "planned", **change}
-    save(folder, {"next": record["next"] + 1, "changes": [*record["changes"], change]})
+    save(folder, {**record, "next": record["next"] + 1, "changes": [*record["changes"], change]})
     return f"change {change['n']} planned: {what(change)} at {where(change)}\n"
 
 
 def show(folder, workspace):
-    return "\n".join(render(c, workspace) for c in load(folder)["changes"]) or "no changes planned\n"
+    changes = sorted(load(folder)["changes"], key=lambda c: c["n"])
+    return "\n".join(render(c, workspace) for c in changes) or "no changes planned\n"
+
+
+def find(record, n):
+    change = next((c for c in record["changes"] if c["n"] == n), None)
+    if not change:
+        raise Refused(f"change {n}: no such change")
+    return change
 
 
 def drop(folder, workspace, n):
     record = load(folder)
-    change = next((c for c in record["changes"] if c["n"] == n), None)
-    if not change:
-        raise Refused(f"change {n}: no such change")
+    change = find(record, n)
     if change["state"] == "made":
         raise Refused(f"change {n}: already made: plan a change that reverses it")
-    same = [c for c in record["changes"] if target(c) == target(change)]
+    same = same_target(record, change)
     if change["state"] == "begun" or same[-1] is not change:
         state = live(change, workspace)
         waiting = pending(same, state)
@@ -467,26 +558,242 @@ def drop(folder, workspace, n):
     return f"change {n} dropped\n"
 
 
+def advance(record, change, state):
+    """Keep the made changes first, in the order made, then the begun and planned ones."""
+    change["state"] = state
+    record["changes"].sort(key=lambda c: ("made", "begun", "planned").index(c["state"]))
+
+
+def seen(record, change):
+    state = record["targets"][target(change)]["seen"]
+    return state if change["kind"] == "mcp" else tuple(state)
+
+
+def side_file(folder, change, kind):
+    path = change["path"]
+    return folder / "local-config" / kind / f"{hashlib.sha256(path.encode()).hexdigest()[:8]}-{pathlib.Path(path).name}"
+
+
+def save_prior(folder, change, state):
+    """What a target was before the item. A copy that a killed run left is kept."""
+    if change["kind"] == "mcp":
+        return {"entry": state}
+    if state[0] is None:
+        return {"copy": None, "mode": None}
+    copy = side_file(folder, change, "before")
+    if not copy.exists():
+        write(copy, state[0])
+    return {"copy": str(copy.relative_to(folder)), "mode": f"{stat.S_IMODE(os.stat(change['path']).st_mode):o}"}
+
+
+def prior(record, change):
+    was = record["targets"][target(change)]
+    if change["kind"] == "mcp":
+        return "before the item: " + ("no such server" if was["entry"] is None else json.dumps(was["entry"]))
+    return f"saved copy: {was['copy']} (mode {was['mode']})" if was["copy"] else "before the item: no such file"
+
+
+def begin(folder, workspace, n):
+    record = load(folder)
+    change = find(record, n)
+    if change["state"] == "made":
+        raise Refused(f"change {n}: already made")
+    approval = f"host change approved: change {n}: "
+    if not any(line.startswith(approval) for _, line in board.parse_item(folder / "item.md")[1]):
+        raise Refused(f"change {n}: not approved: item.md's log has no `{approval}...` line")
+    same = same_target(record, change)
+    begun = change["state"] == "begun"
+    for other in same:
+        if other["state"] == "begun" and other is not change:
+            raise Refused(f"change {n}: change {other['n']} to the same target is begun: `end` or `drop` it first")
+    state = live(change, workspace)
+    if begun and in_place(change, state):
+        return f"change {n} is already in place: run `end`\n"
+    done = applied(same, state)
+    note = ""
+    if begun or done:
+        expected = seen(record, change)
+        if broken := reverse(done, state)[1]:
+            raise Stopped(stopped(broken, "no longer in place", expected, state))
+        if other := difference(change, expected, state):
+            note = f"other differences since the last `{'begin' if begun else 'end'}`:\n{other}"
+    elif change["kind"] == "mcp":
+        expected = change["before"]
+    else:
+        expected = (state[0] if change["kind"] == "executable" else change.get("old"),
+                    not change["executable"] if "executable" in change else state[1])
+    try:
+        after = fit(change, state)
+    except Misfit as err:
+        raise Stopped(stopped(change, err, expected, state))
+    check(change, after, " after the change")
+    if not begun:
+        targets = record.setdefault("targets", {})
+        was = targets.get(target(change)) or save_prior(folder, change, state)
+        targets[target(change)] = {**was, "seen": state}
+        advance(record, change, "begun")
+        save(folder, record)
+    return f"change {n} begun: {what(change)} at {where(change)} via {how(change, workspace)}\n{note}"
+
+
+def end(folder, workspace, n, keep_others):
+    record = load(folder)
+    change = find(record, n)
+    if change["state"] == "planned":
+        raise Refused(f"change {n}: not begun: run `begin` first")
+    try:
+        state = live(change, workspace)
+    except Refused as err:
+        raise Refused(f"{err}; {prior(record, change)}")
+    begun = change["state"] == "begun"
+    expected = move(change, seen(record, change)) if begun else seen(record, change)
+    done = applied(same_target(record, change), state)
+    broken = reverse(done, state)[1] if change in done else change
+    if broken:
+        raise Stopped(stopped(broken, "not in place", expected, state))
+    if not begun:
+        return f"change {n} already made\n"
+    if other := difference(change, expected, state):
+        if not keep_others:
+            raise Stopped(stopped(change, "in place, but something else differs from what `begin` saw: put it back, or "
+                                          "accept it with --keep-others", expected, state))
+        change["kept"] = other
+    record["targets"][target(change)]["seen"] = state
+    advance(record, change, "made")
+    save(folder, record)
+    return f"change {n} made: {what(change)} at {where(change)}\n"
+
+
+def by_target(record):
+    """The begun and made changes, a list per target."""
+    groups = {}
+    for change in record["changes"]:
+        if change["state"] != "planned":
+            groups.setdefault(target(change), []).append(change)
+    return groups.values()
+
+
+def status(folder, workspace):
+    record = load(folder)
+    stops, others = [], []
+    for changes in by_target(record):
+        state, last = live(changes[0], workspace), seen(record, changes[0])
+        begun = [c for c in changes if c["state"] == "begun"]
+        stops += [f"stopped: change {c['n']} at {label(c)}: begun, not made: `end` or `drop` it\n" for c in begun]
+        if broken := reverse(applied(changes, state), state)[1]:
+            stops.append(stopped(broken, "no longer in place", last, state))
+        elif not begun and (other := difference(changes[0], last, state)):
+            others.append(f"{label(changes[0])}:\n{other}")
+    if stops:
+        raise Stopped("\n".join(stops))
+    changes = made(record)
+    if not changes:
+        return "no changes made\n"
+    return "\n".join([f"change id {change_id(changes)}\nchanges made and in place: {len(changes)}\n",
+                      *(["other differences since the last `end`:\n" + "\n".join(others)] if others else [])])
+
+
+def restore(record, change, exists, workspace):
+    """The commands that put a target back as it was before the item, whoever changed it since."""
+    was = record["targets"][target(change)]
+    if not exists and was.get("copy") is None and was.get("entry") is None:
+        return "nothing to do, it's gone"
+    if change["kind"] == "mcp":
+        return how({**change, "before": {} if exists else None, "after": was["entry"]}, workspace)
+    path = change["path"]
+    return commands([["cp", was["copy"], path], ["chmod", was["mode"], path]] if was["copy"] else [["rm", path]])
+
+
+def undo_step(folder, workspace, record, change, state, before):
+    """The commands that take a target from its live state to `before`. Writes the file they read, if any."""
+    if before == state:
+        return "nothing left to undo"
+    if change["kind"] == "mcp":
+        return how({**change, "before": state, "after": before}, workspace)
+    path, was, steps = change["path"], record["targets"][target(change)], []
+    if before[0] is None:
+        return commands([["rm", path]])
+    if before[0] != state[0]:
+        source = side_file(folder, change, "undo")
+        if before[0] and state[0]:
+            source = source.with_name(source.name + ".patch")
+            write(source, "--- before\n+++ after\n" + diff(before[0], state[0], 3))
+            # Without -V none, patch leaves a .orig file beside the original when lines nearby have changed.
+            steps.append(["patch", "-R", "-u", "-V", "none", path, str(source.relative_to(folder))])
+        else:
+            if was["copy"] and (folder / was["copy"]).read_bytes() == before[0].encode():
+                source = folder / was["copy"]
+            else:
+                write(source, before[0])
+            steps.append(["cp", str(source.relative_to(folder)), path])
+    if state[0] is None or before[1] != state[1]:
+        first = int(was["mode"] or "644", 8)
+        now = first if state[0] is None else stat.S_IMODE(os.stat(path).st_mode)
+        bits = 0o111 if before[1] else 0
+        if before[1] and first & 0o100:
+            bits &= first
+        steps.append(["chmod", f"{now & ~0o111 | bits:o}", path])
+    return commands(steps)
+
+
+def undo(folder, workspace):
+    record = load(folder)
+    blocks, whole = [], True
+    for changes in by_target(record):
+        change, exists = changes[-1], True
+        try:
+            state = live(change, workspace)
+        except Refused as err:
+            problem = f"refused: {err}\n"
+        else:
+            exists = (state if change["kind"] == "mcp" else state[0]) is not None
+            done, last = applied(changes, state), seen(record, change)
+            before, broken = reverse(done, state)
+            if not broken and change not in done and state != last:
+                broken = change
+            if not broken and not done:
+                continue
+            problem = broken and stopped(broken, "not in place", last, state)
+        if problem:
+            whole = False
+            step = f"{problem}to restore, dropping everyone's later edits: {restore(record, change, exists, workspace)}"
+        else:
+            step = f"undo: {undo_step(folder, workspace, record, change, state, before)}"
+        blocks.append(f"{label(change)}\n{prior(record, change)}\n{step}\n")
+    text = "\n".join(["Run each command from this item's folder.\n", *blocks]) if blocks else "nothing to undo\n"
+    if not whole:
+        raise Stopped(text)
+    return text
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "show", "drop"):
+    for name in ("plan", "show", "drop", "begin", "end", "status", "undo"):
         command = sub.add_parser(name)
         command.add_argument("project")
         command.add_argument("id")
-        if name == "drop":
+        if name in ("drop", "begin", "end"):
             command.add_argument("n", type=int)
+        if name == "end":
+            command.add_argument("--keep-others", action="store_true")
         command.add_argument("--workspace", type=pathlib.Path, default=board.find_workspace())
     args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
     try:
         folder = item_folder(workspace, args.project, args.id)
         data = sys.stdin.buffer.read() if args.cmd == "plan" else None
+        run = {"plan": lambda: plan(folder, workspace, data), "show": lambda: show(folder, workspace),
+               "drop": lambda: drop(folder, workspace, args.n), "begin": lambda: begin(folder, workspace, args.n),
+               "end": lambda: end(folder, workspace, args.n, args.keep_others),
+               "status": lambda: status(folder, workspace), "undo": lambda: undo(folder, workspace)}[args.cmd]
         with locked(folder):
-            print({"plan": lambda: plan(folder, workspace, data), "show": lambda: show(folder, workspace),
-                   "drop": lambda: drop(folder, workspace, args.n)}[args.cmd](), end="")
+            print(run(), end="")
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)
+        return 1
+    except Stopped as report:
+        print(report, end="")
         return 1
     return 0
 

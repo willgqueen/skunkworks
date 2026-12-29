@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +78,47 @@ class Case(unittest.TestCase):
         record = self.record()
         next(c for c in record["changes"] if c["n"] == n)["state"] = state
         (self.folder / "local-config/changes.json").write_text(json.dumps(record))
+
+    def approve(self, n):
+        with (self.folder / "item.md").open("a") as f:
+            f.write(f"- 2026-01-01: host change approved: change {n}: x at y via z\n")
+
+    def ok(self, command, *args):
+        code, out, err = self.run_script(command, *map(str, args))
+        self.assertEqual((code, err), (0, ""), out)
+        return out
+
+    def stops(self, command, *args):
+        code, out, err = self.run_script(command, *map(str, args))
+        self.assertEqual((code, err), (1, ""), out)
+        return out
+
+    def begun(self, kind, path=None, **change):
+        """Plan, approve and begin a change; returns its number."""
+        self.planned(kind, path, **change)
+        n = self.record()["next"] - 1
+        self.approve(n)
+        self.ok("begin", n)
+        return n
+
+    def edited(self, path, old, new):
+        n = self.begun("edit", path, old=old, new=new)
+        self.replace(path, old, new)
+        self.ok("end", n)
+        return n
+
+    def replace(self, path, old, new):
+        text = path.read_bytes().decode()
+        self.assertIn(old, text)
+        path.write_bytes(text.replace(old, new).encode())
+
+    def saved(self):
+        """The content of each saved copy."""
+        return [p.read_bytes().decode() for p in (self.folder / "local-config").glob("before/*")]
+
+    def live_files(self):
+        return {p: (p.read_bytes(), p.stat().st_mode) for p in self.home.rglob("*")
+                if p.is_file() and self.workspace not in p.parents}
 
     def assert_refused(self, result, *words):
         """Refused naming each word, with the made-up secret nowhere in the output and nothing stored."""
@@ -477,6 +519,387 @@ class Drop(Case):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("`env` value", err)
         self.assertNotIn(VALUE, err)
+
+
+class Begin(Case):
+    def test_only_an_approval_of_exactly_that_change_counts(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.approve(12)
+        self.approve("1 and more")
+        code, out, err = self.run_script("begin", "1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("change 1: not approved", err)
+        self.assertEqual((self.saved(), self.record()["changes"][0]["state"]), ([], "planned"))
+        self.approve(1)
+        self.assertEqual(self.ok("begin", 1), f"change 1 begun: edit at {self.settings} via the Edit tool\n")
+
+    def test_the_prior_content_and_mode_are_saved_once(self):
+        path = self.write(".claude/skunkworks/run.sh", "one\r\ntwo\r\n", 0o755)
+        self.edited(path, "one", "1")
+        n = self.begun("edit", path, old="two", new="2", executable=False)
+        self.ok("begin", n)
+        self.assertEqual(self.saved(), ["one\r\ntwo\r\n"])
+        prior = self.record()["targets"][str(path)]
+        self.assertEqual((self.folder / prior["copy"]).read_bytes().decode(), "one\r\ntwo\r\n")
+        self.assertEqual(prior["mode"], "755")
+
+    def test_a_file_that_did_not_exist_is_recorded_as_such(self):
+        path = self.home / ".claude/agents/new.md"
+        self.begun("create", path, new="x\n")
+        self.write(".claude/agents/new.md", "x\n")
+        self.ok("end", 1)
+        self.begun("edit", path, old="x", new="y")
+        self.assertEqual((self.saved(), self.record()["targets"][str(path)]["copy"]), ([], None))
+
+    def test_only_the_servers_prior_entry_is_recorded(self):
+        entry = {"command": "a"}
+        self.write(".claude.json", json.dumps({"account": VALUE, "mcpServers": {"gh": entry, "x": {"command": "other"}}}))
+        self.begun("mcp", name="gh", scope="user", before=entry, after=None)
+        self.assertEqual(self.record()["targets"], {"mcp user gh": {"entry": entry, "seen": entry}})
+        self.assertEqual([p.name for p in (self.folder / "local-config").iterdir()], ["changes.json"])
+
+    def test_someone_elses_edit_is_kept_unless_it_touches_the_change(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.approve(1)
+        self.replace(self.settings, '"a"', '"z"')
+        out = self.stops("begin", 1)
+        self.assertIn(f"stopped: change 1 at {self.settings}: the text to change isn't there", out)
+        self.assertIn('-"a"\n', out)
+        self.assertIn('+    "z",\n', out)
+        self.assertEqual((self.saved(), self.record()["changes"][0]["state"]), ([], "planned"))
+        self.settings.write_text(SETTINGS.replace('"b"', '"z"'))
+        self.ok("begin", 1)
+
+    def test_a_change_someone_already_made_stops(self):
+        self.planned("edit", self.settings, old='"a"', new='"a",\n    "c"')
+        self.approve(1)
+        self.replace(self.settings, '"a"', '"a",\n    "c"')
+        self.assertIn("already there", self.stops("begin", 1))
+
+    def test_a_delete_of_a_file_made_executable_since_stops(self):
+        path = self.write(".claude/skunkworks/x", "x\n")
+        self.planned("delete", path, old="x\n")
+        self.approve(1)
+        path.chmod(0o755)
+        out = self.stops("begin", 1)
+        self.assertIn("the file is executable", out)
+
+    def test_a_file_now_holding_a_secret_is_neither_shown_nor_saved(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.approve(1)
+        self.replace(self.settings, '"b"', f'"{TOKEN}"')
+        code, out, err = self.run_script("begin", "1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(f"{self.settings}: holds text that looks like a secret", err)
+        self.assertNotIn(VALUE, err)
+        self.assertEqual(self.saved(), [])
+
+    def test_one_change_to_a_file_at_a_time(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.planned("edit", self.settings, old='"b"', new='"d"')
+        self.approve(2)
+        self.assertIn("change 1 to the same target is begun", self.run_script("begin", "2")[2])
+
+    def test_an_earlier_change_no_longer_in_place_stops(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.planned("edit", self.settings, old='"b"', new='"d"')
+        self.approve(2)
+        self.replace(self.settings, '"c"', '"z"')
+        out = self.stops("begin", 2)
+        self.assertIn("change 1", out)
+        self.assertIn('-    "c",\n+    "z",\n', out)
+
+    def test_an_edit_since_the_last_change_is_shown(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.replace(self.settings, '"b"', '"z"')
+        self.planned("executable", self.settings, executable=True)
+        self.approve(2)
+        out = self.ok("begin", 2)
+        self.assertIn("other differences since the last `end`", out)
+        self.assertIn('-    "b"\n+    "z"\n', out)
+
+
+class End(Case):
+    def test_a_change_must_be_begun_and_end_can_be_repeated(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.assertIn("change 1: not begun", self.run_script("end", "1")[2])
+        self.approve(1)
+        self.ok("begin", 1)
+        self.replace(self.settings, '"a"', '"c"')
+        self.assertEqual(self.ok("end", 1), f"change 1 made: edit at {self.settings}\n")
+        self.assertEqual(self.ok("end", 1), "change 1 already made\n")
+        self.assertIn("already made", self.run_script("begin", "1")[2])
+
+    def test_a_change_not_in_place_is_never_accepted(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.replace(self.settings, '"a"', '"z"')
+        for flags in ((), ("--keep-others",)):
+            with self.subTest(flags=flags):
+                out = self.stops("end", 1, *flags)
+                self.assertIn("change 1", out)
+                self.assertIn("not in place", out)
+                self.assertIn('-    "c",\n+    "z",\n', out)
+                self.assertEqual(self.record()["changes"][0]["state"], "begun")
+
+    def test_another_difference_stops_until_it_is_put_back(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.settings.write_text(SETTINGS.replace('"a"', '"c"').replace('"b"', '"z\u202e"'))
+        out = self.stops("end", 1)
+        self.assertIn('-    "b"\n+    "z\\u202e"\n', out)
+        self.assertNotIn('-    "a"', out)
+        self.replace(self.settings, '"z\u202e"', '"b"')
+        self.ok("end", 1)
+        self.assertNotIn("kept", self.record()["changes"][0])
+
+    def test_another_difference_the_user_keeps_is_recorded(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.settings.write_text(SETTINGS.replace('"a"', '"c"').replace('"b"', '"z"'))
+        self.ok("end", 1, "--keep-others")
+        self.assertIn('-    "b"\n+    "z"\n', self.record()["changes"][0]["kept"])
+        self.assertNotIn("other differences", self.ok("status"))
+
+    def test_losing_an_earlier_change_is_never_accepted(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.begun("edit", self.settings, old='"b"', new='"d"')
+        self.settings.write_text(SETTINGS.replace('"b"', '"d"'))
+        self.assertIn("change 1", self.stops("end", 2, "--keep-others"))
+
+    def test_json_that_no_longer_parses_names_the_saved_copy(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.settings.write_text(SETTINGS.replace('"a",', '"c"'))
+        code, out, err = self.run_script("end", "1", "--keep-others")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("doesn't parse as JSON", err)
+        self.assertIn(self.record()["targets"][str(self.settings)]["copy"], err)
+
+    def test_the_executable_bit_is_checked(self):
+        path = self.write(".claude/skunkworks/run.sh", "one\n")
+        self.begun("edit", path, old="one", new="1", executable=True)
+        self.replace(path, "one", "1")
+        self.assertIn("-(executable)\n+(not executable)\n", self.stops("end", 1))
+        path.chmod(0o755)
+        self.ok("end", 1)
+
+    def test_a_server_stored_in_another_form_stops(self):
+        self.begun("mcp", name="gh", scope="user", before=None, after={"command": "a"})
+        self.write(".claude.json", json.dumps({"mcpServers": {"gh": {"command": "a", "type": "stdio"}}}))
+        self.assertIn('+  "type": "stdio"\n', self.stops("end", 1))
+        self.write(".claude.json", json.dumps({"mcpServers": {"gh": {"command": "a"}}}))
+        self.ok("end", 1)
+
+
+class Resume(Case):
+    def test_killed_after_saving_the_copy_and_before_writing_the_state(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.approve(1)
+        changes = self.folder / "local-config/changes.json"
+        planned = changes.read_text()
+        self.ok("begin", 1)
+        changes.write_text(planned)
+        self.replace(self.settings, '"b"', '"z"')
+        self.ok("begin", 1)
+        self.assertEqual(self.saved(), [SETTINGS])
+        self.replace(self.settings, '"a"', '"c"')
+        self.ok("end", 1)
+
+    def test_killed_before_the_edit(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.replace(self.settings, '"b"', '"z"')
+        self.assertIn('+    "z"\n', self.ok("begin", 1))
+        self.replace(self.settings, '"a"', '"c"')
+        self.assertIn('+    "z"\n', self.stops("end", 1))
+        self.assertEqual(self.saved(), [SETTINGS])
+
+    def test_killed_between_the_edit_and_end(self):
+        self.begun("edit", self.settings, old='"a"', new='"a",\n    "c"')
+        self.replace(self.settings, '"a"', '"a",\n    "c"')
+        self.assertEqual(self.ok("begin", 1), "change 1 is already in place: run `end`\n")
+        self.ok("end", 1)
+        self.assertEqual(self.saved(), [SETTINGS])
+
+
+class Status(Case):
+    def change_id(self):
+        return re.match(r"change id ([0-9a-f]{40})\n", self.ok("status")).group(1)
+
+    def test_other_differences_are_listed_and_leave_the_change_id_alone(self):
+        self.edited(self.settings, '"a"', '"c"')
+        before = self.change_id()
+        self.assertEqual(self.ok("status"), f"change id {before}\nchanges made and in place: 1\n")
+        self.replace(self.settings, '"b"', '"z"')
+        self.assertEqual(self.change_id(), before)
+        out = self.ok("status")
+        self.assertIn(f"other differences since the last `end`:\n{self.settings}:\n", out)
+        self.assertIn('-    "b"\n+    "z"\n', out)
+
+    def test_a_change_gone_from_the_file_stops_with_the_difference(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.replace(self.settings, '"c"', '"a"')
+        out = self.stops("status")
+        self.assertIn(f"stopped: change 1 at {self.settings}: no longer in place", out)
+        self.assertIn('-    "c",\n+    "a",\n', out)
+        self.assertNotIn("change id", out)
+
+    def test_a_later_change_may_replace_an_earlier_ones_text(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.edited(self.settings, '"c"', '"d"')
+        self.assertIn("in place: 2\n", self.ok("status"))
+
+    def test_a_begun_change_stops(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.begun("edit", self.settings, old='"b"', new='"d"')
+        self.replace(self.settings, '"b"', '"d"')
+        self.assertIn("change 2 at", self.stops("status"))
+
+    def test_nothing_made(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.assertEqual(self.ok("status"), "no changes made\n")
+
+    def test_a_change_made_out_of_turn_comes_after_those_already_made(self):
+        self.planned("edit", self.settings, old='"a"', new='"c"')
+        self.edited(self.settings, '"b"', '"d"')
+        first = self.change_id()
+        self.approve(1)
+        self.ok("begin", 1)
+        self.replace(self.settings, '"a"', '"c"')
+        self.ok("end", 1)
+        changes = self.record()["changes"]
+        self.assertEqual([c["n"] for c in changes], [2, 1])
+        self.assertEqual(local_config.change_id(changes[:1]), first)
+
+    def test_the_change_id_covers_exactly_the_changes(self):
+        path = str(self.settings)
+        edit = {"n": 1, "state": "made", "kind": "edit", "path": path, "old": "a", "new": "b", "executable": True}
+        mcp = {"n": 2, "state": "made", "kind": "mcp", "name": "x", "scope": "user", "before": None, "after": {"a": 1, "b": 2}}
+        same = [{**dict(reversed(edit.items())), "n": 7, "kept": "x"}, {**mcp, "after": {"b": 2, "a": 1}}]
+        expected = local_config.change_id([edit, mcp])
+        self.assertEqual(local_config.change_id(same), expected)
+        link = self.home.parent / "link"
+        link.symlink_to(self.home)
+        with mock.patch.dict(os.environ, {"HOME": str(link)}):
+            self.assertEqual(local_config.change_id([edit, mcp]), expected)
+        self.assertEqual(local_config.change_id([{**edit, "path": str(link / ".claude/settings.json")}, mcp]), expected)
+        others = [[mcp, edit], [edit]] + [[{**edit, **d}, mcp] for d in (
+            {"kind": "create"}, {"path": path + "x"}, {"old": "x"}, {"new": "x"}, {"executable": False})] + [
+            [edit, {**mcp, **d}] for d in ({"name": "y"}, {"scope": "local"}, {"before": {}}, {"after": None})]
+        self.assertEqual(len({expected, *map(local_config.change_id, others)}), len(others) + 1)
+
+
+class Undo(Case):
+    def follow(self, out):
+        """Run each printed undo or restore command from the item's folder."""
+        for command in re.findall(r"^(?:undo|to restore[^:]*): `(.*)`$", out, re.M):
+            self.assertNotIn("claude mcp", command)
+            subprocess.run(command, shell=True, cwd=self.folder, check=True, capture_output=True)
+
+    def test_following_the_steps_removes_only_the_items_changes(self):
+        run = self.write(".claude/skunkworks/run.sh", "one\r\ntwo\r\n3\r\n4\r\n5\r\n6", 0o700)
+        gone = self.write(".claude/skunkworks/my gone.sh", "gone", 0o744)
+        bit = self.write(".claude/skunkworks/bit.sh", "x\n", 0o744)
+        new = self.home / ".claude/agents/new.md"
+        new.parent.mkdir()
+        before = self.live_files()
+        self.edited(self.settings, '    "a",\n', '    "c",\n')
+        self.edited(self.settings, '    "c",\n', '    "c",\n    "d",\n')
+        self.edited(run, "one", "1")
+        self.edited(run, "6", "six\n")
+        n = self.begun("executable", bit, executable=False)
+        bit.chmod(0o644)
+        self.ok("end", n)
+        n = self.begun("delete", gone, old="gone")
+        gone.unlink()
+        self.ok("end", n)
+        n = self.begun("create", new, new="x\n")
+        new.write_text("x\n")
+        self.ok("end", n)
+        self.replace(self.settings, '"b"', '"theirs"')
+        made = self.live_files()
+        out = self.ok("undo")
+        self.assertEqual(self.live_files(), made)
+        self.follow(out)
+        before[self.settings] = (SETTINGS.replace('"b"', '"theirs"').encode(), before[self.settings][1])
+        self.assertEqual(self.live_files(), before)
+
+    def test_each_file_names_its_saved_copy(self):
+        self.edited(self.settings, '"a"', '"c"')
+        copy = self.record()["targets"][str(self.settings)]["copy"]
+        self.assertEqual((self.folder / copy).read_text(), SETTINGS)
+        out = self.ok("undo")
+        self.assertIn(f"{self.settings}\nsaved copy: {copy} (mode 644)\nundo: `patch ", out)
+        self.assertNotIn(str(self.folder), out)
+
+    def test_a_step_still_works_after_an_edit_nearby_and_leaves_no_backup(self):
+        before = self.live_files()
+        self.edited(self.settings, '"a"', '"c"')
+        out = self.ok("undo")
+        self.replace(self.settings, "\n}\n", "\n} \n")
+        self.follow(out)
+        before[self.settings] = (SETTINGS.replace("\n}\n", "\n} \n").encode(), before[self.settings][1])
+        self.assertEqual(self.live_files(), before)
+
+    def test_a_deleted_file_comes_back_with_an_edit_made_before_the_delete(self):
+        path = self.write(".claude/skunkworks/x", "one\ntwo\n")
+        self.edited(path, "one", "1")
+        self.replace(path, "two", "theirs")
+        n = self.begun("delete", path, old="1\ntheirs\n")
+        path.unlink()
+        self.ok("end", n)
+        self.follow(self.ok("undo"))
+        self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ("one\ntheirs\n", 0o644))
+
+    def test_a_change_in_place_but_not_ended_is_undone(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.assertEqual(self.ok("undo"), "nothing to undo\n")
+        self.replace(self.settings, '"a"', '"c"')
+        self.follow(self.ok("undo"))
+        self.assertEqual(self.settings.read_text(), SETTINGS)
+
+    def test_server_commands_are_shown_not_run(self):
+        a, b = {"command": "a"}, {"command": "b"}
+        for scope, before, after, command in (
+                ("user", None, a, "claude mcp remove --scope user gh"),
+                ("user", a, None, "claude mcp add-json --scope user gh '{\"command\": \"a\"}'"),
+                ("local", a, b, f"cd {self.checkout} && claude mcp remove --scope local gh && "
+                                "claude mcp add-json --scope local gh '{\"command\": \"a\"}'")):
+            with self.subTest(scope=scope, before=before, after=after):
+                def servers(entry):
+                    entries = {"mcpServers": {"gh": entry} if entry else {}}
+                    return json.dumps(entries if scope == "user" else {"projects": {str(self.checkout): entries}})
+                self.write(".claude.json", servers(before))
+                n = self.begun("mcp", name="gh", scope=scope, before=before, after=after)
+                live = self.write(".claude.json", servers(after))
+                self.ok("end", n)
+                self.assertIn(f"undo: `{command}`\n", self.ok("undo"))
+                self.assertEqual(live.read_text(), servers(after))
+                shutil.rmtree(self.folder / "local-config")
+
+    def test_a_file_now_holding_a_secret_gets_restore_steps_and_the_others_their_own(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.edited(self.project_settings, '"a"', '"c"')
+        self.replace(self.settings, '"b"', f'"{TOKEN}"')
+        out = self.stops("undo")
+        copy = self.record()["targets"][str(self.settings)]["copy"]
+        self.assertIn(f"{self.settings}\nsaved copy: {copy} (mode 644)\nrefused: {self.settings}: holds text", out)
+        self.assertIn(f"`cp {copy} {self.settings} && chmod 644 {self.settings}`", out)
+        self.assertNotIn(VALUE, out)
+        self.assertEqual(len(list((self.folder / "local-config/undo").iterdir())), 1)
+        self.follow(out)
+        self.assertEqual((self.settings.read_text(), self.project_settings.read_text()), (SETTINGS, SETTINGS))
+
+    def test_a_change_no_longer_in_place_gets_restore_steps(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.replace(self.settings, '"c"', '"z"')
+        out = self.stops("undo")
+        self.assertIn('-    "c",\n+    "z",\n', out)
+        self.assertFalse((self.folder / "local-config/undo").exists())
+        self.follow(out)
+        self.assertEqual(self.settings.read_text(), SETTINGS)
+
+    def test_everything_written_is_private(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.ok("undo")
+        files = [p for p in (self.folder / "local-config").rglob("*") if p.is_file()]
+        self.assertEqual([p.stat().st_mode & 0o777 for p in files], [0o600] * 3)
 
 
 class Command(Case):
