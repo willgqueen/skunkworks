@@ -166,6 +166,11 @@ def item_risk(meta):
     return areas
 
 
+def local_config(meta):
+    """Whether this is a local-config item (docs/criteria.md#building-blocks)."""
+    return meta["kind"] in ("feature", "task") and bool(re.fullmatch(r"\[\s*\]", meta.get("repos", "")))
+
+
 def generated_files(criteria_path):
     """docs/criteria.md#building-blocks: the files only scripts write, or None if unreadable."""
     text = criteria_path.read_text() if criteria_path.exists() else ""

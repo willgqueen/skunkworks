@@ -69,15 +69,18 @@ def entries(workspace):
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
 
-SENSITIVE = re.compile("|".join([
-    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
+SECRETS = re.compile("|".join([
     r"\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\b(?:hf|npm)_\w{20,}",
     r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",
     r"\beyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY|\bBearer\s+\S{12,}",
-    r"(?i:\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
+    r"(?i:(?<![^\W_])(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
+    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
+]))
+SENSITIVE = re.compile("|".join([
+    SECRETS.pattern,
+    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
     r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",
     r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",
-    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
 ]))
 
 
