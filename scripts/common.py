@@ -1,5 +1,5 @@
 """What the other scripts share: readers of frontmatter, markdown sections and HTML comments, which return raw text
-(each caller applies its own rules for values), item ids, commit shas and workspace paths."""
+(each caller applies its own rules for values), criteria.md thresholds, item ids, commit shas and workspace paths."""
 import re
 
 SHA = r"[0-9a-f]{7,40}"
@@ -31,6 +31,20 @@ def section(text, name):
 
 def strip_comments(text):
     return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def threshold(criteria_path, pattern):
+    m = re.search(pattern, criteria_path.read_text()) if criteria_path.exists() else None
+    return int(m.group(1)) if m else None
+
+
+def read_thresholds(criteria_path, wanted, section, problems=None):
+    """The integer or None of each (name, pattern) in `wanted`, in order. Appends each unreadable one to `problems`."""
+    values = [threshold(criteria_path, pattern) for _, pattern in wanted]
+    if problems is not None:
+        problems += [f"can't read the {name} threshold in docs/criteria.md#{section}"
+                     for (name, _), value in zip(wanted, values) if value is None]
+    return values
 
 
 def pad(item_id):

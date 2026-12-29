@@ -373,6 +373,15 @@ class OpenRuns(Log):
                     agent_log.open_runs(self.ws, scope=SCOPE, phase="deliver", registry=REGISTRY, now=NOW,
                                         criteria=criteria)
 
+    def test_zero_or_undecodable_threshold_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            criteria = pathlib.Path(tmp) / "criteria.md"
+            for data in (b"- **Stalled agent run:** no report **0** minutes", b"\xff"):
+                criteria.write_bytes(data)
+                with self.subTest(data=data), self.assertRaisesRegex(ValueError, "can't read the stall threshold"):
+                    agent_log.open_runs(self.ws, scope=SCOPE, phase="deliver", registry=REGISTRY, now=NOW,
+                                        criteria=criteria)
+
     def test_cli_open_and_close(self):
         self.at(self.old, "verifier-1")
         self.at(self.fresh, "verifier-2")

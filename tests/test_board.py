@@ -353,6 +353,18 @@ class StaleProjects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(board.stale_projects(FIXTURE, self.TODAY, pathlib.Path(tmp) / "missing.md"), [])
 
+    def test_zero_threshold_is_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "criteria.md").write_text("last refreshed more than 0 days ago\n")
+            for name, date in (("today", "2026-10-23"), ("yesterday", "2026-10-22")):
+                (root / "projects" / name).mkdir(parents=True)
+                (root / "projects" / name / "project.md").write_text(f"_Last refreshed: {date}_\n")
+            problems = []
+            self.assertEqual(board.stale_projects(root, self.TODAY, root / "criteria.md", problems),
+                             [("yesterday", "2026-10-22")])
+            self.assertEqual(problems, [])
+
     def test_unreadable_project_md_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = pathlib.Path(tmp)
@@ -503,6 +515,17 @@ class CalibrationDue(unittest.TestCase):
         self.assertEqual(self.problems(), msg)
         self.criteria.write_text("after 2 items have reached `done`\ntrigger has fired 3 times\n")
         self.assertEqual(self.problems(), msg)  # no days threshold
+
+    def test_zero_thresholds_are_used(self):
+        self.item(("2026-10-20", "re-sized M→L: a"))
+        self.today = board.datetime.date(2026, 10, 20)
+        for old, new, due in (("after 2 items", "after 0 items", []),
+                              ("at least 5 days", "at least 0 days", ["0 items done since 2026-10-20"]),
+                              ("fired 3 times", "fired 0 times", ["0 items done since 2026-10-20",
+                                                                  "re-size trigger 'a' logged 1 times"])):
+            self.criteria.write_text(self.criteria.read_text().replace(old, new))
+            with self.subTest(new=new):
+                self.assertEqual(self.due(), due)
 
     def test_item_with_two_done_lines_counts_once(self):
         self.item(("2026-10-21", "done"), ("2026-10-22", "done"))
@@ -669,6 +692,17 @@ class ConsolidationDue(unittest.TestCase):
         path.write_text(self.CRITERIA.replace("reach **3**", "x"))
         self.assertEqual(self.due(criteria=path)[0], {})
 
+    def test_zero_thresholds_are_used(self):
+        self.items(1)
+        self.tidy(0)
+        for old, new, found in (("reach **3**", "reach **0**", {}),
+                                ("least **7** days", "least **0** days", {"p": ["1 open items"]}),
+                                ("least **30** days", "least **0** days",
+                                 {"p": ["1 open items", "last tidy 2026-12-13 (0 days ago)"]})):
+            self.criteria.write_text(self.criteria.read_text().replace(old, new))
+            with self.subTest(old=old):
+                self.assertEqual(self.due(), (found, []))
+
     def test_bad_tidy_date_is_a_problem_and_ignored(self):
         self.items(3)
         self.item("archive/p/099", title="Tidy 2026-12-12", status="done", created="soon")
@@ -772,6 +806,18 @@ class InboxFlags(unittest.TestCase):
         path = self.root / "missing.md"
         path.write_text(self.CRITERIA.replace("kept within the last **30** days", "x"))
         self.assertEqual(self.flags(*["- a kept:2026-12-12"] * 3, criteria=path)[0], ["3 entries"])
+
+    def test_zero_thresholds_are_used(self):
+        for old, new, line, reasons in (
+                ("least **3** entries", "least **0** entries", "", ["0 entries"]),
+                ("than **14** days", "than **0** days", "- a on:2026-12-13", []),
+                ("than **14** days", "than **0** days", "- a on:2026-12-12", ["oldest entry dated 2026-12-12 (1 days)"]),
+                ("last **30** days", "last **0** days", "- a on:2026-11-01 kept:2026-12-13", []),
+                ("last **30** days", "last **0** days", "- a on:2026-11-01 kept:2026-12-12",
+                 ["oldest entry dated 2026-11-01 (42 days)"])):
+            self.criteria.write_text(self.CRITERIA.replace(old, new))
+            with self.subTest(new=new, line=line):
+                self.assertEqual(self.flags(line), (reasons, []))
 
     def test_real_criteria_thresholds_are_readable(self):
         problems = []
@@ -877,6 +923,32 @@ class InboxFlags(unittest.TestCase):
         self.assertIn("Problem: can't read the calibration thresholds in docs/criteria.md#calibration", text)
         self.assertIn("Problem: can't read the aged-deferral threshold in docs/criteria.md#context", text)
         self.assertNotIn("Calibration due", text)
+
+    def test_unreadable_thresholds_reported_in_order(self):
+        self.write_workspace("- a")
+        self.criteria.write_text("")
+        self.assertEqual([line for line in self.run_main().splitlines() if line.startswith("Problem: ")], [
+            "Problem: can't read the calibration thresholds in docs/criteria.md#calibration",
+            "Problem: can't read the stale-item threshold in docs/criteria.md#context",
+            "Problem: can't read the stale project.md threshold in docs/criteria.md#context",
+            "Problem: can't read the stale-memory threshold in docs/criteria.md#context",
+            "Problem: can't read the aged-deferral threshold in docs/criteria.md#context",
+            "Problem: can't read the inbox count threshold in docs/criteria.md#context",
+            "Problem: can't read the inbox age threshold in docs/criteria.md#context",
+            "Problem: can't read the keep threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation count threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation floor threshold in docs/criteria.md#context",
+            "Problem: can't read the consolidation interval threshold in docs/criteria.md#context"])
+
+    def test_zero_stale_item_threshold_flags_nothing_and_is_no_problem(self):
+        self.write_workspace("- a")
+        item = self.root / "workspace/projects/p/items/001-x/item.md"
+        item.write_text(item.read_text().replace(f"- {self.TODAY}: x", "- 2026-01-01: x"))
+        stale = lambda: [i["id"] for i in board.collect(self.root / "workspace", self.TODAY, self.criteria)[0] if i["stale"]]
+        self.assertEqual(stale(), ["001"])
+        self.criteria.write_text(self.criteria.read_text().replace("in the last 30 days", "in the last 0 days"))
+        self.assertEqual(stale(), [])
+        self.assertNotIn("Problem: ", self.run_main())
 
 
 class ItemRisk(unittest.TestCase):
@@ -1334,6 +1406,25 @@ class StaleMemory(unittest.TestCase):
         self.assertIn("Problem: can't read the stale-memory threshold in docs/criteria.md#context",
                       board.render([], problems, 0, []))
 
+    def test_unreadable_threshold_still_lists_missing_index_entries(self):
+        self.memory("old.md", modified="2020-01-01")
+        (self.folder / "MEMORY.md").write_text("- [Gone](gone.md) — hook\n")
+        self.criteria.write_text("")
+        self.assertEqual(self.stale(), [("gone.md", True)])
+
+    def test_unreadable_threshold_reported_without_a_folder(self):
+        problems = []
+        self.assertEqual(board.stale_memory(self.tmp / "none", self.TODAY, self.tmp / "missing.md", problems), [])
+        self.assertEqual(problems, ["can't read the stale-memory threshold in docs/criteria.md#context"])
+
+    def test_zero_threshold_is_used(self):
+        self.memory("today.md", modified="2026-12-14")
+        self.memory("yesterday.md", modified="2026-12-13")
+        self.criteria.write_text(self.CRITERIA.replace("**30**", "**0**"))
+        problems = []
+        self.assertEqual(self.stale(problems=problems), [("yesterday.md", False)])
+        self.assertEqual(problems, [])
+
     def test_real_criteria_thresholds_are_readable(self):
         problems = []
         board.stale_memory(self.folder, self.TODAY, ROOT / "docs/criteria.md", problems)
@@ -1431,6 +1522,13 @@ class AgedDeferrals(unittest.TestCase):
         problems = []
         self.assertEqual(self.aged(self.workspace / "missing.md", problems), [])
         self.assertEqual(problems, ["can't read the aged-deferral threshold in docs/criteria.md#context"])
+
+    def test_zero_threshold_is_used(self):
+        self.item("001", ("2026-12-13", "check deferred to 001: a"), ("2026-12-14", "check deferred to 001: b"))
+        self.criteria.write_text("`check deferred to` line more than **0** days old\n")
+        problems = []
+        self.assertEqual(self.aged(problems=problems), [("p/001", 1, "2026-12-13")])
+        self.assertEqual(problems, [])
 
     def test_render_and_json(self):
         self.assertEqual(board.render([], [], 0, [], deferrals=[("p/001", 2, "2026-11-13"), ("q/004", 1, "2026-10-01")])
@@ -1619,6 +1717,15 @@ class ProjectPolicy(unittest.TestCase):
                           "run limit starts cap not stated in docs/criteria.md#operating-modes; using 5"])
         self.assertEqual(board.run_limits(self.criteria), [3, 15, 2])
         self.assertEqual(board.run_caps(self.criteria), [3, 5])
+
+    def test_missing_or_zero_limits_use_the_defaults(self):
+        for text in ("no limits\n", "- **Run limits:** **0** results (K), **0** items (N), **0** hours (T), "
+                                    "**0** parks (park breaker), **0** starts (starts cap).\n"):
+            self.criteria.write_text(text)
+            with self.subTest(text=text):
+                self.assertEqual((board.run_limits(self.criteria), board.run_caps(self.criteria)), ([3, 15, 12], [3, 5]))
+                self.assertEqual(board.unstated_limits(self.criteria),
+                                 [("K", 3), ("N", 15), ("T", 12), ("park breaker", 3), ("starts cap", 5)])
 
     def test_waiting_prints_active_grant(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")

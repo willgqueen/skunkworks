@@ -1,5 +1,6 @@
 import pathlib
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,6 +22,18 @@ class ItemRef(unittest.TestCase):
                      "elsewhere/p/items/012-x/item.md", "item.md"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 common.item_ref(pathlib.Path(path))
+
+
+class ReadThresholds(unittest.TestCase):
+    def test_values_in_order_and_a_problem_for_each_unreadable_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            criteria = pathlib.Path(tmp) / "criteria.md"
+            criteria.write_text("after 0 days, at least 7 items\n")
+            wanted = [("items", r"least (\d+) items"), ("runs", r"(\d+) runs"), ("days", r"after (\d+) days")]
+            problems = ["earlier"]
+            self.assertEqual(common.read_thresholds(criteria, wanted, "context", problems), [7, None, 0])
+            self.assertEqual(problems, ["earlier", "can't read the runs threshold in docs/criteria.md#context"])
+            self.assertEqual(common.read_thresholds(criteria, wanted, "context", None), [7, None, 0])
 
 
 if __name__ == "__main__":

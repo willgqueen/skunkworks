@@ -33,7 +33,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import common  # noqa: E402
-from common import ids, item_ref, pad  # noqa: E402
+from common import ids, item_ref, pad, threshold  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
@@ -48,6 +48,8 @@ RUN_LIMITS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(K\)", 3), (r"Run limits:.*?
 RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
             (r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(starts cap\)", 5))
 RUN_NAMES = ("K", "N", "T", "park breaker", "starts cap")
+STALE_DAYS = r"no log line in the last (\d+) days"
+AGED_DEFERRAL_DAYS = r"`check deferred to` line more than \*\*(\d+)\*\* days old"
 
 
 def item_paths(workspace, archived=True):
@@ -161,13 +163,12 @@ def calibration_due(workspace, criteria_path, today=None, problems=None):
     text = criteria_path.read_text() if criteria_path.exists() else ""
     rows = re.findall(r"^\| (\d{4}-\d{2}-\d{2}) \| ([^|]*)", text, re.M)
     dates = [d for d, change in rows if "size budget" not in change]
-    done_at = re.search(r"after (\d+) items have reached `done`", text)
-    days_at = re.search(r"at least (\d+) days have passed", text)
-    fired_at = re.search(r"trigger has fired (\d+) times", text)
-    if not (done_at and days_at and fired_at):
+    done_at, days_at, fired_at = limits = common.read_thresholds(criteria_path, (
+        ("done count", r"after (\d+) items have reached `done`"), ("days", r"at least (\d+) days have passed"),
+        ("re-size trigger", r"trigger has fired (\d+) times")), "calibration")
+    if None in limits:
         problems.append("can't read the calibration thresholds in docs/criteria.md#calibration")
         return []
-    done_at, days_at, fired_at = int(done_at.group(1)), int(days_at.group(1)), int(fired_at.group(1))
     since = max(dates) if dates else "0000-00-00"
     today = today or datetime.date.today()
     try:
@@ -225,11 +226,6 @@ def all_statuses(workspace):
     return found
 
 
-def threshold(criteria_path, pattern):
-    m = re.search(pattern, criteria_path.read_text()) if criteria_path.exists() else None
-    return int(m.group(1)) if m else None
-
-
 def item_risk(meta):
     """Risk areas from item.md's `risk:` (docs/criteria.md#building-blocks). "unknown" stands for a missing value
     on M or L, or a bad value, and counts as a risk area."""
@@ -254,22 +250,20 @@ def generated_files(criteria_path):
 
 def stale_days(criteria_path):
     """docs/criteria.md#context: the stale-item threshold."""
-    return threshold(criteria_path, r"no log line in the last (\d+) days")
+    return threshold(criteria_path, STALE_DAYS)
 
 
 def aged_deferral_days(criteria_path):
     """docs/criteria.md#context: the aged-deferral threshold."""
-    return threshold(criteria_path, r"`check deferred to` line more than \*\*(\d+)\*\* days old")
+    return threshold(criteria_path, AGED_DEFERRAL_DAYS)
 
 
 def aged_deferrals(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
     """(<project>/<id>, count, oldest date) of the `check deferred to <its id>` lines past the aged-deferral threshold
     (docs/criteria.md#context) in each open item's own log. Appends an unreadable threshold or a bad date not already
     in `problems`."""
-    days = aged_deferral_days(criteria_path)
+    [days] = common.read_thresholds(criteria_path, [("aged-deferral", AGED_DEFERRAL_DAYS)], "context", problems)
     if days is None:
-        if problems is not None:
-            problems.append("can't read the aged-deferral threshold in docs/criteria.md#context")
         return []
     today = today or datetime.date.today()
     found = []
@@ -323,9 +317,8 @@ def memory_meta(text):
 def stale_memory(folder, today=None, criteria_path=ROOT / "docs/criteria.md", problems=None):
     """(file, missing) for `project` memory files past the stale-memory threshold (docs/criteria.md#context), then
     MEMORY.md index entries whose file is missing. Appends an unreadable threshold or file to `problems`."""
-    days = threshold(criteria_path, r"memory file last modified more than \*\*(\d+)\*\* days ago")
-    if days is None and problems is not None:
-        problems.append("can't read the stale-memory threshold in docs/criteria.md#context")
+    [days] = common.read_thresholds(criteria_path, [
+        ("stale-memory", r"memory file last modified more than \*\*(\d+)\*\* days ago")], "context", problems)
     if not folder.is_dir():
         return []
     today = today or datetime.date.today()
@@ -357,9 +350,8 @@ def stale_projects(workspace, today=None, criteria_path=ROOT / "docs/criteria.md
     """(project, refreshed date | None | "missing") for each project.md past the threshold, undated or missing.
     Projects whose Repos section is just "none yet" are skipped. Appends unreadable files and an unreadable
     threshold to `problems`."""
-    days = threshold(criteria_path, r"last refreshed more than (\d+) days ago")
-    if days is None and problems is not None:
-        problems.append("can't read the stale project.md threshold in docs/criteria.md#context")
+    [days] = common.read_thresholds(criteria_path, [
+        ("stale project.md", r"last refreshed more than (\d+) days ago")], "context", problems)
     today = today or datetime.date.today()
     found = []
     for folder in common.project_dirs(workspace) if days is not None else []:
@@ -832,13 +824,10 @@ def inbox_flags(entries, criteria_path=ROOT / "docs/criteria.md", today=None, pr
     threshold."""
     problems = problems if problems is not None else []
     today = today or datetime.date.today()
-    limits = {}
-    for key, name, pattern in (("count", "inbox count", r"at least \*\*(\d+)\*\* entries"),
-                               ("age", "inbox age", r"`on:` date older than \*\*(\d+)\*\* days"),
-                               ("keep", "keep", r"kept within the last \*\*(\d+)\*\* days")):
-        limits[key] = threshold(criteria_path, pattern)
-        if limits[key] is None:
-            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    limits = dict(zip(("count", "age", "keep"), common.read_thresholds(criteria_path, (
+        ("inbox count", r"at least \*\*(\d+)\*\* entries"),
+        ("inbox age", r"`on:` date older than \*\*(\d+)\*\* days"),
+        ("keep", r"kept within the last \*\*(\d+)\*\* days")), "context", problems)))
     open_entries, dates = 0, []
     for entry in entries:
         found = {}
@@ -874,13 +863,10 @@ def consolidation_due(workspace, criteria_path=ROOT / "docs/criteria.md", today=
     if calibration:
         return {}
     today = today or datetime.date.today()
-    limits = {}
-    for key, name, pattern in (("count", "consolidation count", r"open top-level items[^.]*? reach \*\*(\d+)\*\*"),
-                               ("floor", "consolidation floor", r"and the last tidy was at least \*\*(\d+)\*\* days ago"),
-                               ("interval", "consolidation interval", r"or the last tidy was at least \*\*(\d+)\*\* days ago")):
-        limits[key] = threshold(criteria_path, pattern)
-        if limits[key] is None:
-            problems.append(f"can't read the {name} threshold in docs/criteria.md#context")
+    limits = dict(zip(("count", "floor", "interval"), common.read_thresholds(criteria_path, (
+        ("consolidation count", r"open top-level items[^.]*? reach \*\*(\d+)\*\*"),
+        ("consolidation floor", r"and the last tidy was at least \*\*(\d+)\*\* days ago"),
+        ("consolidation interval", r"or the last tidy was at least \*\*(\d+)\*\* days ago")), "context", problems)))
     last, counts = None, {}
     for path in item_paths(workspace):
         try:
@@ -1025,8 +1011,7 @@ def main():
         print(render_waiting(items, problems, (active or [None])[0]))
         return 0
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
-    if stale_days(ROOT / "docs/criteria.md") is None:
-        problems.append("can't read the stale-item threshold in docs/criteria.md#context")
+    common.read_thresholds(ROOT / "docs/criteria.md", [("stale-item", STALE_DAYS)], "context", problems)
     projects = stale_projects(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
     memory = stale_memory(memory_dir(ROOT), criteria_path=ROOT / "docs/criteria.md", problems=problems)
     deferrals = aged_deferrals(workspace, criteria_path=ROOT / "docs/criteria.md", problems=problems)
