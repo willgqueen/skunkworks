@@ -34,7 +34,7 @@ class Sandbox(unittest.TestCase):
         self.assertTrue((sk / "scripts/sandbox.py").is_file())
         self.assertEqual(git(sk, "status", "--porcelain"), "")
         settings = json.loads((sk / ".claude/settings.json").read_text())
-        self.assertEqual(settings["permissions"]["additionalDirectories"], ["../"])  # DEST: tests the shipped value
+        self.assertEqual(settings["permissions"]["additionalDirectories"], ["../"])  # As shipped: ../ is DEST in the copy.
         self.assertIn("PreToolUse", settings["hooks"])
 
     def test_copies_untracked_but_not_ignored_or_deleted(self):

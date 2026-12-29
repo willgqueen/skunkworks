@@ -3,15 +3,16 @@ import io
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import ledger  # noqa: E402
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/workspace"
 
@@ -82,7 +83,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.changes("## Tasks\n- [x] 1. A (ABC1234)\n"), ["A (ABC1234)"])
 
     def test_recommitted_task_is_one_entry(self):
-        # 52bc91d is logged twice and shown once.
+        # The fixture logs 52bc91d twice.
         self.assertEqual(self.items["045"]["changes"], [
             ("Fix the thing", [("2026-10-04", "edc95bf"), ("2026-10-07", "52bc91d")]),
             ("Other thing", [("2026-10-05", "1111111")])])
@@ -185,17 +186,9 @@ def item_md(id_, status, log):
             f"repos: [r]\ncreated: 2026-10-01\nupdated: 2026-10-03\n---\n\n## Log\n" + "".join(f"- 2026-10-02: {l}\n" for l in log))
 
 
-def sh(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
-
-
 class Changelog(unittest.TestCase):
     def setUp(self):
-        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-        patch = mock.patch.dict(os.environ, clear=True,
-                                values={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        patch.start()
-        self.addCleanup(patch.stop)
+        patch_git_env(self, **GIT)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
@@ -203,9 +196,7 @@ class Changelog(unittest.TestCase):
         self.repo = ws / "worktrees/skunkworks/feat/x"
         (self.repo / "docs").mkdir(parents=True)
         (self.repo / "docs/criteria.md").write_text("- **Generated files** (written only by scripts): `CHANGELOG.md`.\n")
-        sh(self.repo, "init", "-q")
-        sh(self.repo, "config", "user.email", "t@example.com")
-        sh(self.repo, "config", "user.name", "t")
+        git(self.repo, "init", "-q")
         base = self.commit("docs/criteria.md", "base")
         task = self.commit("a.py", "add a")
         for folder, id_, status, log in [
@@ -225,9 +216,9 @@ class Changelog(unittest.TestCase):
     def commit(self, name, subject):
         path = self.repo / name
         path.write_text(path.read_text() + "x" if path.exists() else "x")
-        sh(self.repo, "add", name)
-        sh(self.repo, "commit", "-qm", subject)
-        return sh(self.repo, "rev-parse", "--short", "HEAD")
+        git(self.repo, "add", name)
+        git(self.repo, "commit", "-qm", subject)
+        return git(self.repo, "rev-parse", "--short", "HEAD")
 
     def plan(self, branch):
         self.deliver.write_text(f"# Deliver: T085\n\n## Plan\n- **Worktree:** workspace/worktrees/skunkworks/feat/x\n"
@@ -250,13 +241,17 @@ class Changelog(unittest.TestCase):
         self.assertIn(expected, err)
         self.assertFalse(self.out.exists())
 
-    def test_item_adds_open_item_to_done_and_merged(self):
-        self.assertEqual(self.run_main("--changelog", "--item", "85")[0], 0)
-        text = self.out.read_text()
-        for id_ in ("085", "087", "088"):
-            self.assertIn(f"{id_} T{id_}", text)
-        for id_ in ("086", "089", "090"):
-            self.assertNotIn(f"{id_} T{id_}", text)
+    def test_changelog_lists_done_or_merged_items_and_the_named_one(self):
+        for args, listed, left_out in ((("--item", "85"), ("085", "087", "088"), ("086", "089", "090")),
+                                       ((), ("087", "088"), ("085", "086"))):
+            with self.subTest(args=args):
+                self.out.unlink(missing_ok=True)
+                self.assertEqual(self.run_main("--changelog", *args)[0], 0)
+                text = self.out.read_text()
+                for id_ in listed:
+                    self.assertIn(f"{id_} T{id_}", text)
+                for id_ in left_out:
+                    self.assertNotIn(f"{id_} T{id_}", text)
 
     def test_padded_and_unpadded_item_match(self):
         self.run_main("--changelog", "--item", "85")
@@ -275,14 +270,6 @@ class Changelog(unittest.TestCase):
             ledger.main()
         self.assertIn("## 2026-10-02 · skunkworks · Grant\n- 2026-10-02 10:00, active", out.getvalue())
 
-    def test_without_item_only_done_or_merged(self):
-        self.assertEqual(self.run_main("--changelog")[0], 0)
-        text = self.out.read_text()
-        self.assertIn("087 T087", text)
-        self.assertIn("088 T088", text)
-        self.assertNotIn("085 T085", text)
-        self.assertNotIn("086 T086", text)
-
     def test_unknown_item_writes_nothing(self):
         for item in ("99", "090", "abc"):
             with self.subTest(item=item):
@@ -298,10 +285,10 @@ class Changelog(unittest.TestCase):
     def test_mixed_generated_commit_writes_nothing(self):
         (self.repo / "CHANGELOG.md").write_text("x")
         (self.repo / "c.py").write_text("x")
-        sh(self.repo, "add", "CHANGELOG.md", "c.py")
-        sh(self.repo, "commit", "-qm", "add c")
+        git(self.repo, "add", "CHANGELOG.md", "c.py")
+        git(self.repo, "commit", "-qm", "add c")
         self.out.unlink()
-        self.assertNotWritten(f"- {sh(self.repo, 'rev-parse', '--short', 'HEAD')} add c")
+        self.assertNotWritten(f"- {git(self.repo, 'rev-parse', '--short', 'HEAD')} add c")
 
     def test_generated_only_commit_needs_no_task_line(self):
         self.commit("CHANGELOG.md", "regenerate the changelog")

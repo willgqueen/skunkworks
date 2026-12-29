@@ -52,25 +52,15 @@ class CheckDocs(unittest.TestCase):
     def test_roster_row_too_few_cells(self):
         self.assertEqual(self.roster(None, "Role. |"), ["roster row for a in docs/agents.md has too few cells"])
 
-    def test_main_reports_roster(self):
-        out = io.StringIO()
-        with mock.patch.object(check_docs, "check_links", return_value=[]), \
-                mock.patch.object(check_docs, "check_coverage", return_value=[]), \
-                mock.patch.object(check_docs, "check_roster", return_value=["roster mismatch: a"]), \
-                mock.patch.object(check_docs, "check_calls", return_value=[]), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(check_docs.main(), 1)
-        self.assertIn("roster mismatch: a\n", out.getvalue())
-
-    def test_main_reports_calls(self):
-        out = io.StringIO()
-        with mock.patch.object(check_docs, "check_links", return_value=[]), \
-                mock.patch.object(check_docs, "check_coverage", return_value=[]), \
-                mock.patch.object(check_docs, "check_roster", return_value=[]), \
-                mock.patch.object(check_docs, "check_calls", return_value=["call missing from a's Calls row: b"]), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(check_docs.main(), 1)
-        self.assertIn("call missing from a's Calls row: b\n", out.getvalue())
+    def test_main_reports_roster_and_call_problems(self):
+        for check, problem in (("check_roster", "roster mismatch: a"), ("check_calls", "call missing from a's Calls row: b")):
+            with self.subTest(check=check):
+                found = {"check_links": [], "check_coverage": [], "check_roster": [], "check_calls": [], check: [problem]}
+                out = io.StringIO()
+                with mock.patch.multiple(check_docs, **{k: mock.Mock(return_value=v) for k, v in found.items()}), \
+                        contextlib.redirect_stdout(out):
+                    self.assertEqual(check_docs.main(), 1)
+                self.assertIn(f"{problem}\n", out.getvalue())
 
     def test_real_roster_matches(self):
         self.assertEqual(check_docs.check_roster(), [])
@@ -249,13 +239,16 @@ class LintSkills(unittest.TestCase):
         self.assertFalse(self.found("budget"))
         self.assertFalse(self.found("over"))
 
-    def test_skill_over_line_budget(self):
-        problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD + "x\n" * 5})
-        self.assertIn(".claude/skills/good/SKILL.md: over 8 lines", problems)
-
-    def test_description_over_char_budget(self):
-        problems = self.lint_with(**{".claude__skills__good__SKILL.md": GOOD.replace("description: d", "description: " + "d" * 21)})
-        self.assertIn(".claude/skills/good/SKILL.md description: over 20 characters", problems)
+    def test_over_budget_is_a_problem(self):
+        skill, criteria = ".claude__skills__good__SKILL.md", (self.root / "docs/criteria.md").read_text()
+        for name, text, problem in (
+                (skill, GOOD + "x\n" * 5, ".claude/skills/good/SKILL.md: over 8 lines"),
+                (skill, GOOD.replace("description: d", "description: " + "d" * 21),
+                 ".claude/skills/good/SKILL.md description: over 20 characters"),
+                ("CLAUDE.md", "x\n" * 4, "CLAUDE.md: over 3 lines"),
+                ("docs__criteria.md", criteria + "x" * 500, "docs/criteria.md: over 500 characters")):
+            with self.subTest(problem=problem):
+                self.assertIn(problem, self.lint_with(**{name: text}))
 
     def test_frontmatter_closing_line_must_end_with_a_newline(self):
         problem = "good: frontmatter needs name, description, argument-hint"
@@ -295,14 +288,6 @@ class LintSkills(unittest.TestCase):
             with self.subTest(text=text):
                 found = self.lint_with(**{"docs__process.md": text})
                 self.assertEqual([p for p in found if p.startswith("process.md")], problems)
-
-    def test_claude_md_over_line_budget(self):
-        problems = self.lint_with(**{"CLAUDE.md": "x\n" * 4})
-        self.assertIn("CLAUDE.md: over 3 lines", problems)
-
-    def test_criteria_over_char_budget(self):
-        problems = self.lint_with(**{"docs__criteria.md": (self.root / "docs/criteria.md").read_text() + "x" * 500})
-        self.assertIn("docs/criteria.md: over 500 characters", problems)
 
     def test_unreadable_budget(self):
         problems = self.lint_with(**{"docs__criteria.md": "- **Size budgets:** none.\n"})

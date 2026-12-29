@@ -186,7 +186,7 @@ class AgentAdviceDeny(unittest.TestCase):
 
 class AgentAdviceMain(unittest.TestCase):
     def test_output_assembly(self):
-        # advice() can't yield both notes at once; this checks only how main() combines them.
+        # Mocked: advice() can't yield both notes at once.
         notes = ["Model policy (x): p/001 is L or a risk area; pass model: opus to implementer.", "Roster rule (x): y."]
         self.assertEqual(hook.split(notes), (notes[0], notes[1:]))
         self.assertEqual(hook.split(notes[1:]), (None, notes[1:]))

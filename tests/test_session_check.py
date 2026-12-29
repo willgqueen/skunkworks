@@ -1,7 +1,6 @@
 import contextlib
 import io
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -11,29 +10,18 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import session_check  # noqa: E402
-
-GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-
-
-def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 
 class SessionCheck(unittest.TestCase):
     def setUp(self):
-        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-        patch = mock.patch.dict(os.environ, clear=True, values={
-            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **GIT})
-        patch.start()
-        self.addCleanup(patch.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = pathlib.Path(tmp.name).resolve()
-        os.environ["GIT_CEILING_DIRECTORIES"] = str(self.tmp)
+        patch_git_env(self, **GIT, GIT_CEILING_DIRECTORIES=str(self.tmp))
         self.origin = self.tmp / "origin.git"
         git(self.tmp, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.other = self.tmp / "other"

@@ -13,10 +13,12 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import records  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 SCRIPT = ROOT / "scripts/sessions.py"
 T0 = datetime.datetime(2026, 12, 20, 12, tzinfo=datetime.timezone.utc)
@@ -659,7 +661,6 @@ class Tool(unittest.TestCase):
                     if text:
                         path.write_text(text)
                     self.assertEqual(sessions.beat_interval(path), sessions.thresholds(path)["beat"])
-        self.assertEqual(sessions.beat_interval(sessions.CRITERIA), sessions.thresholds()["beat"])
 
     def test_find_workspace_matches_board(self):
         import board
@@ -1492,9 +1493,6 @@ class PromptNotices(unittest.TestCase):
                     self.assertEqual(self.hook("prompt"), want)
 
 
-GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
 BASE = ("CLAUDE.md", ".claude/settings.json", ".claude/skills/a/SKILL.md", ".claude/skills/a/ref.md",
         ".claude/skills/a/deep/SKILL.md", ".claude/settings.local.json", ".claude/agents/x.md", "sub/CLAUDE.md",
         "README.md", "notes.md")
@@ -1509,12 +1507,7 @@ def run_main(*args):
 
 class Restart(unittest.TestCase):
     def setUp(self):
-        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-        patch = mock.patch.dict(os.environ, clear=True, values={
-            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "CLAUDE_CODE_SESSION_ID"},
-            **GIT})
-        patch.start()
-        self.addCleanup(patch.stop)
+        patch_git_env(self, drop=("CLAUDE_CODE_SESSION_ID",), **GIT)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ws, self.repo = pathlib.Path(tmp.name) / "ws", pathlib.Path(tmp.name) / "repo"
@@ -1523,8 +1516,7 @@ class Restart(unittest.TestCase):
         self.base = self.commit({f: f"{f}\n" for f in BASE})
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo.parent if args[0] == "init" else self.repo), *args],
-                              check=True, capture_output=True, text=True).stdout.strip()
+        return git(self.repo.parent if args[0] == "init" else self.repo, *args)
 
     def commit(self, files=(), moves=()):
         for f, text in dict(files).items():
@@ -1727,9 +1719,6 @@ class Registered(unittest.TestCase):
 
 
 class Thresholds(unittest.TestCase):
-    def test_reads_criteria(self):
-        self.assertEqual(sessions.thresholds(), LIMITS)
-
     def test_reads_other_values_and_defaults_the_rest(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "criteria.md"

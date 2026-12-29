@@ -1,34 +1,24 @@
-import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 import manifest  # noqa: E402
+from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
 SCRIPT = ROOT / "scripts/manifest.py"
 
 
-def sh(repo, *args):
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-
 class Scope(unittest.TestCase):
     def setUp(self):
-        # Without the caller's GIT_* variables (a pre-commit hook sets GIT_INDEX_FILE).
-        patch = mock.patch.dict(os.environ, clear=True,
-                                values={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        patch.start()
-        self.addCleanup(patch.stop)
+        patch_git_env(self, **GIT)
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = pathlib.Path(self.tmp.name)
-        sh(self.repo, "init", "-q")
-        sh(self.repo, "config", "user.email", "t@example.com")
-        sh(self.repo, "config", "user.name", "t")
+        git(self.repo, "init", "-q")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -42,25 +32,25 @@ class Scope(unittest.TestCase):
 
     def test_working_tree_includes_untracked_and_unicode(self):
         self.write("a.py")
-        sh(self.repo, "add", ".")
-        sh(self.repo, "commit", "-qm", "init")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
         self.write("a.py", "changed")
         self.write("café notes.md")
         self.assertEqual(manifest.scope(self.repo), ["a.py", "café notes.md"])
 
     def test_three_dot_range_excludes_base_changes(self):
         self.write("a.py")
-        sh(self.repo, "add", ".")
-        sh(self.repo, "commit", "-qm", "init")
-        sh(self.repo, "checkout", "-qb", "feat")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        git(self.repo, "checkout", "-qb", "feat")
         self.write("feat.py")
-        sh(self.repo, "add", ".")
-        sh(self.repo, "commit", "-qm", "feat")
-        sh(self.repo, "checkout", "-q", "-")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "feat")
+        git(self.repo, "checkout", "-q", "-")
         self.write("base.py")
-        sh(self.repo, "add", ".")
-        sh(self.repo, "commit", "-qm", "base")
-        base = subprocess.run(["git", "-C", str(self.repo), "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "base")
+        base = git(self.repo, "branch", "--show-current")
         self.assertEqual(manifest.scope(self.repo, f"{base}...feat"), ["feat.py"])
 
     def test_line_breaks_in_names_are_refused(self):
