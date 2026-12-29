@@ -74,7 +74,10 @@ Skills recommend a [re-size](criteria.md#size) when a trigger fires, or you can 
 ## Delivery
 
 ### Approve delivery
-`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own; you won't be asked per commit. See [operating modes](#choose-how-independently-claude-works) for low-risk items.
+`/deliver <project> <NNN>` shows one plan (worktree, branch, tasks, definition of done, and every outward action). Your approval covers the whole item, except a [host change](criteria.md#building-blocks), which needs its own (but see [settings on this machine](#deliver-a-change-to-claude-codes-settings-on-this-machine)); you won't be asked per commit. See [operating modes](#choose-how-independently-claude-works) for low-risk items.
+
+### Deliver a change to Claude Code's settings on this machine
+For a feature or task that changes only [local config](criteria.md#building-blocks), leave `repos: []` in its item.md, then run `/deliver <project> <NNN>`. It shows the exact text of every change and asks once for all of them. A yes puts each in effect at once, before the review; a fix is asked separately. Once the review passes, or you accept its findings, the item closes with no merge. *Outcome* says how to undo each change, keeping anyone else's edits; run its commands from the item's folder. A file that holds a credential stops the run: change that one yourself.
 
 ### Merge it yourself, then close the item
 Merge the PR (or branch), then run `/deliver <project> <NNN>` (or `/hq <project> <NNN>`). It confirms the merge, removes the worktree and archives the item. Where the repo's ruleset requires the `skunkworks/review` status ([merge rule](criteria.md#merge-rule)), GitHub refuses the merge until a passing `/review` posts it at the PR's head.

@@ -1,6 +1,6 @@
 ---
 name: deliver
-description: Run the Deliver phase for a workspace item. With one approval for the item, build its tasks in an isolated worktree of the target repo (one implementer subagent and one commit per task), verify every acceptance criterion, push, open a PR, review, merge when the merge rule allows, and close and archive the item. Investigations end with findings; initiatives close when their children are done. Resumable. Use when an item is ready for delivery, when the user asks to build, implement, ship or finish an item, or to resume one that is waiting.
+description: Run the Deliver phase for a workspace item. With one approval for the item, build its tasks in an isolated worktree of the target repo (one implementer subagent and one commit per task), verify every acceptance criterion, push, open a PR, review, merge when the merge rule allows, and close and archive the item. Local-config items (no repo) are applied in place, reviewed and closed without a merge. Investigations end with findings; initiatives close when their children are done. Resumable. Use when an item is ready for delivery, when the user asks to build, implement, ship or finish an item, or to resume one that is waiting.
 argument-hint: <project> <item id or slug>
 ---
 
@@ -16,6 +16,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
 - Read `project.md`, `item.md`, `define.md`, `develop.md` and `deliver.md`, where they exist, and the effective policy: `python3 -I scripts/board.py --policy <project>`.
 - Put questions to the user as [Park or ask](../../../docs/process.md#park-or-ask) says, and apply `answered:` lines logged since a park as it says. A destructive or [hard-to-reverse](../../../docs/criteria.md#building-blocks) operation always stops and asks now, in [every mode](../../../docs/criteria.md#operating-modes).
 - If the item isn't [ready for deliver](../../../docs/criteria.md#phase-state), say what's missing and stop.
+- **[Local-config item](../../../docs/criteria.md#building-blocks):** [step 10](#10-local-config-items) replaces steps 2–7, including where the next two bullets name one.
 - **Resume:** if item.md's log has a `deliver authorized` line, find the first stage that isn't finished, using deliver.md and the log. Say where you're resuming and go there. Actions outside the authorized list still need a new approval. `deliver authorized` lines add up (separate approvals are separate lines); a [lapsed](../../../docs/criteria.md#gate-policy) standing authorization ends only the standing one.
 - **Blocked:** if `status: blocked`, check that the logged cause is resolved before resuming. If it is, set `status: active` and log `- <date>: unblocked: <how>`. If it isn't, report it and stop. A `blocked: deliver approval declined:` cause is resolved only by asking [step 2](#2-plan-and-approve)'s approval at once, never parked or standing-authorized: a yes logs `unblocked: approved`, then `deliver authorized: <actions>` ([Park or ask](../../../docs/process.md#park-or-ask)); a no leaves it blocked.
 
@@ -153,6 +154,50 @@ No worktree, branch or PR. Research with read-only reads and commands. A scratch
 - Find the children: items whose `parent` is this id, in `items/` and `archive/`.
 - If any are neither done nor dropped, list them with their phase and status, and stop.
 - Otherwise, verify the initiative's own ACs (step 5) and close as in step 7, without the worktree or merge.
+
+## 10. Local-config items
+
+No worktree, branch, commit, push, PR, CI or merge, and no subagent changes anything: the main session does every task, in this checkout. `<command> <n>` below is `python3 -I scripts/local_config.py <command> <project> <id> <n>` (`plan`'s JSON is in its docstring).
+
+**Plan:**
+- Fill deliver.md as [step 2](#2-plan-and-approve)'s *Tasks* and *Inbox asks* say, with its *Changes* line instead of the worktree, branch, tickets and baseline. Tasks that only edit the workspace, run a check or act outward are ordinary tasks.
+- `plan` each local-config change before reading its file: a refusal shows no content. If only the text doesn't fit, read the file, correct the change and `plan` it again.
+- **Refused** for its path or a secret, here or for a later fix: [stop the run](#4-build-one-task-at-a-time) with `blocked: <path>: <why>`, never repeating the value. Don't ask for approval, and don't make the change another way.
+- **No local-config change left:** say there's nothing to deliver this way, and ask whether to drop the item or change its kind or `repos`.
+- On a re-run before approval, start from `show`: `drop` what no longer applies.
+
+**Ask** one question for the whole item, [at once in every mode](../../../docs/criteria.md#building-blocks), never parked or standing: `show`'s output in full, each task's checks, the ordinary tasks, the review, every outward action by name, and step 6's auto-decided summary where it applies. Any other host change is asked as step 2's point 4 says.
+- **Yes:** log `- <date>: host change approved: change <n>: <what> at <where> via <how>` for each change, then `- <date>: deliver authorized: <actions>`, and update item.md as step 2's point 5 says. Apply nothing before that.
+- **With changes:** `drop` and `plan` what they change, then ask again.
+- **No:** set `status: blocked` and log `- <date>: blocked: deliver approval declined: <answer>`.
+
+**Apply** each unticked task, in order:
+1. For each of its changes: `begin <n>`, which first saves what was there, make exactly that change with the tool it prints, `end <n>`. An MCP server changes only through `claude mcp`: never copy or edit `~/.claude.json`, of which only that server's entry is saved. On a resume, `show` marks changes `[begun]` or `[made]`: skip the made ones; `begin` says whether a begun one still has to be made.
+2. If `end` finds the change in place but something else different, show the difference and ask at once: keep it (`end <n> --keep-others`, noted in *Progress*), or put it back (its own [host change](../../../docs/process.md#host-changes)) and `end <n>` again.
+3. If any command stops on another difference, show it and stop the run: never overwrite it. It resumes once the expected text is back; a change not yet made can instead be `drop`ped and replaced, asked as a fix is.
+4. Run the task's checks here, following step 4's rules on auto-fetch and missing tools, and record each command and result in *Progress*.
+5. Once they pass, tick the task and log `- <date>: task <n> applied <change id> · <files> files, +<added>/-<deleted>` ([its `none` form](../../../docs/workspace.md#log-vocabulary)): the id from `status`, the counts from `show`.
+
+**Fix** a failed check, a `failed` AC or a Blocking finding before any later task. A fix to local config is a new change: `plan` it, show it and ask at once, a finding's question also offering to accept it.
+- **Yes:** log its `host change approved:` line, then apply it, in the failing task or as an extra one.
+- **No:** set `status: blocked` and log `- <date>: blocked: host change declined: change <n>: <answer>`. The next run asks it again at once; a yes first logs `unblocked: approved`.
+- **With changes:** as in *Ask*.
+- **Accepted:** record the user's words in *Review* beside the finding, with the change id, log `- <date>: answered: <finding> → accepted`, and `drop` its planned fix.
+
+**Verify** as [step 5](#5-verify) says, with `status` and the checks run here; after a fix, verify the ACs it affects again.
+
+**Review** with the **review** skill, following step 6's bullets on an `incomplete` verdict and the round cap; after a fix, review again.
+
+**Close** in the same run, once every AC is verified or deferred, and:
+- `status` passes; otherwise stop as *Apply*'s point 3 says
+- `python3 -I scripts/review_plan.py <project> <id>` prints `unchanged head`; otherwise review again
+- that verdict is `passed`, or every open Blocking finding is accepted at its change id
+
+Then write *Outcome*: `undo`'s output as is, any other difference `status` lists, and each accepted finding. Finish with [step 7](#7-merge-and-close)'s *Close* points 2–8, without the worktree and branch.
+
+**Resume** at the first of these not finished: approval, tasks, verification, review, close. Ask first about a planned change that has no `host change approved:` line.
+
+The report names the changes made instead of commits, PR and CI. Whenever the item is left blocked after a change, it gives `undo`'s output in full: it's complete even when `undo` exits 1.
 
 ## Report
 

@@ -1,6 +1,7 @@
 # Deliver: {{title}}
 
 ## Plan
+<!-- A local-config item (docs/criteria.md#building-blocks) has, instead of Worktree to Checkout baseline: `- **Changes:** change <n>: <what> at <where> via <how>`, one per change, as `scripts/local_config.py show` prints them. -->
 - **Definition of done:** <kind> · <repo setup> (docs/criteria.md#definitions-of-done)
 - **Worktree:** workspace/worktrees/<repo>/<branch>
 - **Branch:** <branch>, from <default branch> @ <sha>
@@ -9,7 +10,7 @@
 - **Authorized actions:** <commits, push, PR, review; merge only if the merge rule can allow it>
 
 ## Tasks
-<!-- Copied from develop.md (L), define.md's approach (M) or the Intent (S). Check off with the commit sha. An optional story id goes at the end, after any `Serves:`. -->
+<!-- Copied from develop.md (L), define.md's approach (M) or the Intent (S). Check off with the commit sha, or the change id for a local-config item, whose tasks name their changes and checks. An optional story id goes at the end, after any `Serves:`. -->
 - [ ] 1. <task> (story: <id>)
 
 ## Progress
@@ -28,4 +29,4 @@ Coverage: <accounted>/<total> ACs
 <!-- PR checks and their results, or "no CI". -->
 
 ## Outcome
-<!-- PR link and merge sha, or findings and a recommendation for investigations. -->
+<!-- PR link and merge sha; findings and a recommendation for investigations; for a local-config item, each changed file, how to undo it, and accepted findings. -->
