@@ -17,6 +17,12 @@ Usage:
     python3 -I scripts/local_config.py status <project> <id>
         check that every made change is still in place; print the change id, which a review verdict names, and any other
         difference since the last `end`
+    python3 -I scripts/local_config.py review <project> <id> --out <folder>
+        check like `status`, then write what a review reads to a folder that holds none yet, and print the change id and
+        the scope: the changes after the last passed or failed verdict in item.md's log, or all when there's none or
+        its id isn't one of this item's. In the folder: manifest.txt (one name per changed target: a file's path, or
+        mcp/<scope>/<server>.json), before/<name> and after/<name> (no copy where the target doesn't exist) and
+        diff.txt. `before` is the live state without the changes in scope, so others' edits are on both sides
     python3 -I scripts/local_config.py undo <project> <id>
         print each changed target's prior state and the command, run in the item's folder, that removes only the item's
         changes; where there's none, how to restore the prior state, exit 1
@@ -65,6 +71,7 @@ TYPES = {"executable": bool, "before": (dict, type(None)), "after": (dict, type(
 CREDENTIAL_NAME = re.compile(r"^\.env|\.(?:pem|key)$|^id_|token|secret|credential", re.I)
 SECRET_TEXT = "holds text that looks like a secret"
 ENV_KEY = re.compile(r"""(?<![\w.-])(["']?)(?:env|headers)\1[ \t]*:""", re.I)
+DIFF_KEY = "; expected (-), actual (+):"
 EMPTY_YAML = re.compile(r"""(?:\{\s*\}|\[\s*\]|null|~|""|'')\s*(?:$|[,}\]])""")
 
 
@@ -457,7 +464,7 @@ def difference(change, old, new):
 
 
 def stopped(change, why, expected, actual):
-    return (f"stopped: change {change['n']} at {label(change)}: {why}; expected (-), actual (+):\n"
+    return (f"stopped: change {change['n']} at {label(change)}: {why}{DIFF_KEY}\n"
             + difference(change, expected, actual))
 
 
@@ -673,11 +680,13 @@ def by_target(record):
     return groups.values()
 
 
-def status(folder, workspace):
-    record = load(folder)
-    stops, others = [], []
+def in_place_states(record, workspace):
+    """The live state of each target the item changed, by target, and others' differences since the last `end`. Stops
+    unless every change begun is made and in place."""
+    states, stops, others = {}, [], []
     for changes in by_target(record):
         state, last = live(changes[0], workspace), seen(record, changes[0])
+        states[target(changes[0])] = state
         begun = [c for c in changes if c["state"] == "begun"]
         stops += [f"stopped: change {c['n']} at {label(c)}: begun, not made: `end` or `drop` it\n" for c in begun]
         if broken := reverse(applied(changes, state), state)[1]:
@@ -686,11 +695,73 @@ def status(folder, workspace):
             others.append(f"{label(changes[0])}:\n{other}")
     if stops:
         raise Stopped("\n".join(stops))
+    return states, others
+
+
+def status(folder, workspace):
+    record = load(folder)
+    _, others = in_place_states(record, workspace)
     changes = made(record)
     if not changes:
         return "no changes made\n"
     return "\n".join([f"change id {change_id(changes)}\nchanges made and in place: {len(changes)}\n",
                       *(["other differences since the last `end`:\n" + "\n".join(others)] if others else [])])
+
+
+def to_review(folder, workspace):
+    """The made changes, how many of them the last passed or failed verdict covers, the id it names or None, and each
+    target's live state."""
+    record = load(folder)
+    states, _ = in_place_states(record, workspace)
+    changes = made(record)
+    if not changes:
+        raise Stopped("stopped: no changes made\n")
+    verdicts = [m for _, line in board.parse_item(folder / "item.md")[1] if (m := board.VERDICT.match(line))]
+    named = next((m.group(2) for m in reversed(verdicts) if m.group(1) != "incomplete"), None)
+    covered = named and next((i for i in range(1, len(changes) + 1) if change_id(changes[:i]).startswith(named)), 0)
+    return changes, covered or 0, named, states
+
+
+def review_name(change):
+    return f"mcp/{change['scope']}/{change['name']}.json" if change["kind"] == "mcp" else change["path"]
+
+
+def review(folder, workspace, out):
+    changes, covered, named, states = to_review(folder, workspace)
+    scope = changes[covered:]
+    if not scope:
+        raise Stopped(f"stopped: nothing to review: no change since the verdict @{named}\n")
+    if any(os.path.lexists(out / name) for name in ("manifest.txt", "diff.txt", "before", "after")):
+        raise Refused(f"{out}: already holds a review: give a new folder")
+    files, diffs = {}, {}
+    for group in by_target({"changes": scope}):
+        change, name = group[0], review_name(group[0])
+        after = states[target(change)]
+        before, _ = reverse(group, after)
+        check(change, before, " before the change")
+        for side, state in (("before", before), ("after", after)):
+            if change["kind"] == "mcp":
+                text = None if state is None else entry_text(state)
+            else:
+                text = state[0]
+            if text is not None:
+                files[out / side / name.lstrip("/")] = text
+        body = difference(change, before, after) or "(no net change)\n"
+        diffs[name] = f"--- before: {name}\n+++ after: {name}\n{body}"
+    files[out / "diff.txt"] = "\n".join(diffs[name] for name in sorted(diffs))
+    files[out / "manifest.txt"] = "\n".join(sorted(diffs)) + "\n"
+    try:
+        for path, text in files.items():
+            write(path, text)
+    except OSError as err:
+        raise Refused(f"{out}: can't be written ({err.strerror})")
+    if covered:
+        why = f"after the verdict @{named}"
+    elif named:
+        why = f"all, since the last verdict's id {named} isn't one of this item's"
+    else:
+        why = "all"
+    return f"change id {change_id(changes)}\nscope: {why}: {len(scope)} of {len(changes)} changes, {len(diffs)} files\n"
 
 
 def restore(record, change, exists, workspace):
@@ -769,7 +840,7 @@ def undo(folder, workspace):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "show", "drop", "begin", "end", "status", "undo"):
+    for name in ("plan", "show", "drop", "begin", "end", "status", "review", "undo"):
         command = sub.add_parser(name)
         command.add_argument("project")
         command.add_argument("id")
@@ -777,6 +848,8 @@ def main(argv=None):
             command.add_argument("n", type=int)
         if name == "end":
             command.add_argument("--keep-others", action="store_true")
+        if name == "review":
+            command.add_argument("--out", type=pathlib.Path, required=True)
         command.add_argument("--workspace", type=pathlib.Path, default=board.find_workspace())
     args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
@@ -786,7 +859,8 @@ def main(argv=None):
         run = {"plan": lambda: plan(folder, workspace, data), "show": lambda: show(folder, workspace),
                "drop": lambda: drop(folder, workspace, args.n), "begin": lambda: begin(folder, workspace, args.n),
                "end": lambda: end(folder, workspace, args.n, args.keep_others),
-               "status": lambda: status(folder, workspace), "undo": lambda: undo(folder, workspace)}[args.cmd]
+               "status": lambda: status(folder, workspace), "review": lambda: review(folder, workspace, args.out),
+               "undo": lambda: undo(folder, workspace)}[args.cmd]
         with locked(folder):
             print(run(), end="")
     except Refused as err:

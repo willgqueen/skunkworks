@@ -785,6 +785,193 @@ class Status(Case):
         self.assertEqual(len({expected, *map(local_config.change_id, others)}), len(others) + 1)
 
 
+class Review(Case):
+    HOOK = "~/.claude/skunkworks/hook.py"
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.workspace / "reviews/p/001/1"
+
+    def review(self):
+        return self.ok("review", "--out", self.out)
+
+    def change_id(self):
+        return re.match(r"change id ([0-9a-f]{40})\n", self.ok("status")).group(1)
+
+    def log(self, line):
+        with (self.folder / "item.md").open("a") as f:
+            f.write(f"- 2026-01-01: {line}\n")
+
+    def written(self):
+        return {str(p.relative_to(self.out)): p.read_bytes().decode() for p in self.out.rglob("*") if p.is_file()}
+
+    def assert_nothing_written(self, code, out, err, *words):
+        self.assertEqual(code, 1)
+        for word in words:
+            self.assertIn(str(word), out + err)
+        self.assertFalse(self.out.exists())
+
+    def created(self, path, text):
+        n = self.begun("create", path, new=text)
+        self.write(path[2:], text)
+        self.ok("end", n)
+
+    def test_a_first_review_covers_every_changed_file(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.edited(self.settings, '"b"', '"d"')
+        self.created(self.HOOK, "pass\n")
+        hook = self.home / self.HOOK[2:]
+        self.assertEqual(self.review(), f"change id {self.change_id()}\nscope: all: 3 of 3 changes, 2 files\n")
+        now = SETTINGS.replace('"a"', '"c"').replace('"b"', '"d"')
+        self.assertEqual(self.written(), {
+            "manifest.txt": f"{self.settings}\n{hook}\n",
+            f"before{self.settings}": SETTINGS, f"after{self.settings}": now, f"after{hook}": "pass\n",
+            "diff.txt": f"--- before: {self.settings}\n+++ after: {self.settings}\n@@ -1,6 +1,6 @@\n"
+                        ' {\n   "allow": [\n-    "a",\n-    "b"\n+    "c",\n+    "d"\n   ]\n }\n\n'
+                        f"--- before: {hook}\n+++ after: {hook}\n-(no file)\n+(not executable)\n@@ -0,0 +1 @@\n+pass\n"})
+
+    def test_the_manifest_is_one_the_coverage_check_reads(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.created(self.HOOK, "pass\n")
+        self.review()
+        covered = self.write("covered.txt", f"{self.settings}\n")
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/manifest.py"), "check",
+                              str(self.out / "manifest.txt"), str(covered)], capture_output=True, text=True)
+        self.assertEqual(out.stdout, f"coverage 1/2\nnot covered: {self.home / self.HOOK[2:]}\n")
+
+    def test_a_deleted_file_has_no_after_copy(self):
+        path = self.write(".claude/agents/x.md", "x\n")
+        n = self.begun("delete", path, old="x\n")
+        path.unlink()
+        self.ok("end", n)
+        self.review()
+        self.assertEqual({p for p in self.written() if p.startswith(("before", "after"))}, {f"before{path}"})
+        self.assertIn("-(not executable)\n+(no file)\n", self.written()["diff.txt"])
+
+    def test_a_re_review_covers_only_the_changes_after_the_verdict(self):
+        for verdict in ("passed", "failed: 1 blocking"):
+            for length in (7, 40):
+                with self.subTest(verdict=verdict, length=length):
+                    self.doCleanups()
+                    self.setUp()
+                    self.created(self.HOOK, "pass\n")
+                    self.edited(self.settings, '"a"', '"c"')
+                    named = self.change_id()[:length]
+                    self.log(f"review: {verdict} @{named} · coverage 2/2")
+                    self.edited(self.settings, '"b"', '"d"')
+                    self.assertEqual(self.review(), f"change id {self.change_id()}\n"
+                                                    f"scope: after the verdict @{named}: 1 of 3 changes, 1 files\n")
+                    written = self.written()
+                    self.assertEqual(written["manifest.txt"], f"{self.settings}\n")
+                    self.assertEqual(written[f"before{self.settings}"], SETTINGS.replace('"a"', '"c"'))
+                    self.assertNotIn('"a"', written["diff.txt"])
+
+    def test_an_incomplete_verdict_does_not_narrow_the_scope(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.log(f"review: failed: 1 blocking @{self.change_id()} · coverage 1/1")
+        self.edited(self.settings, '"b"', '"d"')
+        self.log(f"review: incomplete @{self.change_id()} · coverage 0/1")
+        self.assertIn(": 1 of 2 changes", self.review())
+
+    def test_a_verdict_naming_no_state_of_the_item_leaves_everything_to_review(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.log("review: passed @abcdef1 · coverage 1/1")
+        self.assertIn("scope: all, since the last verdict's id abcdef1 isn't one of this item's: 1 of 1 changes",
+                      self.review())
+        self.assertEqual(self.written()[f"before{self.settings}"], SETTINGS)
+
+    def test_someone_elses_edit_is_on_both_sides(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.replace(self.settings, '"b"', '"theirs"')
+        self.review()
+        written = self.written()
+        self.assertEqual(written[f"before{self.settings}"], SETTINGS.replace('"b"', '"theirs"'))
+        self.assertEqual(written[f"after{self.settings}"], self.settings.read_text())
+        self.assertEqual(re.findall(r"^[-+] .*", written["diff.txt"], re.M), ['-    "a",', '+    "c",'])
+
+    def test_a_changed_executable_bit_is_in_the_diff(self):
+        hook = self.write(self.HOOK[2:], "pass\n")
+        n = self.begun("executable", hook, executable=True)
+        hook.chmod(0o755)
+        self.ok("end", n)
+        self.review()
+        self.assertEqual(self.written()["diff.txt"],
+                         f"--- before: {hook}\n+++ after: {hook}\n-(not executable)\n+(executable)\n")
+
+    def test_a_target_put_back_by_a_later_change_is_still_covered(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.edited(self.settings, '"c"', '"a"')
+        self.review()
+        self.assertEqual(self.written()["manifest.txt"], f"{self.settings}\n")
+        self.assertIn("(no net change)\n", self.written()["diff.txt"])
+
+    def test_only_the_servers_entry_is_written(self):
+        old, new = {"command": "x"}, {"command": "y"}
+        servers = {"mcpServers": {"gh": old, "other": {"env": {"K": VALUE}}}, "account": VALUE}
+        path = self.write(".claude.json", json.dumps(servers))
+        n = self.begun("mcp", name="gh", scope="user", before=old, after=new)
+        servers["mcpServers"]["gh"] = new
+        path.write_text(json.dumps(servers))
+        self.ok("end", n)
+        self.review()
+        name = "mcp/user/gh.json"
+        self.assertEqual(self.written(), {
+            "manifest.txt": f"{name}\n", f"before/{name}": '{\n  "command": "x"\n}\n',
+            f"after/{name}": '{\n  "command": "y"\n}\n',
+            "diff.txt": f'--- before: {name}\n+++ after: {name}\n@@ -1,3 +1,3 @@\n {{\n-  "command": "x"\n'
+                        '+  "command": "y"\n }\n'})
+
+    def test_it_stops_when_there_is_nothing_sound_to_review(self):
+        def review():
+            return self.run_script("review", "--out", str(self.out))
+        self.assert_nothing_written(*review(), "no changes made")
+        self.edited(self.settings, '"a"', '"c"')
+        named = self.change_id()
+        n = self.begun("edit", self.settings, old='"b"', new='"d"')
+        self.assert_nothing_written(*review(), f"change {n} at {self.settings}: begun, not made")
+        self.ok("drop", n)
+        self.log(f"review: passed @{named} · coverage 1/1")
+        self.assert_nothing_written(*review(), f"no change since the verdict @{named}")
+        self.created(self.HOOK, "pass\n")
+        self.replace(self.settings, '"c"', '"a"')
+        self.assert_nothing_written(*review(), "change 1 at", "no longer in place", '-    "c",\n+    "a",\n')
+
+    def test_a_secret_on_either_side_is_refused(self):
+        hook = self.write(self.HOOK[2:], "a = 1\nb = 1\n")
+        self.edited(self.settings, '"a"', '"c"')
+        self.edited(hook, "a = 1", "a = 2")
+        hook.write_text(f"a = 2\nb = '{TOKEN}'\n")
+        result = self.run_script("review", "--out", str(self.out))
+        self.assert_nothing_written(*result, hook, "looks like a secret")
+        self.assertNotIn(VALUE, "".join(result[1:]))
+
+    def test_a_secret_only_the_reversed_change_brings_back_is_refused(self):
+        hook = self.write(self.HOOK[2:], "token 1\n")
+        self.edited(hook, "token", "count")
+        hook.write_text(f"count = '{VALUE}'\n")
+        result = self.run_script("review", "--out", str(self.out))
+        self.assert_nothing_written(*result, hook, "before the change")
+        self.assertNotIn(VALUE, "".join(result[1:]))
+
+    def test_a_folder_that_holds_a_review_is_left_alone(self):
+        self.edited(self.settings, '"a"', '"c"')
+        self.review()
+        written = self.written()
+        self.edited(self.settings, '"b"', '"d"')
+        code, out, err = self.run_script("review", "--out", str(self.out))
+        self.assertEqual((code, out, err), (1, "", f"refused: {self.out}: already holds a review: give a new folder\n"))
+        self.assertEqual(self.written(), written)
+
+    def test_it_writes_private_files_and_only_in_the_folder(self):
+        self.edited(self.settings, '"a"', '"c"')
+        def others():
+            return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file() and self.out not in p.parents}
+        before = others()
+        self.review()
+        self.assertEqual(others(), before)
+        self.assertEqual([p.stat().st_mode & 0o777 for p in self.out.rglob("*") if p.is_file()], [0o600] * 4)
+
+
 class Undo(Case):
     def follow(self, out):
         """Run each printed undo or restore command from the item's folder."""
