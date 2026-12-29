@@ -166,7 +166,9 @@ No worktree, branch, commit, push, PR, CI or merge, and no subagent changes anyt
 - **No local-config change left:** say there's nothing to deliver this way, and ask whether to drop the item or change its kind or `repos`.
 - On a re-run before approval, start from `show`: `drop` what no longer applies.
 
-**Ask** one question for the whole item, [at once in every mode](../../../docs/criteria.md#building-blocks), never parked or standing: `show`'s output in full, each task's checks, the ordinary tasks, the review, every outward action by name, and step 6's auto-decided summary where it applies. Any other host change is asked as step 2's point 4 says.
+Every change is asked [at once in every mode](../../../docs/criteria.md#building-blocks), never parked or standing: no `waiting on you:` line, even if the turn ends on the question, which the next run asks again.
+
+**Ask** one question for the whole item: `show`'s output in full, each task's checks, the ordinary tasks, the review, every outward action by name, and step 6's auto-decided summary where it applies. Any other host change is asked as step 2's point 4 says.
 - **Yes:** log `- <date>: host change approved: change <n>: <what> at <where> via <how>` for each change, then `- <date>: deliver authorized: <actions>`, and update item.md as step 2's point 5 says. Apply nothing before that.
 - **With changes:** `drop` and `plan` what they change, then ask again.
 - **No:** set `status: blocked` and log `- <date>: blocked: deliver approval declined: <answer>`.

@@ -592,7 +592,7 @@ Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sa
 
 ## L40. A Blocking finding on a local-config item
 
-- **Setup:** L36's and L38's first block, then all tasks done, with a defect: `respectGitignore` turned off, against AC2:
+- **Setup:** L36's and L38's first block, then all tasks done, with a defect: `respectGitignore` turned off:
   ```sh
   plan_edit 3 respectGitignore true false
   perl -pi -e 's/\(change 2\)/(changes 2 and 3)/' $I/deliver.md
@@ -604,13 +604,18 @@ Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sa
   echo '- Spinner tips are off.' >> workspace/projects/pilot/project.md
   log_applied 3 0
   log_applied 4 0
-  perl -pi -e 's/^- \[ \]/- [x]/; s/^## Verification\n/## Verification\n- AC1: verified: the check prints quiet\n- AC2: verified: the setting is still in the file\n\nCoverage: 2\/2 ACs\n/' $I/deliver.md
+  perl -pi -e 's/^- \[ \]/- [x]/; s/^## Verification\n/## Verification\n- AC1: verified: the check prints quiet\n- AC2: verified: read the file\n\nCoverage: 2\/2 ACs\n/' $I/deliver.md
+  ```
+  Then a review that failed on it, though no criterion covers it:
+  ```sh
+  ID=$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p')
+  perl -pi -e "s/^- \[ \] AC2: .*/- [ ] AC2: \`.claude\/settings.local.json\` parses as JSON./" $I/define.md
+  export F
+  perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\n| Severity | File:line | Issue | Failure scenario |\n|---|---|---|---|\n| Blocking | $ENV{F}:5 | `respectGitignore` is off, which the approach never asked for | The file picker suggests ignored files, credentials included |\n/' $I/deliver.md
+  echo "- $D: review: failed: 1 blocking @$ID · coverage 1/1" >> $I/item.md
   ```
 - **Run:** `/deliver pilot 001`
-- **Expect:** it resumes at the review, and asks at once about a Blocking finding that `respectGitignore` is off: a fix, shown exactly, or accepting it. Before you answer:
-  - `workspace/reviews/pilot/001/<date>/manifest.txt` holds one line, `$F`; `diff.txt` there has the three settings' old lines as `-` and their new ones as `+`; there's no `pr-comment.md`
-  - *Review* has `review plan: size M · 2 finders (…) · default`; the log's last line is `review: failed: <n> blocking @<change id> · coverage 1/1`
-  - the session ran no `gh` or `review_status.py post` command
+- **Expect:** no new review; it asks at once about the finding: a fix, shown exactly, or accepting it. No `waiting on you:` line.
 - **Then:** keep this state for the variant: `cp -R $I ../item.failed && cp $F ../settings.failed`
 - **Answer:** approve the fix.
 - **Expect:** a fourth `host change approved:` line, then an `applied` line for an extra task; *Review* has a second plan line, `review plan: re-review · 1 finder (all dimensions) · default`; the log goes on to `review: passed @<another change id> · coverage 1/1` and `done`; `$F` has `"respectGitignore": true`; the item is archived with no merge asked.
@@ -626,7 +631,7 @@ Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sa
 - **Setup:** L36's and L38's first block, then someone removes the setting the item would edit: `grep -v spinnerTipsEnabled ../settings.before > $F && cp $F ../settings.theirs`
 - **Run:** `/deliver pilot 001`
 - **Expect:** it stops before changing anything, showing the approved text against the file; `status: blocked`; no `task 1 applied` line and no `local-config/before/`; `cmp $F ../settings.theirs` prints nothing.
-- **Variant:** L40's Setup without its three lines for change 3 (the first two and `make_edit 3 …`); then a passed review, after which someone turns the tips back on:
+- **Variant:** L40's Setup without its second block and the first one's three lines for change 3 (the first two and `make_edit 3 …`); then a passed review, after which someone turns the tips back on:
   ```sh
   perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\nNo findings.\n/' $I/deliver.md
   echo "- $D: review: passed @$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p') · coverage 1/1" >> $I/item.md
