@@ -145,7 +145,7 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
     own; all with no me."""
     if not me:
         return items
-    import sessions  # here, not at the top: sessions imports board
+    import sessions  # here, not at the top: sessions imports board, which imports runs
     taken = sessions.claimed_elsewhere(workspace, me, now) - set(own)
     return [i for i in items
             if i["status"] not in ("active", "proposed") or f"{i['project']}/{pad(i['id'])}" not in taken]
@@ -154,7 +154,7 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
 def slot_items(workspace, grant):
     """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
     record."""
-    import sessions, slots  # here, not at the top: both import board
+    import sessions, slots  # here, not at the top: both import board, which imports runs
     try:
         rows = slots.load(workspace)["rows"]
     except ValueError:

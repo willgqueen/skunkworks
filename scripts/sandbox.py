@@ -30,14 +30,14 @@ import common  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests/fixtures/target-repo"
 SEED = ROOT / "tests/fixtures/sandbox-workspace"
-# Repo-local settings, so sandbox commits (Claude's and the scenarios') never use
-# or leak the user's identity, signing or global hooks.
+# Sandbox commits (Claude's and the scenarios') must never use or leak the user's
+# identity, signing or global hooks.
 LOCAL_CONFIG = {"user.name": "sandbox", "user.email": "sandbox@example.invalid",
                 "commit.gpgsign": "false", "core.hooksPath": "/dev/null"}
 
 
-# Without the caller's GIT_* variables (a git hook's GIT_INDEX_FILE would aim every
-# call at the caller's repo), and in English, so errors read the same everywhere.
+# A git hook's GIT_INDEX_FILE would aim every call at the caller's repo, and a locale
+# would change the wording of errors.
 ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "LC_ALL": "C"}
 
 
@@ -59,7 +59,7 @@ def commit_all(repo, message):
 def copy_skunkworks(dest, root=ROOT):
     for rel in (p for p in git(root, "ls-files", "-z", "-co", "--exclude-standard").split("\0") if p):
         src = root / rel
-        if src.is_file():  # skips tracked files deleted in the working tree
+        if src.is_file():  # ls-files also lists tracked files deleted in the working tree
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest / rel)
     for sub in ("projects", "archive", "reviews", "worktrees"):
@@ -104,7 +104,6 @@ def create(dest, remote=False, seeded=False):
         if seeded:
             seed(dest)
     except BaseException:
-        # Never leave a half-built sandbox; keep a folder the user made.
         for path in [dest] if created else list(dest.iterdir()):
             shutil.rmtree(path, ignore_errors=True)
         raise

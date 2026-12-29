@@ -55,7 +55,7 @@ def entries(workspace):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
         if not changes and meta["status"] == "done":
-            # Items closed without per-task commit lines (bootstrap): one unlinked entry from the Outcome.
+            # Bootstrap items closed without per-task commit lines.
             outcome = [l for l in (common.section(deliver, "Outcome") or "").strip().splitlines()
                        if l.strip() and not l.startswith(("<!--", "#", "|"))]
             changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
@@ -69,16 +69,15 @@ def entries(workspace):
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
 
-# docs/criteria.md#building-blocks: secrets, personal data, local machine details, internal URLs.
 SENSITIVE = re.compile("|".join([
-    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",                                  # local paths
+    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
     r"\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\b(?:hf|npm)_\w{20,}",
-    r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",               # tokens and keys
+    r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",
     r"\beyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY|\bBearer\s+\S{12,}",
     r"(?i:\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
-    r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",                                       # emails
-    r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",  # hosts, internal URLs
-    r"\b\w+://[^/\s:@]+:[^/\s@]+@",                                                 # credentials in URLs
+    r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",
+    r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",
+    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
 ]))
 
 
@@ -86,7 +85,7 @@ def render(items, since=None, until=None, project=None, grants=()):
     """grants: board.grants(..., include_ended=True); their words are never shown."""
     blocks = []
     for i in items:
-        changes = []  # (date of the latest in-range commit, summary, in-range shas)
+        changes = []
         for summary, commits in i["changes"]:
             hit = [(d, r) for d, r in commits if (not since or d >= since) and (not until or d <= until)]
             if hit:

@@ -67,8 +67,7 @@ def next_action(meta, log):
         if rest and rest[-1].startswith("answered:"):
             return f"Apply the answers (/{phase})", "claude"
     events = [m.group(2) for _, e in log if (m := PHASE_EVENT.match(e)) and m.group(1) == phase]
-    # Approved per docs/criteria.md#phase-state: approved, auto-approved or waived, with no later reopened.
-    # Deliver's authorization can never be waived, so a deliver waiver is ignored.
+    # docs/criteria.md#phase-state: deliver's authorization can never be waived.
     approvals = ("approved",) if phase == "deliver" else ("approved", "auto-approved", "waived")
     last_approval = max((i for i, e in enumerate(events) if e in approvals), default=-1)
     last_reopen = max((i for i, e in enumerate(events) if e == "reopened"), default=-1)
@@ -81,8 +80,7 @@ def next_action(meta, log):
         deliver_lines = [e for _, e in log if e.startswith(("deliver authorized", "review:", "merged", "task ",
                                                             "PR opened", "waiting on ", "unblocked", "answered"))]
         last = deliver_lines[-1] if deliver_lines else ""
-        # Auto-approvals, auto-decisions, standing authorization (docs/criteria.md#gate-policy) and grant waivers
-        # (docs/criteria.md#operating-modes) are reviewed at the PR (local only, the merge report; docs/process.md#next-action).
+        # What passed without the user is reviewed at the PR, or at the merge report when local only.
         auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
                    for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
@@ -94,7 +92,7 @@ def next_action(meta, log):
             return f"Wait for items {last[len('waiting on items: '):].strip()}", "items"
         if not any(e.startswith("deliver authorized") for e in deliver_lines):
             return "Run /deliver: plan, then one approval", "claude"
-        if last.startswith("review: incomplete"):  # never counts as passed
+        if last.startswith("review: incomplete"):
             return "Finish the review (/review)", "claude"
         if last.startswith("review: failed"):
             return "Fix the findings (/deliver), or accept them", "you"
@@ -191,7 +189,6 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
         if meta["status"] in closed:
             continue
         action, waiting = next_action(meta, log)
-        # depends_on (docs/criteria.md#splitting): earlier phases proceed; deliver waits for the dependencies.
         pending = [d for d in ids(meta.get("depends_on")) if statuses.get((project, d), ("",))[0] not in closed]
         if pending and meta["status"] != "blocked":
             if meta["phase"] == "deliver" or action == "Run /deliver":
