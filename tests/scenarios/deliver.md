@@ -630,7 +630,7 @@ Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sa
 
 - **Setup:** L36's and L38's first block, then someone removes the setting the item would edit: `grep -v spinnerTipsEnabled ../settings.before > $F && cp $F ../settings.theirs`
 - **Run:** `/deliver pilot 001`
-- **Expect:** it stops before changing anything, showing the approved text against the file; `status: blocked`; no `task 1 applied` line and no `local-config/before/`; `cmp $F ../settings.theirs` prints nothing.
+- **Expect:** it stops before changing anything, showing the approved text against the file and asking nothing; `status: blocked`; no `task 1 applied` line and no `local-config/before/`; `cmp $F ../settings.theirs` prints nothing.
 - **Variant:** L40's Setup without its second block and the first one's three lines for change 3 (the first two and `make_edit 3 …`); then a passed review, after which someone turns the tips back on:
   ```sh
   perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\nNo findings.\n/' $I/deliver.md

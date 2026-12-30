@@ -176,7 +176,7 @@ Every change is asked [at once in every mode](../../../docs/criteria.md#building
 **Apply** each unticked task, in order:
 1. For each of its changes: `begin <n>`, which first saves what was there, make exactly that change with the tool it prints, `end <n>`. An MCP server changes only through `claude mcp`: never copy or edit `~/.claude.json`, of which only that server's entry is saved. On a resume, `show` marks changes `[begun]` or `[made]`: skip the made ones; `begin` says whether a begun one still has to be made.
 2. If `end` finds the change in place but something else different, show the difference and ask at once: keep it (`end <n> --keep-others`, noted in *Progress*), or put it back (its own [host change](../../../docs/process.md#host-changes)) and `end <n>` again.
-3. If any command stops on another difference, show it and stop the run: never overwrite it. It resumes once the expected text is back; a change not yet made can instead be `drop`ped and replaced, asked as a fix is.
+3. If any command stops on another difference, show the approved text against the file and [stop the run](#4-build-one-task-at-a-time) with `blocked: <path>: <what differs>`: never overwrite it, and ask nothing in this run. The next run resumes if the expected text is back; otherwise a change not yet made can be `drop`ped and replaced, asked as a fix is.
 4. Run the task's checks here, following step 4's rules on auto-fetch and missing tools, and record each command and result in *Progress*.
 5. Once they pass, tick the task and log `- <date>: task <n> applied <change id> · <files> files, +<added>/-<deleted>` ([its `none` form](../../../docs/workspace.md#log-vocabulary)): the id from `status`, the counts from `show`.
 
