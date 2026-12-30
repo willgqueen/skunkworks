@@ -12,7 +12,7 @@ The target repo receives only its own code, tests and docs; nothing else from th
 
 ## 1. Load and check readiness
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item), after dropping a trailing `(from /hq run)` ([step 7](#7-merge-and-close)).
+- [Resolve the item](../../../docs/process.md#resolve-the-item), after dropping a trailing `(from /hq run)` ([step 7](#7-merge-and-close)). Read *Resolve the item* before running anything: its board check comes before the claim.
 - Read `project.md`, `item.md`, `define.md`, `develop.md` and `deliver.md`, where they exist, and the effective policy: `python3 -I scripts/board.py --policy <project>`.
 - Put questions to the user as [Park or ask](../../../docs/process.md#park-or-ask) says, and apply `answered:` lines logged since a park as it says. A destructive or [hard-to-reverse](../../../docs/criteria.md#building-blocks) operation always stops and asks now, in [every mode](../../../docs/criteria.md#operating-modes).
 - If the item isn't [ready for deliver](../../../docs/criteria.md#phase-state), say what's missing and stop.

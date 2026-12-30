@@ -10,7 +10,7 @@ Write the item's discovery in `discover.md`, following [docs/process.md](../../.
 
 ## 1. Load the item
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item).
+- [Resolve the item](../../../docs/process.md#resolve-the-item). Read *Resolve the item* before running anything: its board check comes before the claim.
 - Read `project.md`, `item.md`, and anything in the item's `notes/` folder.
 - Check [phase fit](../../../docs/process.md#phase-fit): discover is for any **investigation** or **L** item (initiatives are always L); an **S or M feature or task** doesn't need it.
 - If discover is already drafted, it's a [revision](../../../docs/process.md#revision), where steps 2–3 ground and draft (the split and size check are in step 3), and step 5 is the update. A discover.md that only holds template text isn't drafted, so start at step 2.

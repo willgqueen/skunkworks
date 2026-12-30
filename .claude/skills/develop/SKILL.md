@@ -10,7 +10,7 @@ Write the item's design in `develop.md`, following [docs/process.md](../../../do
 
 ## 1. Load the item
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item).
+- [Resolve the item](../../../docs/process.md#resolve-the-item). Read *Resolve the item* before running anything: its board check comes before the claim.
 - Read `project.md`, `item.md`, `discover.md` if it exists, and `define.md`.
 - Check [phase fit](../../../docs/process.md#phase-fit): **S** and **M** don't need develop (an M item's approach lives in define.md), nor does an **investigation** or **initiative** ([sizing](../../../docs/process.md#sizing)); **L** needs an [approved](../../../docs/criteria.md#phase-state) define.
 - If develop is already drafted, it's a [revision](../../../docs/process.md#revision), where steps 2–4 ground and draft, step 5 holds the AC coverage check, split and size check, and step 6 is the update. If the feedback changes a decision or is an architecture question, update or add the decision's record (an architectural one through `/architect` in step 4, which [re-enters](../architect/SKILL.md#re-runs) where the change needs), the Approach and every task it affects, so the doc stays consistent.

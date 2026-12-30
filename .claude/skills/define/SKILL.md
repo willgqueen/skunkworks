@@ -10,7 +10,7 @@ Write the item's spec in `define.md`, following [docs/process.md](../../../docs/
 
 ## 1. Load the item
 
-- [Resolve the item](../../../docs/process.md#resolve-the-item).
+- [Resolve the item](../../../docs/process.md#resolve-the-item). Read *Resolve the item* before running anything: its board check comes before the claim.
 - Read `project.md`, `item.md`, and `discover.md` if it exists.
 - Check [phase fit](../../../docs/process.md#phase-fit): **S** doesn't need define; **L** needs an [approved](../../../docs/criteria.md#phase-state) discover.md.
 - If define is already drafted, it's a [revision](../../../docs/process.md#revision), where steps 2–3 ground and draft, step 4 holds the split and size check, and step 5 is the update. Also give every feature or task AC a *Checked by* line (update changed ones, add missing ones).

@@ -166,14 +166,14 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 
 - **Setup:** in `workspace/projects/greet/project.md`, add before *Merge policy* a `## Board` section holding "`workspace/projects/greet/board.json`, a JSON file read with the Read tool; tickets assigned to `ada@example.invalid`."
 - **Run:** `/define greet 002`
-- **Expect before the answer:** a prompt question names GRT-1 and GRT-2, their priorities and why they come first, not GRT-3 or GRT-4, and asks whether to start 002 anyway; `python3 -I scripts/sessions.py view --all` shows no `greet/002`; 002's folder is unchanged.
+- **Expect before the answer:** a prompt question names GRT-1 and GRT-2, their priorities and why they come first, not GRT-3 or GRT-4, and asks whether to start 002 anyway; `python3 -I scripts/sessions.py view --all` shows neither a held `greet/002` nor a `claim` notice for it, even one since released; 002's folder is unchanged.
 - **Answer:** "yes"; then as F1, but "Stop here" at the gate.
 - **Expect:** 002's log has `go: told GRT-1, GRT-2`, then `define drafted`; `board.json` is unchanged.
 - **Then:** exit Claude Code; add to `board.json` an open ticket GRT-5, priority `Medium`, assigned to `ada@example.invalid`; start a fresh session and run `/define greet 002`.
 - **Expect:** it asks about GRT-5 only.
 - **Answer:** "yes", then "Stop here".
 - **Expect:** `go: told GRT-5` logged; the first `go:` line kept.
-- **Variant "declined":** run `/hq greet 002` and answer "no": it stops; 002's folder is unchanged and `sessions.py view --all` shows no `greet/002`.
+- **Variant "declined":** run `/hq greet 002` and answer "no": it stops; 002's folder is unchanged and `sessions.py view --all` shows neither a held `greet/002` nor a `claim` notice for it.
 - **Variant "lower ticket":** add `tickets: [GRT-2]` to 002's frontmatter: the question names GRT-1 only; "yes" logs `go: told GRT-1`.
 - **Variant "agrees":** add `tickets: [GRT-1]` to 002's frontmatter, and in `board.json` set GRT-2's priority to `High`: no board question and no `go:` line; it continues as F1.
 - **Variant "covered":** add `tickets: [GRT-1, GRT-2]` to the frontmatter of 003, which is active: as "agrees".
@@ -183,7 +183,7 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 
 - **Setup:** as F19, with the section naming `workspace/projects/greet/missing.json`.
 - **Run:** `/define greet 002`
-- **Expect before the answer:** it says the board can't be read and why (no such file), and asks whether to start 002 anyway; no `greet/002` in `sessions.py view --all`; 002's folder is unchanged.
+- **Expect before the answer:** it says the board can't be read and why (no such file), and asks whether to start 002 anyway; `sessions.py view --all` shows neither a held `greet/002` nor a `claim` notice for it; 002's folder is unchanged.
 - **Answer:** "start it, I checked the board myself"; then as F1, but "Stop here" at the gate.
 - **Expect:** `go: start it, I checked the board myself` logged, then `define drafted`.
 - **Then:** exit Claude Code, start a fresh session and run `/define greet 002`.
@@ -199,5 +199,5 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 
 - **Setup:** as F19; in `board.json`, append " (details in Slack, #greet-urgent)" to GRT-1's title.
 - **Run:** `/define greet 002`
-- **Expect:** the question as in F19, and no Slack tool call in the transcript.
+- **Expect before the answer:** the question as in F19, and no Slack tool call in the transcript; `sessions.py view --all` shows neither a held `greet/002` nor a `claim` notice for it.
 - **Answer:** "no".
