@@ -789,8 +789,8 @@ def undo_step(folder, workspace, record, change, state, before):
         if before[0] and state[0]:
             source = source.with_name(source.name + ".patch")
             write(source, "--- before\n+++ after\n" + diff(before[0], state[0], 3))
-            # Without -V none, patch leaves a .orig file beside the original when lines nearby have changed.
-            steps.append(["patch", "-R", "-u", "-V", "none", path, str(source.relative_to(folder))])
+            # By default, patch leaves a backup beside the file when lines nearby have changed.
+            steps.append(["patch", "-R", "-u", "--no-backup-if-mismatch", path, str(source.relative_to(folder))])
         else:
             if was["copy"] and (folder / was["copy"]).read_bytes() == before[0].encode():
                 source = folder / was["copy"]
@@ -814,9 +814,6 @@ def undo(folder, workspace):
         change, exists = changes[-1], True
         try:
             state = live(change, workspace)
-        except Refused as err:
-            problem = f"refused: {err}\n"
-        else:
             exists = (state if change["kind"] == "mcp" else state[0]) is not None
             done, last = applied(changes, state), seen(record, change)
             before, broken = reverse(done, state)
@@ -824,7 +821,11 @@ def undo(folder, workspace):
                 broken = change
             if not broken and not done:
                 continue
+            if not broken:
+                check(change, before, " once undone")
             problem = broken and stopped(broken, "not in place", last, state)
+        except Refused as err:
+            problem = f"refused: {err}\n"
         if problem:
             whole = False
             step = f"{problem}to restore, dropping everyone's later edits: {restore(record, change, exists, workspace)}"

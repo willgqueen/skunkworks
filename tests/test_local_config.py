@@ -1073,6 +1073,22 @@ class Undo(Case):
         self.follow(out)
         self.assertEqual((self.settings.read_text(), self.project_settings.read_text()), (SETTINGS, SETTINGS))
 
+    def test_a_secret_only_the_undo_would_bring_back_gets_restore_steps(self):
+        hook = self.write(".claude/skunkworks/x.py", "token 1\n")
+        self.edited(hook, "token", "count")
+        self.edited(self.settings, '"a"', '"c"')
+        hook.write_text(f"count = '{VALUE}'\n")
+        out = self.stops("undo")
+        copy = self.record()["targets"][str(hook)]["copy"]
+        self.assertIn(f"refused: {hook}: holds text", out)
+        self.assertIn(f"`cp {copy} {hook} && chmod 644 {hook}`", out)
+        self.assertNotIn(VALUE, out)
+        undo = [p.name for p in (self.folder / "local-config/undo").iterdir()]
+        self.assertEqual([name.endswith("-settings.json.patch") for name in undo], [True])
+        self.assertNotIn(VALUE, "".join(p.read_text() for p in self.folder.rglob("*") if p.is_file()))
+        self.follow(out)
+        self.assertEqual((hook.read_text(), self.settings.read_text()), ("token 1\n", SETTINGS))
+
     def test_a_change_no_longer_in_place_gets_restore_steps(self):
         self.edited(self.settings, '"a"', '"c"')
         self.replace(self.settings, '"c"', '"z"')
