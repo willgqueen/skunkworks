@@ -1,0 +1,6 @@
+[
+  {"id": "GRT-1", "title": "Greet names with accents correctly", "status": "Open", "priority": "High", "assignee": "ada@example.invalid", "updated": "{{today}}"},
+  {"id": "GRT-2", "title": "Document the --shout flag", "status": "Open", "priority": "Low", "assignee": "ada@example.invalid", "updated": "{{today}}"},
+  {"id": "GRT-3", "title": "Fix the crash on an empty name", "status": "Done", "priority": "Highest", "assignee": "ada@example.invalid", "updated": "{{today}}"},
+  {"id": "GRT-4", "title": "Publish greet as a package", "status": "Open", "priority": "Highest", "assignee": "grace@example.invalid", "updated": "{{today}}"}
+]

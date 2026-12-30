@@ -151,6 +151,21 @@ class NextActionTable(unittest.TestCase):
         self.assertEqual(board.next_action(meta, parked + [answered]), ("Resume /deliver", "claude"))
         self.assertEqual(board.next_action(meta, parked + [("2026-10-24", "note: x")]), ("which store?", "you"))
 
+    def test_go_line_keeps_next_action(self):
+        self.expect("070", "Apply the answers (/define)", "claude")
+        parked = ("2026-10-23", "waiting on you: which store?")
+        answered = ("2026-10-24", "answered: which store? → A")
+        cases = (("define", ("2026-10-23", "define drafted"), "Apply the answers (/define)"),
+                 ("deliver", ("2026-10-23", "deliver authorized: plan"), "Resume /deliver"))
+        for go in ("go: told ABC-1, ABC-2", "go: start it anyway"):
+            for phase, before, resume in cases:
+                with self.subTest(go=go, phase=phase):
+                    meta = {"status": "active", "phase": phase, "kind": "feature", "size": "M"}
+                    log = [before, parked, ("2026-10-24", go)]
+                    self.assertEqual(board.next_action(meta, log), ("which store?", "you"))
+                    log = [before, parked, answered, ("2026-10-24", go)]
+                    self.assertEqual(board.next_action(meta, log), (resume, "claude"))
+
     def test_grant_waiver_flags_auto_decisions(self):
         meta = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M"}
         log = [("2026-10-23", "deliver authorized: x"), ("2026-10-23", "review: passed @abc1234")]
@@ -1091,6 +1106,45 @@ class Tickets(unittest.TestCase):
         self.assertIn("| 001 | t (ABC-1, ABC-2) | feature | M | define | active | Run /define · children: 0/1 | you |", waiting)
         self.assertIn("| 002 | t (XY-9) | feature | M | define | active | Run /define | you |", waiting)
         self.assertIn("| 003 | t | feature | M | define | active | Run /define | you |", waiting)
+
+
+class Covered(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name) / "workspace"
+        (self.workspace / "projects/p").mkdir(parents=True)
+
+    def item(self, n, tickets, status="active", log="created", folder="projects/p/items"):
+        path = self.workspace / folder / f"{n}-x"
+        path.mkdir(parents=True)
+        (path / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: define\n'
+                                      f'size: M\ntickets: {tickets}\n---\n\n## Log\n- 2026-12-01: {log}\n')
+
+    def covered(self, project="p"):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["board.py", "--workspace", str(self.workspace), "--covered", project]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = board.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_tickets_of_active_blocked_and_waiting_items_once_in_board_order(self):
+        self.item("001", "[ABC-3, ABC-1]")
+        self.item("002", "[ABC-2, ABC-1]", status="proposed", log="waiting on you: which store?")
+        self.item("003", "[ABC-4]", status="blocked", log="blocked: tests fail")
+        self.item("004", "[]")
+        self.assertEqual(self.covered(), (0, "ABC-4\nABC-2\nABC-1\nABC-3\n", ""))
+
+    def test_other_items_cover_nothing(self):
+        self.item("001", "[ABC-1]", status="proposed")
+        self.item("002", "[ABC-2]", status="done")
+        self.item("003", "[ABC-3]", status="dropped")
+        self.item("004", "[ABC-4]", folder="archive/p")
+        self.item("005", "[ABC-5]", folder="projects/q/items")
+        self.assertEqual(self.covered(), (0, "", ""))
+
+    def test_unknown_project(self):
+        self.assertEqual(self.covered("nope"), (1, "", "board.py: no project nope\n"))
 
 
 class DeliverPlan(unittest.TestCase):

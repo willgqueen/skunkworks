@@ -1,3 +1,4 @@
+import datetime
 import importlib
 import json
 import os
@@ -98,6 +99,15 @@ class Sandbox(unittest.TestCase):
                                                 check=True).stdout
         self.assertTrue(policy("greet").startswith("mode: custom · gate: manual · merge: manual"))
         self.assertTrue(policy("pilot").startswith("mode: autonomous · gate: auto · merge: auto"))
+
+    def test_seeded_ticket_board(self):
+        greet = self.seeded / "skunkworks/workspace/projects/greet"
+        text = (greet / "board.json").read_text()
+        self.assertNotIn("{{", text)
+        for ticket in json.loads(text):
+            self.assertLessEqual({"id", "title", "status", "priority", "assignee"}, set(ticket))
+            datetime.date.fromisoformat(ticket["updated"])
+        self.assertNotIn("## Board", (greet / "project.md").read_text())
 
     def test_refuses_non_empty_dest(self):
         with self.assertRaises(SystemExit):

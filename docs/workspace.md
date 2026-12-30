@@ -144,6 +144,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `host change approved: <what> at <where> via <how>` / `host change approved: change <n>: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks); the second for each listed change of a local-config item, `<n>` its number in `local-config/changes.json` |
 | `handoff: instruction not applied: <quote>` | discover, define, develop, deliver, architect, under a grant or mode `autonomous`, for each standing instruction in a handoff taken at the [claim](process.md#resolve-the-item); the next hand-off lists it under *Pending with the user* |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec`, `fill` or `restart` |
+| `go: told <tickets>` / `go: <words>` | discover, define, develop, deliver, architect, and hq for several items at once, when the user starts an item anyway at the [board check](process.md#board-check): the tickets they were told about, or their words when the board can't be read; never changes the next action |
 | `ledger: <note>` | anyone: an optional note for the change ledger, which leaves out a local-config item's |
 | `done` | deliver |
 

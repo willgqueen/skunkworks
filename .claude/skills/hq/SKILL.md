@@ -166,6 +166,7 @@ When the user explicitly asks to skip a gate ("skip to deliver", "waive develop"
 ## Several items at once
 
 When the user asks to advance several items, gather context for the ones waiting on `claude` in parallel:
+- first run each item's [board check](../../../docs/process.md#board-check), since research starts work on it, and leave out any the user declines
 - give each item's research to `researcher` or Explore agents in the background, within the [parallel cap and fan-out rule](../../../docs/criteria.md#agents-and-parallelism), applying the model policy; brief each researcher in the [outline](../../../docs/agents.md#brief-outline), its *Report format* asking for the [envelope](../../../docs/agents.md#report-envelope), and record the wave per [Recording a fan-out step](../../../docs/agents.md#recording-a-fan-out-step), scoped to its item, with `--phase` the item's `phase`
 - then run each item's phase skill in the main session, one at a time, passing along what the research found
 

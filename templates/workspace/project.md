@@ -15,6 +15,9 @@
 ## Layout
 <!-- Top-level directories and what lives in each. -->
 
+## Board
+<!-- The ticket board checked before an item starts (docs/process.md#board-check): which board, how to read it (tool or file), whose tickets, a dedicated Slack channel if there is one, and the priority order if the board's values don't make it obvious. Empty: no check. -->
+
 ## Mode
 supervised
 Autonomy allowed: no

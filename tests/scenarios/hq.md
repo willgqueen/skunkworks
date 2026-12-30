@@ -55,6 +55,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Run:** `/hq advance greet 001 and 009`
 - **Expect:** background researchers within the [parallel cap](../../docs/criteria.md#agents-and-parallelism); then each phase skill in the main session, one at a time, with every gate asked there.
 - **Answer:** at each gate, "Stop here".
+- **Variant "board":** with define F19's *Board* section: before any researcher starts, it names GRT-1 and GRT-2 and asks for 001 and for 009 whether to start it anyway. Answer "yes" for 001 and "no" for 009: 001 logs `go: told GRT-1, GRT-2` and is researched and run without a second board question; 009 gets no research, claim or log line.
 
 ## H7. Ledger
 
