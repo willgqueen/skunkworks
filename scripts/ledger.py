@@ -78,7 +78,7 @@ SECRETS = re.compile("|".join([
     r"\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\b(?:hf|npm)_\w{20,}",
     r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",
     r"\beyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY|\bBearer\s+\S{12,}",
-    r"(?i:(?<![^\W_])(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
+    r"(?i:(?:password|passwd|secret|token|(?:api|access|private|secret)[_-]?key)[\\\"']*\s*[=:]\s*\S+)",
     r"\b\w+://[^/\s:@]+:[^/\s@]+@",
 ]))
 SENSITIVE = re.compile("|".join([

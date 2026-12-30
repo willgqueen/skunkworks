@@ -74,6 +74,8 @@ SECRET_TEXT = "holds text that looks like a secret"
 ENV_KEY = re.compile(r"""(?<![\w.-])(["']?)(?:env|headers)\1[ \t]*:""", re.I)
 DIFF_KEY = "; expected (-), actual (+):"
 EMPTY_YAML = re.compile(r"""(?:\{\s*\}|\[\s*\]|null|~|""|'')\s*(?:$|[,}\]])""")
+# Inside a flow mapping, a key's value can be on the next line at any indent.
+AFTER_EMPTY = re.compile(r"""$|[,}\]]|-(?:\s|$)|(?:"[^"]*"\s*|'[^']*'\s*|[^{\[&*!"'].*?):(?:\s|$)""")
 
 
 class Refused(Exception):
@@ -177,8 +179,9 @@ def frontmatter_secret(text):
             value = re.sub(r"(?:^|\s)#.*", "", line[m.end():]).strip()
             if not value:
                 nested = next((l for l in lines[i + 1:] if l.strip() and not l.lstrip().startswith("#")), "")
-                indent = len(nested) - len(nested.lstrip())
-                if indent < m.start() or indent == m.start() and not nested.lstrip().startswith("-"):
+                start = nested.lstrip()
+                indent = len(nested) - len(start)
+                if (indent < m.start() or indent == m.start() and not start.startswith("-")) and AFTER_EMPTY.match(start):
                     continue
             elif EMPTY_YAML.match(value):
                 continue

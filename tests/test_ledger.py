@@ -116,6 +116,31 @@ class Ledger(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(ledger.SENSITIVE.search(line))
 
+    def test_each_secret_pattern(self):
+        # Made up, and joined at run time so secret scanners stay quiet.
+        run = "x7" * 20
+        for prefix, rest in (*((p, run) for p in ("sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+                                                  "github_pat_", "glpat-", "hf_", "npm_", "AIza", "Bearer ")),
+                             *((f"xox{c}-", run) for c in "abprs"), ("AKIA", "X7" * 8), ("eyJ", f"{run}.{run}.{run}"),
+                             ("-----BEGIN ", "PRIVATE KEY-----"), ("-----BEGIN OPENSSH ", "PRIVATE KEY-----"),
+                             ("postgres://me", ":pw@db.example/x")):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(ledger.SECRETS.search(prefix + rest))
+        for key in ("password", "passwd", "secret", "token", "api_key", "api-key", "apikey", "access_key", "private_key",
+                    "client_secret", "SECRET_KEY", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "authToken", "clientSecret",
+                    "apiKey", "privateKey"):
+            for form in ("{}=x", "{} = x", "{}: x", '{{"{}": "x"}}', "{{'{}': 'x'}}", '"{{\\"{}\\": \\"x\\"}}"'):
+                with self.subTest(key=key, form=form):
+                    self.assertTrue(ledger.SECRETS.search(form.format(key)))
+
+    def test_ordinary_text_is_not_a_secret(self):
+        for line in ("max_tokens: 5", '"max_tokens": 5', "tokens = 3", "tokenizer = x", "secretary: Bob", "monkey = 1",
+                     "keyboard: us", "primary_key = id", "sort_key=name", "key: x", "apiKeyHelper: x", "secrets: inherit",
+                     "rotate the token", "the `token` field: a string", "https://db.example:5432/x", "Bearer auth",
+                     "PRIVATE KEY", "task-runner-with-a-long-name", "see https://a.example/@me"):
+            with self.subTest(line=line):
+                self.assertIsNone(ledger.SECRETS.search(line))
+
     def test_heading_shows_repos(self):
         self.assertIn("· api, web · 041 Bootstrap item", ledger.render(list(self.items.values())))
 

@@ -218,6 +218,13 @@ class Paths(Case):
     def test_a_path_holding_a_secret_is_not_printed(self):
         self.assert_refused(self.plan("create", f"~/.claude/agents/{TOKEN}.md", new="x"), "the path")
 
+    def test_a_path_with_unprintable_characters_is_not_printed(self):
+        for path in ("~/.claude/agents/a\nb.md", "~/.claude/agents/a\u202eb.md"):
+            with self.subTest(path=path):
+                result = self.plan("create", path, new="x")
+                self.assert_refused(result, "the path: holds unprintable characters")
+                self.assertNotIn(path, result[2])
+
     def test_only_regular_utf8_files_are_read(self):
         (self.home / ".claude/agents/folder").mkdir(parents=True)
         (self.home / ".claude/agents/binary").write_bytes(b"\xff\xfe")
@@ -271,6 +278,23 @@ class Secrets(Case):
         agent = self.write(".claude/agents/x.md", "---\nname: a\nmcp:\n  - env:\n    command: x\nheaders: {}  # none\n---\n"
                                                   "env: in the body\n")
         self.planned("edit", agent, old="name: a", new="name: b")
+
+    def test_a_flow_value_on_the_line_after_env_counts_at_any_indent(self):
+        for value in ("{K: %s}}", "{\n  K: %s}}", "&a {K: %s}}", "!!map {K: %s}}", '"K: %s"}', "[K=%s]}", "%s}"):
+            for before in ("mcp: {command: x, env:", "mcp: {\n      env:", 'mcp: {command: x, "headers": # c\n # c'):
+                with self.subTest(before=before, value=value):
+                    text = f"---\nname: a\n{before}\n  {value % VALUE}\n---\n"
+                    path = self.write(".claude/agents/x.md", text)
+                    self.assert_refused(self.plan("edit", path, old="name: a", new="name: b"), path, "`env` or `headers`")
+
+    def test_an_empty_env_is_accepted_whatever_follows_it(self):
+        for block in ("env:\nmodel: x", 'env:\n"my key": x', "env:\n'k': x", "mcp:\n  gh:\n    env:\n  web:\n    a: b",
+                      "mcp:\n  - gh:\n      env:\n  - web", "mcp:\n  - gh:\n      env:\n  # c\nmodel: x", "env:",
+                      "mcp: {\n  env:\n}", "mcp: {\n  env:\n  , a: b}"):
+            with self.subTest(block=block):
+                path = self.write(".claude/agents/x.md", f"---\nname: a\n{block}\n---\nBody\n")
+                self.planned("edit", path, old="name: a", new="name: b")
+                shutil.rmtree(self.folder / "local-config")
 
 
 class Mcp(Case):
@@ -622,6 +646,19 @@ class Begin(Case):
         self.assertIn(f"{self.settings}: holds text that looks like a secret", err)
         self.assertNotIn(VALUE, err)
         self.assertEqual(self.saved(), [])
+
+    def test_a_file_since_replaced_by_a_link_to_a_key_file_is_refused(self):
+        path = self.write(".claude/skunkworks/x.txt", "a\n")
+        self.planned("edit", path, old="a", new="b")
+        self.approve(1)
+        path.unlink()
+        path.symlink_to(self.write("keys/site.pem", f"a\n{VALUE}\n"))
+        code, out, err = self.run_script("begin", "1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(f"{path}: named like a credential file", err)
+        self.assertNotIn(VALUE, err)
+        self.assertNotIn(VALUE, "".join(p.read_text() for p in self.folder.rglob("*") if p.is_file()))
+        self.assertEqual(self.record()["changes"][0]["state"], "planned")
 
     def test_one_change_to_a_file_at_a_time(self):
         self.begun("edit", self.settings, old='"a"', new='"c"')
@@ -1149,6 +1186,56 @@ class Undo(Case):
         self.assertFalse((self.folder / "local-config/undo").exists())
         self.follow(out)
         self.assertEqual(self.settings.read_text(), SETTINGS)
+
+    def test_a_created_file_edited_since_is_removed_to_restore(self):
+        path = self.home / ".claude/agents/my new.md"
+        path.parent.mkdir()
+        n = self.begun("create", path, new="x\n")
+        path.write_text("x\n")
+        self.ok("end", n)
+        path.write_text("theirs\n")
+        out = self.stops("undo")
+        self.assertIn(f"\nbefore the item: no such file\nstopped: change {n} at ", out)
+        self.assertIn(f"edits: `rm '{path}'`\n", out)
+        self.follow(out)
+        self.assertFalse(path.exists())
+
+    def test_a_target_gone_since_is_restored_only_if_the_item_did_not_add_it(self):
+        entry = {"command": "a"}
+        new = self.home / ".claude/agents/new.md"
+        new.parent.mkdir()
+        n = self.begun("create", new, new="x\n")
+        new.write_text("x\n")
+        self.ok("end", n)
+        self.edited(self.settings, '"a"', '"c"')
+        n = self.begun("mcp", name="gh", scope="user", before=None, after=entry)
+        self.write(".claude.json", json.dumps({"mcpServers": {"gh": entry}}))
+        self.ok("end", n)
+        for path in (new, self.settings, self.home / ".claude.json"):
+            path.unlink()
+        out = self.stops("undo")
+        copy = self.record()["targets"][str(self.settings)]["copy"]
+        self.assertEqual(re.findall(r"^to restore.*edits: (.*)$", out, re.M), [
+            "nothing to do, it's gone", f"`cp {copy} {self.settings} && chmod 644 {self.settings}`",
+            "nothing to do, it's gone"])
+        self.follow(out)
+        self.assertEqual(self.settings.read_text(), SETTINGS)
+        self.assertFalse(new.exists())
+
+    def test_a_server_changed_since_gets_the_commands_that_restore_its_entry(self):
+        a, b, theirs = {"command": "a"}, {"command": "b"}, {"command": "z"}
+        remove, add = "claude mcp remove --scope user gh", "claude mcp add-json --scope user gh '{\"command\": \"a\"}'"
+        for before, now, expected in ((None, theirs, remove), (a, theirs, f"{remove} && {add}"), (a, None, add)):
+            with self.subTest(before=before, now=now):
+                def live(entry):
+                    self.write(".claude.json", json.dumps({"mcpServers": {"gh": entry} if entry else {}}))
+                live(before)
+                n = self.begun("mcp", name="gh", scope="user", before=before, after=b)
+                live(b)
+                self.ok("end", n)
+                live(now)
+                self.assertIn(f"to restore, dropping everyone's later edits: `{expected}`\n", self.stops("undo"))
+                shutil.rmtree(self.folder / "local-config")
 
     def test_everything_written_is_private(self):
         self.edited(self.settings, '"a"', '"c"')
