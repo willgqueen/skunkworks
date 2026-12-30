@@ -11,7 +11,8 @@ DEST (absent or empty; default: a new temp folder) gets:
 
 --seed fills the workspace from tests/fixtures/sandbox-workspace/: a `greet`
 project for target, a `pilot` project in autonomous mode with no repo, items in
-the states the scenarios start from, and an inbox.
+the states the scenarios start from, an inbox, and a ticket board file for greet
+that no project.md names.
 
 Start the test session with: cd DEST/skunkworks && claude
 """
@@ -72,7 +73,7 @@ def seed(dest):
     workspace = dest / "skunkworks/workspace"
     values = {"{{today}}": datetime.date.today().isoformat(), "{{target}}": str(dest / "target"),
               "{{skunkworks}}": str(dest / "skunkworks")}
-    for src in SEED.rglob("*.md"):
+    for src in (*SEED.rglob("*.md"), *SEED.rglob("*.json")):
         text = src.read_text()
         for key, value in values.items():
             text = text.replace(key, value)

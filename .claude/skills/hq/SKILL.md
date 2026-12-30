@@ -166,6 +166,7 @@ When the user explicitly asks to skip a gate ("skip to deliver", "waive develop"
 ## Several items at once
 
 When the user asks to advance several items, gather context for the ones waiting on `claude` in parallel:
+- first run each item's [board check](../../../docs/process.md#board-check), since research starts work on it: on a yes, claim the item ([Resolve the item](../../../docs/process.md#resolve-the-item)) and log its `go:` line before its research; on a no, leave it out
 - give each item's research to `researcher` or Explore agents in the background, within the [parallel cap and fan-out rule](../../../docs/criteria.md#agents-and-parallelism), applying the model policy; brief each researcher in the [outline](../../../docs/agents.md#brief-outline), its *Report format* asking for the [envelope](../../../docs/agents.md#report-envelope), and record the wave per [Recording a fan-out step](../../../docs/agents.md#recording-a-fan-out-step), scoped to its item, with `--phase` the item's `phase`
 - then run each item's phase skill in the main session, one at a time, passing along what the research found
 
@@ -174,5 +175,5 @@ Drafting phase docs and every gate stay in the main session, because the phase s
 ## Never
 
 - Take an outward action (commit, push, PR, merge) except through deliver and its per-item approval; the one other merge is `/review`'s [owner hand-PR case](../../../docs/criteria.md#merge-rule).
-- Change an item's state except through the phase skills, new-item, a waiver the user gave, `tidy backlog`'s approved changes, a grant run's backlog start, a slot's escalation or claim take-over park, or an `answered:` line.
+- Change an item's state except through the phase skills, new-item, a waiver the user gave, `tidy backlog`'s approved changes, a grant run's backlog start, a slot's escalation or claim take-over park, a board check's `go:` line, or an `answered:` line.
 - Restate a rule from process.md or criteria.md. Link to it.

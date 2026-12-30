@@ -73,7 +73,7 @@ The `item.md` frontmatter is defined by [templates/workspace/item.md](../templat
 
 An item can link to tickets in an external tracker:
 
-- **Ticket ids:** item.md's `tickets: [ABC-1, ABC-2]`. An id is letters, digits, `.`, `-` and `_`. `#` is excluded because ` #` starts a frontmatter comment, and `/` because it's reserved for a cross-project `<project>/<id>` form, so GitHub's `#12` is written `GH-12`. The board shows the ids and reports bad ones as problems.
+- **Ticket ids:** item.md's `tickets: [ABC-1, ABC-2]`. An id is letters, digits, `.`, `-` and `_`. `#` is excluded because ` #` starts a frontmatter comment, and `/` because it's reserved for a cross-project `<project>/<id>` form, so GitHub's `#12` is written `GH-12`. The board shows the ids and reports bad ones as problems. While the item is active or waiting on you, they also mark those tickets as covered at the [board check](process.md#board-check).
 - **Story ids:** a deliver.md task line can end with `(story: <id>)`. Ticking keeps it; commits and the changelog leave it out.
 - **Ticket levels:** by default an `initiative` maps to an epic, a `feature` to a story, a `task` to a task or sub-task, and an `investigation` to a spike. A `## Ticket hierarchy` section in project.md overrides this.
 - **Opt-in:** `- PR ticket line: yes` in *Ticket hierarchy* lets [deliver](../.claude/skills/deliver/SKILL.md) put the ids on the PR's `Ticket:` line, and in commit subjects when the repo requires them.
@@ -144,6 +144,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `host change approved: <what> at <where> via <how>` / `host change approved: change <n>: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks); the second for each listed change of a local-config item, `<n>` its number in `local-config/changes.json` |
 | `handoff: instruction not applied: <quote>` | discover, define, develop, deliver, architect, under a grant or mode `autonomous`, for each standing instruction in a handoff taken at the [claim](process.md#resolve-the-item); the next hand-off lists it under *Pending with the user* |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec`, `fill` or `restart` |
+| `go: told <tickets>` / `go: <words>` | discover, define, develop, deliver, architect, and hq for several items at once, when the user starts an item anyway at the [board check](process.md#board-check): the tickets they were told about, or their words when the board can't be read; never changes the next action |
 | `ledger: <note>` | anyone: an optional note for the change ledger, which leaves out a local-config item's |
 | `done` | deliver |
 
