@@ -37,6 +37,7 @@ Strict, multi-agent code review against the [rubric](review-rubric.md).
 | **Use when** | Deliver calls it before merge; or run it on any PR or diff |
 | **Arguments** | none (the working tree), `--all [repo]` (whole codebase), `<PR>`, `<base>...<head> [repo]`, or `<project> <item>` |
 | **On a PR** | Posts the findings as one PR comment per round (leak-checked) and, where the [merge rule](criteria.md#merge-rule) needs it, the `skunkworks/review` status at the head. Merges the owner's hand PRs as the [merge rule](criteria.md#merge-rule) allows; PRs an item delivers are left to its deliver |
+| **On a [local-config item](criteria.md#building-blocks)** | Reviews each changed file before and after the item's changes, from the copies `scripts/local_config.py review` writes; posts nothing |
 
 ## split
 
@@ -130,13 +131,13 @@ Answers one architecture question with options, a weighted matrix and a sourced 
 
 ## deliver
 
-The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off) (when hq's grant run called it, hq does at the run's stop). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't; when that fast-forward of skunkworks changes a file Claude Code loads at start-up, it posts a restart notice to every session. Resumable.
+The Deliver phase: builds, verifies, publishes and closes, then [hands off](process.md#hand-off) (when hq's grant run called it, hq does at the run's stop). At close it fast-forwards your checkout to the merged default branch when that checkout is on it and clean, and otherwise says why it didn't; when that fast-forward of skunkworks changes a file Claude Code loads at start-up, it posts a restart notice to every session. A [local-config item](criteria.md#building-blocks) has no repo: deliver applies its changes in place, has them reviewed, and closes it with the undo steps in *Outcome*. Resumable.
 
 | | |
 |---|---|
 | **Use when** | An item is ready (see [readiness](criteria.md#phase-state)), or to resume one that's waiting |
 | **Arguments** | `<project> <item>` (hq's grant-run calls end with `(from /hq run)`) |
 | **Calls** | review, new-item |
-| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks); see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`; a refused merge (changed base included) is logged `waiting on you: merge refused: <reason>`. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
+| **Gate** | One approval for the whole item, covering its outward actions but never a [host change](criteria.md#building-blocks), except a [local-config item](criteria.md#building-blocks)'s listed changes, which that one approval, always asked at once, covers; see [gate policy](criteria.md#gate-policy). Merging follows the [merge rule](criteria.md#merge-rule), logged `merged <sha> (autonomous)`; a refused merge (changed base included) is logged `waiting on you: merge refused: <reason>`. At the [review round cap](criteria.md#agents-and-parallelism), a `failed` review stops for you instead of starting fixes. Destructive or hard-to-reverse operations always stop and ask |
 
 The full log vocabulary is in [workspace.md](workspace.md#log-vocabulary).

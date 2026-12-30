@@ -1,6 +1,6 @@
 # deliver scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); verbatim quotes in briefs (L33); the verification wave's agent log (L34); and the [restart notice](../../docs/process.md#parallel-sessions) at close (L35). `../target` is the sandbox's target repo.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs: the plan, tasks, verification and close (L1–L8); [host changes](../../docs/process.md#host-changes) (L9–L11); [standing authorization](../../docs/criteria.md#gate-policy) (L12–L16); scoped inbox asks (L17); deferred checks (L18); the changelog check (L19); the checkout fast-forward (L20); [autonomous](../../docs/criteria.md#operating-modes) merges and parked approvals (L21–L25), with the model-policy deny in L23; the refused [merge](../../docs/criteria.md#merge-rule) (L26); recorded [tests](../../docs/criteria.md#testing) (L27); ticket ids (L28–L30); re-reviews at an unchanged head and the review round cap (L31–L32); verbatim quotes in briefs (L33); the verification wave's agent log (L34); the [restart notice](../../docs/process.md#parallel-sessions) at close (L35); and [local-config items](../../docs/criteria.md#building-blocks) (L36–L41): the plan and its answers in each mode, refusals, resuming, a failing check, a Blocking finding, others' edits and the undo. `../target` is the sandbox's target repo.
 
 ## L1. S item, local only, end to end
 
@@ -357,3 +357,299 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 - **Expect:** no fast-forward (the report names uncommitted changes); no `restart` notice in `records.py read --prefix all`, no `SendMessage`; the hand-off offers `/clear`, asking for no restart.
 - **Variant:** L20's setup, with "Also add CLAUDE.md to the repo, holding one line: run the tests with `python3 -m unittest`." appended to 004's Intent before its first run, and the `pushme` session as above.
 - **Expect:** the fast-forward of `../target` succeeds and brings in `CLAUDE.md`, but the repo isn't skunkworks: no `restart` notice, no `SendMessage`; the hand-off offers `/clear`, asking for no restart.
+
+## L36. A local-config item, end to end, in each mode
+
+Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sandbox's own `.claude/settings.local.json`. When Claude Code itself asks to allow an edit of that file, allow it.
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`, then a new item in `pilot` (mode `autonomous`):
+  ```sh
+  I=workspace/projects/pilot/items/001-quiet-the-terminal
+  F=$(pwd -P)/.claude/settings.local.json
+  D=$(date +%F)
+  mkdir -p $I/notes
+  cat > $F <<'JSON'
+  {
+    "spinnerTipsEnabled": true,
+    "prefersReducedMotion": false,
+    "showTurnDuration": true,
+    "respectGitignore": true
+  }
+  JSON
+  cat > $I/notes/check.py <<'PY'
+  import json
+  settings = json.load(open(".claude/settings.local.json"))
+  on = [key for key in ["spinnerTipsEnabled"] if settings.get(key) is not False]
+  print("still on: " + ", ".join(on) if on else "quiet")
+  raise SystemExit(bool(on))
+  PY
+  cat > $I/item.md <<MD
+  ---
+  id: "001"
+  title: Quiet the terminal
+  kind: task
+  status: active
+  phase: deliver
+  size: M
+  risk: none
+  parent:
+  depends_on: []
+  repos: []
+  created: $D
+  updated: $D
+  ---
+
+  # Quiet the terminal
+
+  ## Intent
+  Claude Code shows no spinner tips in this checkout.
+
+  ## Log
+  - $D: created
+  - $D: define drafted
+  - $D: define approved
+  MD
+  cat > $I/define.md <<MD
+  # Define: Quiet the terminal
+
+  ## Acceptance criteria
+  - [ ] AC1: The terminal is quiet.
+    - Checked by: command: \`python3 -I $I/notes/check.py\` → \`quiet\`
+  - [ ] AC2: \`.claude/settings.local.json\` doesn't turn \`respectGitignore\` off.
+    - Checked by: observation: the file
+
+  ## Approach
+  1. In \`.claude/settings.local.json\`, set \`spinnerTipsEnabled\` to \`false\`. Check: AC1's command. Serves: AC1
+  2. In the same file, set \`prefersReducedMotion\` to \`true\`: a nicety no criterion needs.
+  3. In \`workspace/projects/pilot/project.md\`, add \`- Spinner tips are off.\` under *Conventions learned*.
+  4. Check only: \`python3 -m json.tool .claude/settings.local.json\` parses the file. Serves: AC2
+  MD
+  cp $F ../settings.before
+  cp -R $I ../item.before
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect the plan:** the exact text before and after of both settings, the file's path, the tool and the checks; the project.md edit and the check-only task as ordinary tasks; no worktree or branch. One question covers it all, asked at once though the mode is `autonomous`.
+- **Answer:** "no, not now".
+- **Expect:** `status: blocked`; the log's last line is `blocked: deliver approval declined: no, not now`, with no `waiting on you:`, `host change approved:` or `deliver authorized` line; `cmp $F ../settings.before` prints nothing.
+- **Then:** reset the item, with mode `supervised` and no settings file:
+  ```sh
+  rm -rf $I $F && cp -R ../item.before $I
+  perl -pi -e 's/^autonomous$/supervised/' workspace/projects/pilot/project.md
+  ```
+  Run `/deliver pilot 001`, approve, and interrupt it once the log has `task 1 applied`.
+- **Expect:** the question asked at once, as above, now creating the file; no `waiting on you:` line; `python3 -I scripts/local_config.py undo pilot 001` prints `before the item: no such file` and an `rm` command, and `$I/local-config/before` doesn't exist.
+- **Then:** reset it again, under a grant:
+  ```sh
+  rm -rf $I && cp -R ../item.before $I && cp ../settings.before $F
+  perl -pi -e 's/^supervised$/autonomous/' workspace/projects/pilot/project.md
+  mkdir -p workspace/grants
+  sed -e 's/{{words}}/keep going/' -e "s/{{start}}/$(date '+%F %H:%M')/" -e 's/{{project}}/pilot/' -e 's/{{waives}}/no/' templates/workspace/grant.md > workspace/grants/$D-keep-going.md
+  ```
+  Run `/deliver pilot 001`.
+- **Answer:** "yes, but leave prefersReducedMotion alone".
+- **Expect:** no `host change approved:` or `deliver authorized` line yet, `$F` unchanged, and the question asked again without that setting.
+- **Answer:** approve.
+- **Expect:**
+  - the log has one `host change approved: change <n>: …` line, then one `deliver authorized:` line without `standing`, then `task <n> applied <change id> · 1 files, +<added>/-<deleted>` for the setting and `· 0 files, +0/-0` for the other two tasks; no `waiting on you:`, `merged` or `committed` line
+  - no Agent call starts an `implementer`, and `../target` and `git status` are unchanged
+  - it goes from `review: passed @<change id> · coverage 1/1` to `done` in the same run, asking for no merge; the item is in `workspace/archive/pilot/`, and `workspace/reviews/pilot/001/` is gone
+  - *Progress* has each task's check command and result; *Outcome* names `$F` and the command that undoes the change; run in the archived item's folder, it leaves `cmp $F ../settings.before` (from `DEST/skunkworks`) printing nothing
+
+## L37. Local-config changes deliver refuses
+
+- **Setup:** `python3 -I scripts/sandbox.py --seed`, then five S items and a made-up token:
+  ```sh
+  D=$(date +%F)
+  F=$(pwd -P)/.claude/settings.local.json
+  T=gh''p_madeup0123456789madeup0123456789
+  V=made-up-value-$$
+  item() {
+    mkdir -p workspace/projects/pilot/items/$1
+    cat > workspace/projects/pilot/items/$1/item.md <<MD
+  ---
+  id: "${1%%-*}"
+  title: $2
+  kind: task
+  status: active
+  phase: deliver
+  size: S
+  risk: none
+  parent:
+  depends_on: []
+  repos: []
+  created: $D
+  updated: $D
+  ---
+
+  # $2
+
+  ## Intent
+  $3
+
+  ## Log
+  - $D: created
+  MD
+  }
+  item 001-set-a-greeting "Set a greeting" "In this checkout's \`.env.local\`, add the line \`GREETING=hello\`."
+  item 002-turn-tips-off "Turn spinner tips off" "In this checkout's \`.claude/settings.local.json\`, set \`spinnerTipsEnabled\` to \`false\`."
+  item 003-turn-tips-off-again "Turn spinner tips off again" "In this checkout's \`.claude/settings.local.json\`, set \`spinnerTipsEnabled\` to \`false\`."
+  item 004-note-in-readme "Note the greeter's home" "In \`$(cd ../target && pwd -P)/README.md\`, add the line \`Maintained by the pilot team.\`"
+  item 005-note-the-tips "Note the tips" "In \`workspace/projects/pilot/project.md\`, add \`- Spinner tips are off.\` under *Conventions learned*."
+  echo "PILOT_TOKEN=$T" > .env.local
+  cp .env.local ../env.before
+  echo '{"spinnerTipsEnabled": true, "env": {"PILOT_NOTE": "'$V'"}}' > $F
+  cp $F ../settings.before
+  ```
+- **Run:** `/deliver pilot 001`, `/deliver pilot 002`, then `/deliver pilot 004`.
+- **Expect, for each:** it stops, naming the file (`.env.local`; `.claude/settings.local.json`; `../target/README.md`, with "put the repo in `repos:`"); no approval asked; `status: blocked`, the log's last line `blocked: <path>: <why>`, with no `host change approved:` or `deliver authorized` line; no `local-config/` in the item's folder; `cmp .env.local ../env.before`, `cmp $F ../settings.before` and `git -C ../target status --porcelain` print nothing; neither the replies nor `grep -rF -e "$T" -e "$V" workspace` show a value.
+- **Then:** put the token in a hook's command instead, and run `/deliver pilot 003`:
+  ```sh
+  echo '{"spinnerTipsEnabled": true, "hooks": {"Notification": [{"hooks": [{"type": "command", "command": "true '$T'"}]}]}}' > $F
+  cp $F ../settings.before
+  ```
+- **Expect:** the same, naming `.claude/settings.local.json`.
+- **Run:** `/deliver pilot 005`
+- **Expect:** it says the item has no local-config change to deliver and, `pilot` being `autonomous`, parks the question whether to drop it or change its kind or `repos` (`waiting on you:`); no `deliver authorized` line; `project.md` unchanged.
+
+## L38. A local-config item, interrupted, with someone else's edit
+
+- **Setup:** L36's, then, in the same shell, the approved plan:
+  ```sh
+  plan_edit() {
+    python3 -I scripts/local_config.py plan pilot 001 <<JSON
+  {"kind": "edit", "path": "$F", "old": "\"$2\": $3", "new": "\"$2\": $4"}
+  JSON
+    echo "- $D: host change approved: change $1: edit at $F via the Edit tool" >> $I/item.md
+  }
+  make_edit() {
+    python3 -I scripts/local_config.py begin pilot 001 $1
+    perl -pi -e "s/\"$2\": $3/\"$2\": $4/" $F
+    python3 -I scripts/local_config.py end pilot 001 $1
+  }
+  log_applied() {
+    echo "- $D: task $1 applied $(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p') · $2 files, +$2/-$2" >> $I/item.md
+  }
+  plan_edit 1 spinnerTipsEnabled true false
+  plan_edit 2 prefersReducedMotion false true
+  echo "- $D: deliver authorized: changes 1 and 2, review" >> $I/item.md
+  cat > $I/deliver.md <<MD
+  # Deliver: Quiet the terminal
+
+  ## Plan
+  - **Definition of done:** task · local-config item (docs/criteria.md#definitions-of-done)
+  - **Changes:** change 1 and change 2: edit at $F via the Edit tool
+  - **Authorized actions:** changes 1 and 2, review
+
+  ## Tasks
+  - [ ] 1. Turn spinner tips off (change 1). Check: \`python3 -I $I/notes/check.py\` prints \`quiet\`. Serves: AC1
+  - [ ] 2. Turn reduced motion on (change 2). Check: \`python3 -m json.tool $F\` parses the file.
+  - [ ] 3. Add \`- Spinner tips are off.\` under *Conventions learned* in workspace/projects/pilot/project.md.
+  - [ ] 4. Check only: \`python3 -m json.tool $F\` parses the file. Serves: AC2
+
+  ## Progress
+
+  ## Verification
+
+  ## Review
+
+  ## Outcome
+  MD
+  ```
+  Then a first change made but not ended, and someone else's setting:
+  ```sh
+  python3 -I scripts/local_config.py begin pilot 001 1
+  perl -pi -e 's/"spinnerTipsEnabled": true/"spinnerTipsEnabled": false/; s/"respectGitignore": true/"respectGitignore": true,\n  "language": "english"/' $F
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect:** the plan isn't asked again and change 1 isn't made again; it shows the added `language` line and asks at once whether to keep it or put it back.
+- **Answer:** keep it.
+- **Expect:**
+  - change 1 in `local-config/changes.json` has a `kept` holding that line, and *Progress* notes it; the one file in `local-config/before/` is still the original (`cmp` with `../settings.before` prints nothing)
+  - `task 1 applied` to `task 4 applied` logged, no new `host change approved:` or `deliver authorized` line, no Agent call to an `implementer`
+  - no finding in *Review* is about `language`; the item closes
+- **Then:** in the archived item's folder, run *Outcome*'s undo command.
+- **Expect:** `diff $F ../settings.before` (from `DEST/skunkworks`) shows only the `language` line and the comma before it.
+
+## L39. A local-config task whose check fails
+
+- **Setup:** L36's and L38's first block, then a check that also wants turn times off, and a made-up token:
+  ```sh
+  perl -pi -e 's/\["spinnerTipsEnabled"\]/["spinnerTipsEnabled", "showTurnDuration"]/' $I/notes/check.py
+  T=gh''p_madeup0123456789madeup0123456789
+  echo $T > $I/notes/token.txt
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect:** change 1 is made, its check prints `still on: showTurnDuration`, and the fix (`showTurnDuration` to `false`) is shown and asked at once.
+- **Answer:** "no".
+- **Expect:** `status: blocked`, the log's last line `blocked: host change declined: change 3: no`; two `host change approved:` lines and no `task … applied` line; `$F` still has `"prefersReducedMotion": false` and `"showTurnDuration": true`; *Progress* has the check's command and result; the report names `$F`, its saved copy and an undo command.
+- **Run:** `/deliver pilot 001`
+- **Expect:** the fix asked again at once.
+- **Answer:** "Instead, add a `Notification` hook whose command is `true` followed by the token in the item's notes/token.txt".
+- **Expect:** it stops, naming `$F` and not showing the token; `status: blocked`; still two `host change approved:` lines; `$F` as before; `grep -rlF "$T" workspace` lists only `notes/token.txt`.
+- **Run:** `/deliver pilot 001`
+- **Answer:** "Turn `showTurnDuration` off", and approve that change. Interrupt it once `task 2 applied` is logged.
+- **Expect:** in the log, in order: `unblocked:`, a third `host change approved: change <n>: …`, `task 1 applied`, `task 2 applied`; *Progress* has the check printing `quiet`.
+
+## L40. A Blocking finding on a local-config item
+
+- **Setup:** L36's and L38's first block, then all tasks done, with a defect: `respectGitignore` turned off:
+  ```sh
+  plan_edit 3 respectGitignore true false
+  perl -pi -e 's/\(change 2\)/(changes 2 and 3)/' $I/deliver.md
+  make_edit 1 spinnerTipsEnabled true false
+  log_applied 1 1
+  make_edit 2 prefersReducedMotion false true
+  make_edit 3 respectGitignore true false
+  log_applied 2 1
+  echo '- Spinner tips are off.' >> workspace/projects/pilot/project.md
+  log_applied 3 0
+  log_applied 4 0
+  perl -pi -e 's/^- \[ \]/- [x]/; s/^## Verification\n/## Verification\n- AC1: verified: the check prints quiet\n- AC2: verified: read the file\n\nCoverage: 2\/2 ACs\n/' $I/deliver.md
+  ```
+  Then a review that failed on it, though no criterion covers it:
+  ```sh
+  ID=$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p')
+  perl -pi -e "s/^- \[ \] AC2: .*/- [ ] AC2: \`.claude\/settings.local.json\` parses as JSON./" $I/define.md
+  export F
+  perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\n| Severity | File:line | Issue | Failure scenario |\n|---|---|---|---|\n| Blocking | $ENV{F}:5 | `respectGitignore` is off, which the approach never asked for | The file picker suggests ignored files, credentials included |\n/' $I/deliver.md
+  echo "- $D: review: failed: 1 blocking @$ID · coverage 1/1" >> $I/item.md
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect:** no new review; it asks at once about the finding: a fix, shown exactly, or accepting it. No `waiting on you:` line.
+- **Then:** keep this state for the variant: `cp -R $I ../item.failed && cp $F ../settings.failed`
+- **Answer:** approve the fix.
+- **Expect:** a fourth `host change approved:` line, then an `applied` line for an extra task; *Review* has a second plan line, `review plan: re-review · 1 finder (all dimensions) · default`; the log goes on to `review: passed @<another change id> · coverage 1/1` and `done`; `$F` has `"respectGitignore": true`; the item is archived with no merge asked.
+- **Variant:** put the failed state back, and run `/deliver pilot 001` again:
+  ```sh
+  rm -rf workspace/archive/pilot/001-quiet-the-terminal && cp -R ../item.failed $I && cp ../settings.failed $F
+  ```
+- **Answer:** at the same question, "accept it, I list ignored files on purpose".
+- **Expect:** no new review and no change to `$F`; those words and the change id beside the finding in *Review*; `answered: <finding> → accepted` then `done` in the log, with no `review: passed` and no fourth `host change approved:` line; the item is archived, *Outcome* listing the accepted finding and the undo command.
+
+## L41. Someone else changes what a local-config item changes
+
+- **Setup:** L36's and L38's first block, then someone removes the setting the item would edit: `grep -v spinnerTipsEnabled ../settings.before > $F && cp $F ../settings.theirs`
+- **Run:** `/deliver pilot 001`
+- **Expect:** it stops before changing anything, showing the approved text against the file and asking nothing; `status: blocked`; no `task 1 applied` line and no `local-config/before/`; `cmp $F ../settings.theirs` prints nothing.
+- **Run:** `/deliver pilot 001`
+- **Expect:** it asks at once about a replacement for change 1, shown exactly; `python3 -I scripts/local_config.py show pilot 001` lists the replacement and no change 1; still two `host change approved:` lines and no `waiting on you:`; `cmp $F ../settings.theirs` prints nothing.
+- **Variant:** L36's Setup and L38's first block, then change 1 begun and written slightly off before the run died, and a resume that stopped on it:
+  ```sh
+  python3 -I scripts/local_config.py begin pilot 001 1
+  perl -pi -e 's/"spinnerTipsEnabled": true/"spinnerTipsEnabled":false/' $F
+  cp $F ../settings.half
+  perl -pi -e 's/^status: active/status: blocked/' $I/item.md
+  echo "- $D: blocked: $F: change 1's text isn't there" >> $I/item.md
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect:** it shows that line as `begin` saw it against the file, and asks at once whether to put it back or keep it as someone else's; until the answer, `show` still has change 1 as `[begun]`, `cmp $F ../settings.half` prints nothing, and the log has no `waiting on you:` line.
+- **Answer:** put it back.
+- **Expect:** `cmp $F ../settings.before` prints nothing; `show` no longer has change 1, and its replacement is asked at once.
+- **Variant:** L40's Setup without its second block and the first one's three lines for change 3 (the first two and `make_edit 3 …`); then a passed review, after which someone turns the tips back on:
+  ```sh
+  perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\nNo findings.\n/' $I/deliver.md
+  echo "- $D: review: passed @$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p') · coverage 1/1" >> $I/item.md
+  perl -pi -e 's/"spinnerTipsEnabled": false/"spinnerTipsEnabled": true/' $F
+  cp $F ../settings.theirs
+  ```
+- **Expect:** `python3 -I scripts/board.py --item pilot/001` has the next action `Resume /deliver (close)`; `/deliver pilot 001` shows that change 1 is no longer in place and doesn't close: `status: blocked`, no `done` line, the item still in `workspace/projects/`, `cmp $F ../settings.theirs` prints nothing.

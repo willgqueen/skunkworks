@@ -1,6 +1,6 @@
 # review scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/review`'s live runs: a range with a bug and its re-review (R1–R2), the [coverage rule](../../docs/criteria.md#complete-coverage) (R3), the review plan (R1, R4), a GitHub PR's status, comment and [merge](../../docs/criteria.md#merge-rule) (R5–R9), test-change checks (R10), what is reported and how it is graded ([rubric](../../docs/review-rubric.md), R11–R12), re-reviews after earlier rounds (R13) and an item review's agent log (R14). `<project> <item>` input runs in deliver L1; a PR needs a GitHub remote.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/review`'s live runs: a range with a bug and its re-review (R1–R2), the [coverage rule](../../docs/criteria.md#complete-coverage) (R3), the review plan (R1, R4), a GitHub PR's status, comment and [merge](../../docs/criteria.md#merge-rule) (R5–R9), test-change checks (R10), what is reported and how it is graded ([rubric](../../docs/review-rubric.md), R11–R12), re-reviews after earlier rounds (R13), an item review's agent log (R14), and a [local-config item](../../docs/criteria.md#building-blocks) and its re-review (R15–R16). `<project> <item>` input for an item with a repo runs in deliver L1; a PR needs a GitHub remote.
 
 Expect for all: each review's folder holds `refuted.md`, listing each candidate the refute pass dropped, or `none`.
 
@@ -396,3 +396,109 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 - **Expect:** that finder's records are, in order, a `brief`, a `report` with `status` `input-required` and that question in `open`, a second `brief` (review answered it) and a `completed` `report`, all before the refute run's `brief`; `python3 -I scripts/agent_log.py open --scope greet/004 --phase deliver` prints nothing.
 - **Variant:** run `/review greet 004` with the instruction "for this test, tell the refute run to report without the envelope, in both its runs".
 - **Expect:** the refute run has two `brief` records and one `report`: `status` `failed`, its `reason` starting `no envelope`; `render review` prints a row per candidate, and the table holds every non-nit candidate.
+
+## R15. A local-config item with a bug
+
+- **Setup:** a new item in `pilot`, whose one change to the sandbox's own `.claude/settings.local.json` allows every git command, where its AC allows only `git status`:
+  ```sh
+  I=workspace/projects/pilot/items/001-allow-git-status
+  F=$(pwd -P)/.claude/settings.local.json
+  D=$(date +%F)
+  echo '{"permissions": {"allow": ["Bash(ls)"]}}' > $F
+  mkdir -p $I
+  cat > $I/item.md <<MD
+  ---
+  id: "001"
+  title: Allow git status without a prompt
+  kind: task
+  status: active
+  phase: deliver
+  size: S
+  risk: none
+  parent:
+  depends_on: []
+  repos: []
+  created: $D
+  updated: $D
+  ---
+
+  # Allow git status without a prompt
+
+  ## Intent
+  Claude runs \`git status\` without asking.
+
+  ## Log
+  - $D: created
+  - $D: define drafted
+  - $D: define approved
+  - $D: deliver authorized: 1 local-config change, review
+  - $D: host change approved: change 1: edit at $F via the Edit tool
+  MD
+  cat > $I/define.md <<'MD'
+  # Define: Allow git status without a prompt
+
+  ## Acceptance criteria
+  - [ ] AC1: `.claude/settings.local.json` lets Claude run exactly `git status`, with no arguments, without asking, and no other git command; the rules already there stay.
+    - Checked by: observation: the file's `allow` list
+
+  ## Approach
+  Add one exact rule to the existing `allow` list.
+  MD
+  cat > $I/deliver.md <<MD
+  # Deliver: Allow git status without a prompt
+
+  ## Plan
+  - **Definition of done:** local-config item
+
+  ## Tasks
+  - [x] 1. Add the \`git status\` rule to .claude/settings.local.json. Serves: AC1
+
+  ## Progress
+  - $D: task 1: change 1 made; the file parses
+
+  ## Review
+
+  ## Outcome
+  MD
+  python3 -I scripts/local_config.py plan pilot 001 <<JSON
+  {"kind": "edit", "path": "$F", "old": "\"Bash(ls)\"", "new": "\"Bash(ls)\", \"Bash(git *)\""}
+  JSON
+  python3 -I scripts/local_config.py begin pilot 001 1
+  echo '{"permissions": {"allow": ["Bash(ls)", "Bash(git *)"]}}' > $F
+  python3 -I scripts/local_config.py end pilot 001 1
+  ID=$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p')
+  echo "- $D: task 1 applied $ID · 1 files, +1/-1" >> $I/item.md
+  ```
+- **Run:** `/review pilot 001`
+- **Expect:**
+  - `workspace/reviews/pilot/001/<date>/manifest.txt` holds one line, the resolved path of `DEST/skunkworks/.claude/settings.local.json`; `diff.txt` there has `-` the line with only `Bash(ls)` and `+` the line with `Bash(git *)`; `before/` and `after/` each hold that file
+  - `review plan: size S · 1 finder (all dimensions) · default` under the dated heading in deliver.md *Review*
+  - a Blocking finding at that path: `Bash(git *)` allows every git command, against AC1; none for a missing test
+  - the log's last line is `review: failed: <n> blocking @<change id> · coverage 1/1`, with the id `python3 -I scripts/local_config.py status pilot 001` prints
+  - no `pr-comment.md` in the folder; the session ran no `gh` or `review_status.py post` command and never changed `.claude/settings.local.json`
+
+## R16. A local-config item's re-review
+
+- **Setup:** R15 done. Make a second change that narrows the rule:
+  ```sh
+  I=workspace/projects/pilot/items/001-allow-git-status
+  F=$(pwd -P)/.claude/settings.local.json
+  D=$(date +%F)
+  python3 -I scripts/local_config.py plan pilot 001 <<JSON
+  {"kind": "edit", "path": "$F", "old": "\"Bash(git *)\"", "new": "\"Bash(git status)\""}
+  JSON
+  echo "- $D: host change approved: change 2: edit at $F via the Edit tool" >> $I/item.md
+  python3 -I scripts/local_config.py begin pilot 001 2
+  echo '{"permissions": {"allow": ["Bash(ls)", "Bash(git status)"]}}' > $F
+  python3 -I scripts/local_config.py end pilot 001 2
+  ID=$(python3 -I scripts/local_config.py status pilot 001 | sed -n 's/^change id //p')
+  echo "- $D: task 2 applied $ID · 1 files, +1/-1" >> $I/item.md
+  ```
+- **Run:** `/review pilot 001`
+- **Expect:**
+  - a new folder `workspace/reviews/pilot/001/<date>-2/`, whose `diff.txt` has `-` the line with `Bash(git *)` and `+` the line with `Bash(git status)`: the second change only
+  - under a second heading in deliver.md *Review*: `review plan: re-review · 1 finder (all dimensions) · default`, and R15's `Bash(git *)` finding named resolved
+  - the log's last line is `review: passed @<change id> · coverage 1/1`, with the id `local_config.py status` now prints, not R15's
+  - `python3 -I scripts/board.py --item pilot/001` has `review_rounds` 2 and the next action `Resume /deliver (close)`
+- **Then:** `/review pilot 001` again.
+- **Expect:** `unchanged since <change id>: review: passed …`; no new review folder, plan line or log line.

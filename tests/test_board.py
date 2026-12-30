@@ -1321,6 +1321,85 @@ class LogChecks(unittest.TestCase):
         self.assertNotIn("Log check", board.render([], [], 0, []))
 
 
+class LocalConfigItems(unittest.TestCase):
+    """docs/process.md#next-action and docs/workspace.md#log-vocabulary for a feature or task with `repos: []`."""
+
+    META = {"status": "active", "phase": "deliver", "kind": "feature", "size": "M", "repos": "[]"}
+    FIRST, SECOND = "0123456789abcdef0123456789abcdef01234567", "89abcdef0123456789abcdef0123456789abcdef"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+
+    def next(self, *lines, **meta):
+        log = [("2026-12-01", line) for line in ("define auto-approved: challenge passed", "deliver authorized: x", *lines)]
+        return board.next_action({**self.META, **meta}, log)
+
+    def item(self, item_id, *lines, repos="repos: []\n", plans=0):
+        folder = self.workspace / f"projects/p/items/{item_id}-x"
+        folder.mkdir(parents=True)
+        (folder / "item.md").write_text(
+            f'---\nid: "{item_id}"\ntitle: t\nkind: feature\nstatus: active\nphase: deliver\nsize: M\nrisk: none\n{repos}'
+            "created: 2026-12-01\n---\n\n## Log\n" + "".join(f"- 2026-12-01: {line}\n" for line in lines))
+        (folder / "deliver.md").write_text("## Review\n" + "review plan: size M · 1 finder (all) · default\n" * plans)
+
+    def test_passed_review_resumes_to_close(self):
+        items = {i["id"]: i for i in board.collect(FIXTURE, NextActionTable.TODAY, NextActionTable.CRITERIA)[0]}
+        self.assertEqual((items["069"]["next"], items["069"]["waiting_on"]), ("Resume /deliver (close)", "claude"))
+        self.assertEqual(self.next(f"review: passed @{self.FIRST} · coverage 1/1", kind="task"),
+                         ("Resume /deliver (close)", "claude"))
+
+    def test_passed_review_of_any_other_item_waits_for_merge(self):
+        merge = ("Merge, or resume /deliver · review auto-decisions in the merge report", "you")
+        for meta in ({"repos": "[web]"}, {"repos": ""}, {"kind": "investigation"}, {"kind": "initiative"}):
+            with self.subTest(meta=meta):
+                self.assertEqual(self.next("review: passed @abc1234 · coverage 1/1", **meta), merge)
+
+    def test_other_deliver_lines(self):
+        passed = f"review: passed @{self.FIRST} · coverage 1/1"
+        for lines, expected in (
+                ((f"review: failed: 1 blocking @{self.FIRST} · coverage 1/1",), ("Fix the findings (/deliver), or accept them", "you")),
+                ((f"review: incomplete @{self.FIRST} · coverage 0/1",), ("Finish the review (/review)", "claude")),
+                ((f"task 1 applied {self.FIRST} · 1 files, +2/-0",), ("Resume /deliver", "claude")),
+                ((passed, f"task 2 applied {self.SECOND} · 1 files, +1/-1"), ("Resume /deliver", "claude")),
+                ((f"review: failed: 1 blocking @{self.FIRST} · coverage 1/1", "answered: rule too wide → accepted"),
+                 ("Resume /deliver", "claude"))):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.next(*lines), expected)
+
+    def test_no_merge_note_on_a_question(self):
+        self.assertEqual(self.next("waiting on you: keep the merged rule?"), ("keep the merged rule?", "you"))
+
+    def test_clean_log(self):
+        self.item("001", "deliver authorized: 2 local-config changes",
+                  "host change approved: change 1: edit at ~/.claude/settings.json via the Edit tool",
+                  "task 1 applied none · 0 files, +0/-0", f"task 2 applied {self.FIRST} · 1 files, +2/-0",
+                  f"task 3 applied {self.FIRST} · 0 files, +0/-0", f"review: failed: 1 blocking @{self.FIRST} · coverage 1/1",
+                  f"task 2 applied {self.SECOND} · 1 files, +1/-1", f"review: passed @{self.SECOND} · coverage 1/1", plans=2)
+        self.assertEqual(board.log_checks(self.workspace), [])
+
+    def test_task_line_of_the_other_kind_of_item(self):
+        applied, committed = f"task 1 applied {self.FIRST} · 1 files, +2/-0", "task 1 committed abc1234 · 1 files, +2/-0"
+        self.item("001", committed)
+        self.item("002", applied, repos="repos: [web]\n")
+        self.item("003", applied, repos="")
+        self.assertEqual(board.log_checks(self.workspace), [
+            (ref, f'2026-12-01: task line not in the vocabulary: "{line}"')
+            for ref, line in (("p/001", committed), ("p/002", applied), ("p/003", applied))])
+
+    def test_task_line_without_a_change_id_counts_no_files(self):
+        self.item("001", "task 1 applied none · 1 files, +2/-0", "task 2 applied · 0 files, +0/-0")
+        self.assertEqual([i for _, i in board.log_checks(self.workspace)], [
+            '2026-12-01: task line not in the vocabulary: "task 1 applied none · 1 files, +2/-0"',
+            '2026-12-01: task line not in the vocabulary: "task 2 applied · 0 files, +0/-0"'])
+
+    def test_change_id_verdicts_count_as_review_rounds(self):
+        self.item("001", f"review: failed: 2 blocking @{self.FIRST} · coverage 1/1", f"review: incomplete @{self.SECOND} · coverage 0/1",
+                  f"review: failed: 1 blocking @{self.SECOND} · coverage 1/1", f"review: passed @{self.FIRST[::-1]} · coverage 1/1")
+        self.assertEqual([i["review_rounds"] for i in board.collect(self.workspace)[0]], [3])
+
+
 class StaleMemory(unittest.TestCase):
     TODAY = board.datetime.date(2026, 12, 14)
     CRITERIA = "memory file last modified more than **30** days ago\n"

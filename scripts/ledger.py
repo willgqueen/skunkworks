@@ -2,7 +2,8 @@
 
 One entry per committed task or merge (from item logs and deliver.md tasks),
 grouped under its item. Items without such lines get one entry from their
-Outcome. Grants are listed by their start, never in the changelog. See
+Outcome; a closed local-config item gets a fixed one, since its records can name
+local paths or a client. Grants are listed by their start, never in the changelog. See
 docs/how-to.md#see-what-changed.
 
 Usage:
@@ -54,14 +55,18 @@ def entries(workspace):
             elif line.startswith("ledger: "):
                 notes.append(line[len("ledger: "):])
         done = [d for d, l in log if board.is_done_line(l)]
-        if not changes and meta["status"] == "done":
+        decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
+        if board.local_config(meta) and (not changes or any(re.match(r"task \d+ applied\b", l) for _, l in log)):
+            changes, notes, decisions = [], [], []
+            if meta["status"] == "done":
+                changes.append(("Local config changed", [(done[-1] if done else log[-1][0], "")]))
+        elif not changes and meta["status"] == "done":
             # Bootstrap items closed without per-task commit lines.
             outcome = [l for l in (common.section(deliver, "Outcome") or "").strip().splitlines()
                        if l.strip() and not l.startswith(("<!--", "#", "|"))]
             changes.append((outcome[0] if outcome else "Done", [(done[-1] if done else log[-1][0], "")]))
         if not changes:
             continue
-        decisions = re.findall(r"^### D\d+: (.+)\n- \*\*Kind:\*\* significant", develop, re.M)
         items.append({"project": project, "id": meta["id"], "title": meta["title"], "kind": meta["kind"],
                       "size": meta["size"], "status": meta["status"],
                       "merged": any(s.startswith("Merged") for s, _ in changes), "repos": meta.get("repos", ""), "changes": changes,
@@ -69,15 +74,18 @@ def entries(workspace):
     return sorted(items, key=lambda i: (i["date"], i["project"], i["id"]), reverse=True)
 
 
-SENSITIVE = re.compile("|".join([
-    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
+SECRETS = re.compile("|".join([
     r"\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\b(?:hf|npm)_\w{20,}",
     r"\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}",
     r"\beyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY|\bBearer\s+\S{12,}",
-    r"(?i:\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+)",
+    r"(?i:(?:password|passwd|secret|token|(?:api|access|private|secret)[_-]?key)[\\\"']*\s*[=:]\s*\S+)",
+    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
+]))
+SENSITIVE = re.compile("|".join([
+    SECRETS.pattern,
+    r"/Users/|/home/|/var/folders/|(?<![\w.])~/",
     r"[\w.+-]+@[A-Za-z][\w-]*\.[A-Za-z]{2,}",
     r"(?<![.\w])[\w-]+(?:\.[\w-]+)*\.(?:local|internal|corp|lan|intranet)\b(?!\.)",
-    r"\b\w+://[^/\s:@]+:[^/\s@]+@",
 ]))
 
 

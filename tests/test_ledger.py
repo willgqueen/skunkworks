@@ -116,6 +116,31 @@ class Ledger(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(ledger.SENSITIVE.search(line))
 
+    def test_each_secret_pattern(self):
+        # Made up, and joined at run time so secret scanners stay quiet.
+        run = "x7" * 20
+        for prefix, rest in (*((p, run) for p in ("sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+                                                  "github_pat_", "glpat-", "hf_", "npm_", "AIza", "Bearer ")),
+                             *((f"xox{c}-", run) for c in "abprs"), ("AKIA", "X7" * 8), ("eyJ", f"{run}.{run}.{run}"),
+                             ("-----BEGIN ", "PRIVATE KEY-----"), ("-----BEGIN OPENSSH ", "PRIVATE KEY-----"),
+                             ("postgres://me", ":pw@db.example/x")):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(ledger.SECRETS.search(prefix + rest))
+        for key in ("password", "passwd", "secret", "token", "api_key", "api-key", "apikey", "access_key", "private_key",
+                    "client_secret", "SECRET_KEY", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "authToken", "clientSecret",
+                    "apiKey", "privateKey"):
+            for form in ("{}=x", "{} = x", "{}: x", '{{"{}": "x"}}', "{{'{}': 'x'}}", '"{{\\"{}\\": \\"x\\"}}"'):
+                with self.subTest(key=key, form=form):
+                    self.assertTrue(ledger.SECRETS.search(form.format(key)))
+
+    def test_ordinary_text_is_not_a_secret(self):
+        for line in ("max_tokens: 5", '"max_tokens": 5', "tokens = 3", "tokenizer = x", "secretary: Bob", "monkey = 1",
+                     "keyboard: us", "primary_key = id", "sort_key=name", "key: x", "apiKeyHelper: x", "secrets: inherit",
+                     "rotate the token", "the `token` field: a string", "https://db.example:5432/x", "Bearer auth",
+                     "PRIVATE KEY", "task-runner-with-a-long-name", "see https://a.example/@me"):
+            with self.subTest(line=line):
+                self.assertIsNone(ledger.SECRETS.search(line))
+
     def test_heading_shows_repos(self):
         self.assertIn("· api, web · 041 Bootstrap item", ledger.render(list(self.items.values())))
 
@@ -184,6 +209,46 @@ class Grants(unittest.TestCase):
 def item_md(id_, status, log):
     return (f"---\nid: \"{id_}\"\ntitle: T{id_}\nkind: feature\nstatus: {status}\nphase: deliver\nsize: M\n"
             f"repos: [r]\ncreated: 2026-10-01\nupdated: 2026-10-03\n---\n\n## Log\n" + "".join(f"- 2026-10-02: {l}\n" for l in log))
+
+
+class LocalConfigItems(unittest.TestCase):
+    CHANGE_ID = "0123456789abcdef0123456789abcdef01234567"
+    APPLIED = f"task 1 applied {CHANGE_ID} · 1 files, +2/-0"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+
+    def entries(self, status, *log):
+        folder = self.ws / "archive/skunkworks/001-x"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "item.md").write_text(item_md("001", status, log).replace("repos: [r]", "repos: []")
+                                        .replace("2026-10-02: done", "2026-10-04: done"))
+        (folder / "deliver.md").write_text("## Tasks\n- [x] 1. Edit /Users/someone/.claude/settings.json for Acmecorp\n\n"
+                                           "## Outcome\n/Users/someone/.claude/agents/acmecorp.md: created for Acmecorp\n")
+        (folder / "develop.md").write_text("### D1: Acmecorp's agent in /Users/someone/.claude\n- **Kind:** significant\n")
+        return ledger.entries(self.ws)
+
+    def test_closed_item_has_one_fixed_line_the_changelog_accepts(self):
+        entry = "## 2026-10-04 · skunkworks · no repo · 001 T001 (feature, M)\n- 2026-10-04 Local config changed\n"
+        for lines in ((self.APPLIED,), (), (self.APPLIED, "task 2 committed abc1234 · 1 files, +1/-0")):
+            with self.subTest(lines=lines):
+                self.entries("done", *lines, "ledger: Acmecorp's agent in /Users/someone/.claude", "done")
+                with mock.patch.object(ledger, "ROOT", self.ws), contextlib.redirect_stdout(io.StringIO()), \
+                        mock.patch.object(sys, "argv", ["ledger.py", "--workspace", str(self.ws), "--changelog"]):
+                    self.assertEqual(ledger.main(), 0)
+                self.assertEqual((self.ws / "CHANGELOG.md").read_text().split("\n\n", 2)[2], entry + "\n")
+
+    def test_applied_changes_of_an_open_item_are_not_listed(self):
+        self.assertEqual(self.entries("active", self.APPLIED), [])
+
+    def test_closed_item_with_commits_or_a_merge_keeps_them(self):
+        for line, change in (("task 2 committed abc1234", ("Task 2", [("2026-10-02", "abc1234")])),
+                             ("merged abc1234", ("Merged", [("2026-10-02", "abc1234")]))):
+            with self.subTest(line=line):
+                [item] = self.entries("done", line, "ledger: a note", "done")
+                self.assertEqual((item["changes"], item["notes"]), ([change], ["a note"]))
 
 
 class Changelog(unittest.TestCase):

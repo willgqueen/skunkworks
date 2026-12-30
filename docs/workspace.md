@@ -41,11 +41,15 @@ workspace/
           define.md
           develop.md
           deliver.md
+          local-config/       # a local-config item's changes (criteria.md#building-blocks), written by scripts/local_config.py; kept once archived, since the undo steps read it
+            changes.json      # each change and its state
+            before/           # each changed file's prior content
+            undo/             # what the undo commands read
           notes/              # research, scratch, raw material; agent-log briefs and reports (<wave>-<run>[-brief].md, <phase>-<round>-<run>[-brief].md)
   archive/
     <project>/<NNN>-<slug>/   # done or dropped items, moved here intact
   reviews/
-    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, pr-comment.md, agent-log briefs, reports and candidates (<run>-brief.md, <run>.md, <run>-candidates.md); removed when the item closes
+    <project>/<id>/<date>[-n]/  # one per item /review: manifest, chunks, coverage lists, refuted.md, saved diff and PR text, a local-config item's before/ and after/ copies, pr-comment.md, agent-log briefs, reports and candidates (<run>-brief.md, <run>.md, <run>-candidates.md); removed when the item closes
     <date>-<slug>[-n]/        # other reviews and Tidy evidence (<date>-tidy); naming in /review
   worktrees/
     <repo>/<branch>/          # git worktrees deliver creates per item; removed at close
@@ -125,23 +129,24 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `re-sized <old>→<new>: <condition>` | any skill, on the user's agreement |
 | `deliver authorized: <actions>` / `deliver authorized: standing (<actions>)` | deliver; `standing` under the [gate policy](criteria.md#gate-policy) |
 | `task <n> committed <sha> · <files> files, +<added>/-<deleted>` | deliver |
+| `task <n> applied <change id> · <files> files, +<added>/-<deleted>` / `task <n> applied none · 0 files, +0/-0` | deliver, in a [local-config item](criteria.md#building-blocks) instead of `committed`: the change id once the task is done, `none` before the item's first change; a task that only edits the workspace or runs a check counts `0 files, +0/-0` |
 | `blocked: <cause>` / `unblocked: <how>` | deliver; discover, define, develop for a [declined](process.md#park-or-ask) parked gate approval (`blocked: <phase> approval declined: <answer>`), then `unblocked: approved` or `unblocked: revision` |
 | `check deferred to <NNN>: <check>` / `check deferred to <NNN> (from <origin NNN>): <check>` | deliver: the first in the original item, the second in the follow-up |
 | `PR opened <url>` | deliver |
-| `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line |
+| `review: <verdict>` | review; the [verdict](review-rubric.md#verdict) line, whose `<sha>` is the change id in a local-config item |
 | `merged <sha>` / `merged <sha> (autonomous)` | deliver; `(autonomous)` when it merged under the [merge rule](criteria.md#merge-rule) |
 | `split: <choice>` / `split: child of <id>` / `re-kinded <old>→initiative: <signal>` | split; hq, on `tidy backlog` grouping (`child of`) |
 | `child <NNN> added: <title>` / `child <NNN> done` | new-item, deliver (in the parent); hq, on `tidy backlog` grouping |
 | `dropped: <reason>` / `absorbed <project>/<id>` / `dependency <id> dropped` | hq, on approved `tidy backlog` changes |
 | `started by grant run` | hq, when a grant run starts a `proposed` item ([Carry-on](criteria.md#operating-modes)) |
 | `waiting on you: <what>` / `waiting on you: <question> (framing: <where>)` / `waiting on items: <ids>` | deliver, at any stop where the next step isn't Claude's, including `waiting on you: review status not posted: <reason>` (the status check or post failed; nothing merges), `waiting on you: review cap reached: <n> open Blocking (fix and re-review, or accept)` (a `failed` round reached the [review round cap](criteria.md#agents-and-parallelism); its Non-blocking findings go to the inbox) and `waiting on you: merge refused: <reason>` (the [merge rule](criteria.md#merge-rule)'s base check or GitHub refused the merge); `waiting on you:` also hq, for a slot that keeps failing (`waiting on you: slot <name> keeps failing: <last state> (framing: notes/slot-failures.md)`), and discover, define, develop and architect, for a [parked](process.md#park-or-ask) question, whose line names where its [framing](criteria.md#questions) is written (a stale-claim take-over holds it in the line) |
-| `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; returns the item to Claude, and the phase skill applies it on its next run |
-| `host change approved: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks) |
+| `answered: <question> → <answer>` | hq, when the user answers a [parked](process.md#park-or-ask) question; deliver, when the user accepts a [local-config item](criteria.md#building-blocks)'s Blocking finding (`answered: <finding> → accepted`); returns the item to Claude, and the phase skill applies it on its next run |
+| `host change approved: <what> at <where> via <how>` / `host change approved: change <n>: <what> at <where> via <how>` | deliver, when the user approves a [host change](criteria.md#building-blocks); the second for each listed change of a local-config item, `<n>` its number in `local-config/changes.json` |
 | `handoff: instruction not applied: <quote>` | discover, define, develop, deliver, architect, under a grant or mode `autonomous`, for each standing instruction in a handoff taken at the [claim](process.md#resolve-the-item); the next hand-off lists it under *Pending with the user* |
 | `handoff: <trigger>` | hq, deliver, in each open item the note names; `<trigger>` is `item close`, `run stop`, `corrections`, `stale spec`, `fill` or `restart` |
-| `ledger: <note>` | anyone: an optional note for the change ledger |
+| `ledger: <note>` | anyone: an optional note for the change ledger, which leaves out a local-config item's |
 | `done` | deliver |
 
 Free-form lines are fine for anything else worth recording.
 
-The board prints a `Log check:` line for an open item whose log breaks this vocabulary: a `revised` after an approval with no `reopened`, a malformed `task` line, fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up.
+The board prints a `Log check:` line for an open item whose log breaks this vocabulary: a `revised` after an approval with no `reopened`, a malformed `task` line (`applied` outside a local-config item and `committed` in one included), fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up.

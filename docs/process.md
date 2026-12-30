@@ -51,11 +51,12 @@ Every open item's next step follows from its `item.md`: the frontmatter, plus th
 | Phase deliver, no `deliver authorized` | Run deliver: plan, then one approval (under a [standing authorization](criteria.md#gate-policy), none for the actions it covers) | claude |
 | Phase deliver, latest deliver line is `review: incomplete …` | Finish the review | claude |
 | Phase deliver, latest deliver line is `review: failed: …` | Fix the findings (resume deliver), or accept them | you |
-| Phase deliver, latest deliver line is `review: passed …` | Merge, or resume deliver | you |
+| Phase deliver, latest deliver line is `review: passed …`, [local-config item](criteria.md#building-blocks) | Resume deliver, which closes the item | claude |
+| Phase deliver, latest deliver line is `review: passed …`, any other item | Merge, or resume deliver | you |
 | Phase deliver, latest deliver line is `answered: …` | Resume deliver, which applies the answers | claude |
 | Phase deliver, otherwise | Resume deliver | claude |
 
-Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line, adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
+Overrides: an item whose `depends_on` items aren't done or dropped waits on **items** once it is in deliver or its next action is *Run deliver*, and before that keeps its own action and waiting-on, adding `after <ids>`; an initiative's row adds `children: <done>/<total>`; and a deliver row waiting on you to merge, in an item whose log has an `auto-approved`, `auto-decided`, `waived: grant:` or `deliver authorized: standing` line (never a local-config item), adds `review auto-decisions in the PR` (`in the merge report` when the log has no `PR opened` line). The board orders items blocked → waiting on you → active → proposed, with children nested under their initiative.
 
 ## Phase skill steps
 
@@ -113,7 +114,7 @@ Read the policy and put questions to the user as [Park or ask](#park-or-ask) say
 
 ### Host changes
 
-A [host change](criteria.md#building-blocks) needs the user's explicit approval of what, where and how. Once approved, log `- <date>: host change approved: <what> at <where> via <how>`, make it once, and continue. A missing tool blocks with `blocked: needs <tool> (install it, or approve installing it at <where> via <how>)`, resolved only when the tool is on the host or the user approves that change. Re-running the skill is not approval, and an approval is spent once made: if the tool is still missing, block again with `blocked: needs <tool>; the approved change at <where> didn't provide it (install it, or approve another)`.
+A [host change](criteria.md#building-blocks) needs the user's explicit approval of what, where and how. Once approved, log `- <date>: host change approved: <what> at <where> via <how>` (for a [local-config item](criteria.md#building-blocks), one line per approved change: `- <date>: host change approved: change <n>: <what> at <where> via <how>`), make it once, and continue. A missing tool blocks with `blocked: needs <tool> (install it, or approve installing it at <where> via <how>)`, resolved only when the tool is on the host or the user approves that change. Re-running the skill is not approval, and an approval is spent once made: if the tool is still missing, block again with `blocked: needs <tool>; the approved change at <where> didn't provide it (install it, or approve another)`.
 
 Auto-fetch switches that checks [turn off](criteria.md#building-blocks) include `RUSTUP_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `UV_PYTHON_DOWNLOADS=never`, `COREPACK_ENABLE_NETWORK=0` and `npm_config_yes=false`.
 

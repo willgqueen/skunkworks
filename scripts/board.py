@@ -33,7 +33,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 # Names unused here are re-exports: other scripts, hooks and tests read them as board.<name>.
 import common  # noqa: E402
-from common import PHASE_EVENT, ids, is_done_line, item_paths, item_ref, pad, parse_item, threshold  # noqa: E402
+from common import (PHASE_EVENT, ids, is_done_line, item_paths, item_ref, local_config, pad, parse_item,  # noqa: E402
+                    threshold)
 from leftovers import VERDICT, deliver_plan, leftovers, log_checks, review_rounds  # noqa: E402
 from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, backlog_next, grants, lapse, lapsed, policies,  # noqa: E402
                   project_policy, render_policy, run_caps, run_limits, run_stop, unclaimed, unstated_limits, warn_unparsed)
@@ -81,8 +82,8 @@ def next_action(meta, log):
                                                             "PR opened", "waiting on ", "unblocked", "answered"))]
         last = deliver_lines[-1] if deliver_lines else ""
         # What passed without the user is reviewed at the PR, or at the merge report when local only.
-        auto = any(re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e)
-                   for _, e in log)
+        auto = not local_config(meta) and any(
+            re.match(r"\w+ auto-(?:approved|decided)\b|\w+ waived: grant:|deliver authorized: standing\b", e) for _, e in log)
         where = "PR" if any(e.startswith("PR opened") for _, e in log) else "merge report"
         flag = f" · review auto-decisions in the {where}" if auto else ""
         if last.startswith("waiting on you:"):
@@ -96,6 +97,8 @@ def next_action(meta, log):
             return "Finish the review (/review)", "claude"
         if last.startswith("review: failed"):
             return "Fix the findings (/deliver), or accept them", "you"
+        if last.startswith("review:") and local_config(meta):
+            return "Resume /deliver (close)", "claude"
         if last.startswith("review:"):
             return "Merge, or resume /deliver" + flag, "you"
         return "Resume /deliver", "claude"

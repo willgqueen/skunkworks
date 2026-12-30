@@ -6,7 +6,7 @@ status: active
 phase: deliver
 size: M
 parent:
-repos: []
+repos: [api]
 created: 2026-10-23
 updated: 2026-10-23
 ---

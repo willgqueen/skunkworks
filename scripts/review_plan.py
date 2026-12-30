@@ -5,9 +5,10 @@ Usage:
 
 With an item, the diff runs from the last passed or failed verdict's sha, else deliver.md's base sha, to HEAD
 in --repo (default: the current folder); --range overrides it. Without one, --risk says whether the diff
-touches a risk area. Prints `review plan: <case> · <n> finders (<groups>) · <model>`, or
-`review plan: unchanged head · 0 finders` when HEAD is the last passed or failed verdict's sha, or exits 1 with
-`can't plan: <why>`.
+touches a risk area. A local-config item has no repo: its made changes, by change id, stand for the commits, and
+--range and --repo don't apply. Prints `review plan: <case> · <n> finders (<groups>) · <model>`, or
+`review plan: unchanged head · 0 finders` when the last passed or failed verdict names HEAD's sha or the change id,
+or exits 1 with `can't plan: <why>`.
 """
 import argparse
 import pathlib
@@ -18,6 +19,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import board  # noqa: E402
 import common  # noqa: E402
+import local_config  # noqa: E402
 
 class PlanError(Exception):
     pass
@@ -67,6 +69,16 @@ def base_sha(folder):
     return sha
 
 
+def config_scope(folder, workspace):
+    """The targets changed since the last passed or failed verdict of a local-config item, and whether there is one."""
+    try:
+        changes, covered, _, _ = local_config.to_review(folder, workspace.resolve())
+    except (local_config.Refused, local_config.Stopped) as err:
+        why = str(err).split("\n", 1)[0]
+        raise PlanError(why.removeprefix("stopped: ").removesuffix(local_config.DIFF_KEY))
+    return {local_config.target(c) for c in changes[covered:]}, covered > 0
+
+
 def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, risk=False):
     """Return (case, finder groups, model)."""
     cap, groups, generated, upgrade = rules(docs)
@@ -90,12 +102,18 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
     if reviews and not verdict:
         raise PlanError(f"malformed review line: {reviews[-1]}")
     rereview = bool(verdict) and verdict.group(1) != "incomplete"
-    if rereview and is_head(repo, verdict.group(2)):
-        return "unchanged head", [], model
-    files = diff_files(repo, rng or f"{verdict.group(2) if rereview else base_sha(paths[0].parent)}..HEAD")
-    own = [f for f in files if f not in generated]
-    if files and not own:
-        return "generated-only", groups["S"], model
+    if board.local_config(meta):
+        own, reviewed = config_scope(paths[0].parent, workspace)
+        if not own:
+            return "unchanged head", [], model
+        rereview = rereview and reviewed
+    else:
+        if rereview and is_head(repo, verdict.group(2)):
+            return "unchanged head", [], model
+        files = diff_files(repo, rng or f"{verdict.group(2) if rereview else base_sha(paths[0].parent)}..HEAD")
+        own = [f for f in files if f not in generated]
+        if files and not own:
+            return "generated-only", groups["S"], model
     if risky:
         return "risk area", groups["L"], model
     if rereview:

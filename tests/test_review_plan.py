@@ -1,13 +1,17 @@
 import contextlib
 import io
+import json
+import os
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
+import local_config  # noqa: E402
 import review_plan  # noqa: E402
 from tests.helpers import GIT, git, patch_git_env  # noqa: E402
 
@@ -165,6 +169,121 @@ class Plan(unittest.TestCase):
         (docs / "review-rubric.md").write_text("# Review rubric\n")
         with self.assertRaisesRegex(review_plan.PlanError, "dimensions"):
             review_plan.plan(docs)
+
+
+class LocalConfigPlan(unittest.TestCase):
+    """An item with no repo, whose changes are to files in a temporary home."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = pathlib.Path(tmp.name).resolve()
+        self.ws = self.home / "repos/skunkworks/workspace"
+        self.folder = self.ws / "projects/p/items/007-thing"
+        self.folder.mkdir(parents=True)
+        (self.home / ".claude/agents").mkdir(parents=True)
+        # An empty PATH, so running git, or anything else, fails.
+        patch = mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": ""})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.made, self.reviews = 0, []
+        self.item()
+
+    def item(self, size="M", risk="none"):
+        log = [f"host change approved: change {n}: x" for n in range(1, self.made + 1)] + self.reviews
+        (self.folder / "item.md").write_text(
+            f'---\nid: "007"\ntitle: Thing\nkind: feature\nstatus: active\nphase: deliver\nsize: {size}\nrisk: {risk}\n'
+            "repos: []\n---\n\n## Log\n" + "".join(f"- 2026-12-14: {line}\n" for line in log))
+
+    def config(self, command, *args, stdin=""):
+        out = io.StringIO()
+        with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(stdin.encode()))), contextlib.redirect_stdout(out):
+            self.assertEqual(local_config.main([command, "p", "7", *args, "--workspace", str(self.ws)]), 0)
+        return out.getvalue()
+
+    def create(self, count, end=True):
+        """Create this many files as the item's next changes."""
+        for _ in range(count):
+            self.made += 1
+            path = self.home / f".claude/agents/{self.made}.md"
+            self.config("plan", stdin=json.dumps({"kind": "create", "path": str(path), "new": "x\n"}))
+            self.item()
+            self.config("begin", str(self.made))
+            path.write_text("x\n")
+            if end:
+                self.config("end", str(self.made))
+
+    def verdict(self, text, named=None):
+        named = named or self.config("status").split()[2]
+        self.reviews.append(f"review: {text} @{named} · coverage 1/1")
+        self.item()
+
+    def run_plan(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = review_plan.main(["p", "7", "--workspace", str(self.ws)])
+        return code, out.getvalue().strip()
+
+    def assertPlan(self, expected):
+        self.assertEqual(self.run_plan(), (0, f"review plan: {expected}"))
+
+    def test_a_first_review_goes_by_size(self):
+        self.create(1)
+        self.item("S")
+        self.assertPlan("size S · 1 finder (all dimensions) · default")
+        self.item("L")
+        self.assertPlan(f"size L · 4 finders ({L_GROUPS}) · opus")
+
+    def test_a_verdict_on_the_current_changes_stands(self):
+        self.create(2)
+        for text in ("passed", "failed: 1 blocking"):
+            for length in (7, 40):
+                with self.subTest(text=text, length=length):
+                    self.verdict(text, self.config("status").split()[2][:length])
+                    self.item(risk="[permissions]")
+                    self.assertPlan("unchanged head · 0 finders")
+
+    def test_a_re_review_scales_by_the_files_changed_since(self):
+        self.create(8)
+        self.verdict("failed: 1 blocking")
+        self.create(6)
+        self.assertPlan("re-review · 1 finder (all dimensions) · default")
+        self.create(1)
+        self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · default")
+
+    def test_a_risk_area_takes_every_finder(self):
+        self.create(1)
+        self.item(risk="[permissions]")
+        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
+        self.verdict("passed")
+        self.create(1)
+        self.item(risk="[permissions]")
+        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
+
+    def test_an_incomplete_verdict_leaves_the_size(self):
+        self.create(1)
+        self.verdict("incomplete")
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
+        self.verdict("failed: 1 blocking")
+        self.create(1)
+        self.verdict("incomplete")
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
+
+    def test_a_verdict_naming_no_state_of_the_item_leaves_the_size(self):
+        self.create(1)
+        self.verdict("passed", "abcdef1")
+        self.assertPlan(f"size M · 2 finders ({M_GROUPS}) · default")
+
+    def test_without_every_change_in_place_there_is_no_plan(self):
+        self.assertEqual(self.run_plan(), (1, "can't plan: no changes made"))
+        self.create(1)
+        path = self.home / ".claude/agents/1.md"
+        path.write_text("y\n")
+        self.assertEqual(self.run_plan(), (1, f"can't plan: change 1 at {path}: no longer in place"))
+        path.write_text("x\n")
+        self.create(1, end=False)
+        path = self.home / ".claude/agents/2.md"
+        self.assertEqual(self.run_plan(), (1, f"can't plan: change 2 at {path}: begun, not made: `end` or `drop` it"))
 
 
 class Dimensions(unittest.TestCase):

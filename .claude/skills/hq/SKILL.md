@@ -130,7 +130,7 @@ Run when the board says calibration is due, or on request. One pass covers [cali
    - **calibration:** each *(provisional)* number in criteria.md against what completed items (`workspace/projects/*/items/`, `workspace/archive/`) show:
      - starting size vs. final size, and the `re-sized` log lines with their triggers
      - planned task count in `deliver.md` (not review-fix tasks) against the [L](../../../docs/criteria.md#size) and [split](../../../docs/criteria.md#splitting) task thresholds
-     - files and lines changed per task and per item (from deliver's `task <n> committed` log lines)
+     - files and lines changed per task and per item (from deliver's `task <n> committed` and `task <n> applied` log lines)
      - decisions the user overrode or questions they found unnecessary (from the `develop.md` decisions, standalone records' recommendation taken in `architecture/decisions/`, and the item logs)
      - Explore subagent use, and project.md refreshes that turned out to be needed or not
      - split proposals: how often a split was proposed, and how often you kept the work whole
