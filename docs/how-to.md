@@ -24,6 +24,11 @@ Open its folder: `workspace/projects/<project>/items/<NNN>-<slug>/`. `item.md` h
 ### Start new work
 `/hq <description>` or `/new-item <project> <description>`. You get a numbered item with its kind, size and first phase, and Claude asks before starting.
 
+### Have your ticket board checked before work starts
+Fill `## Board` in `workspace/projects/<project>/project.md` (add the section if it's missing): which board, how to read it (tool or file), whose tickets and, if the values don't make it obvious, the priority order. You can also name a dedicated Slack channel to read for context. If the tool is an MCP server, [connect it](#connect-an-mcp-server-or-api) and log in first.
+
+Before starting an item, Claude runs the [board check](process.md#board-check). If a more urgent ticket is assigned to you (any open one, when the item has no ticket on the board), or the board can't be read, it says so and asks whether to start anyway, in every mode; a no leaves the item untouched. List an item's tickets in its item.md `tickets:`: while the item is active or waiting on you, they count as covered and aren't raised. Background slots and grant runs don't check the board.
+
 ### Decide an architecture question
 `/architect <project> [<item>] <question>`. You get options with a boring baseline, a matrix and a recommendation. With an item, it goes through develop (an L item past define) and your choice goes into its develop.md; otherwise run it without the item, and your choice goes into `architecture/decisions/`.
 

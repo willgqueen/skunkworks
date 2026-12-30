@@ -4,7 +4,7 @@ A reference for every skill in [`.claude/skills/`](../.claude/skills/). Each one
 
 A **Calls** row lists exactly the skills a skill's body calls, each written there as `the **<name>** skill`, `through **<name>**` or `with **<name>**` (lowercase and case-sensitive; `through` may take a bold list, as `through **a**, **b** or **c**`; `/<name>` text doesn't count); `scripts/check_docs.py` checks it. Which agents each skill uses is in [agents.md](agents.md); for an item, the fan-out steps record their runs in the [agent log](agents.md#briefs-and-reports) with `scripts/agent_log.py`.
 
-Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it or a [grant](criteria.md#operating-modes) waives it. Under mode `autonomous` or a grant, it [parks](process.md#park-or-ask) questions for you instead of asking.
+Every phase skill follows the same shape: **load → ground → work → write → update item → gate**, with its [shared steps](process.md#phase-skill-steps) written once. It stops at its gate until you approve, unless the [gate policy](criteria.md#gate-policy) passes it or a [grant](criteria.md#operating-modes) waives it. Under mode `autonomous` or a grant, it [parks](process.md#park-or-ask) questions for you instead of asking. Where project.md names a ticket board, a [board check](process.md#board-check) comes before the item is claimed, and its question is never parked.
 
 ## hq
 
@@ -74,7 +74,7 @@ Sets up the [standard CI](ci.md) in a GitHub repo.
 
 ## repo-context
 
-Builds or refreshes a project's `project.md` and `architecture/` folder from a target repo, read-only. New projects start `supervised`; a refresh keeps the project's mode.
+Builds or refreshes a project's `project.md` and `architecture/` folder from a target repo, read-only. New projects start `supervised`, with *Board* empty; a refresh keeps the project's *Board* and mode.
 
 | | |
 |---|---|

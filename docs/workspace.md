@@ -73,7 +73,7 @@ The `item.md` frontmatter is defined by [templates/workspace/item.md](../templat
 
 An item can link to tickets in an external tracker:
 
-- **Ticket ids:** item.md's `tickets: [ABC-1, ABC-2]`. An id is letters, digits, `.`, `-` and `_`. `#` is excluded because ` #` starts a frontmatter comment, and `/` because it's reserved for a cross-project `<project>/<id>` form, so GitHub's `#12` is written `GH-12`. The board shows the ids and reports bad ones as problems.
+- **Ticket ids:** item.md's `tickets: [ABC-1, ABC-2]`. An id is letters, digits, `.`, `-` and `_`. `#` is excluded because ` #` starts a frontmatter comment, and `/` because it's reserved for a cross-project `<project>/<id>` form, so GitHub's `#12` is written `GH-12`. The board shows the ids and reports bad ones as problems. While the item is active or waiting on you, they also mark those tickets as covered at the [board check](process.md#board-check).
 - **Story ids:** a deliver.md task line can end with `(story: <id>)`. Ticking keeps it; commits and the changelog leave it out.
 - **Ticket levels:** by default an `initiative` maps to an epic, a `feature` to a story, a `task` to a task or sub-task, and an `investigation` to a spike. A `## Ticket hierarchy` section in project.md overrides this.
 - **Opt-in:** `- PR ticket line: yes` in *Ticket hierarchy* lets [deliver](../.claude/skills/deliver/SKILL.md) put the ids on the PR's `Ticket:` line, and in commit subjects when the repo requires them.
