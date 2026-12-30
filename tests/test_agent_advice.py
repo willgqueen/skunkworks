@@ -96,13 +96,35 @@ class AgentAdvice(unittest.TestCase):
                                                "command": 'python3 -I "$CLAUDE_PROJECT_DIR"/.claude/hooks/agent_advice.py'}])
 
     def test_roster_reminder(self):
-        notes = self.advice("x", kind="general-purpose")
-        self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith("Roster rule"))
-        self.assertTrue(self.advice("x", kind="")[0].startswith("Roster rule"))
+        for kind in ("general-purpose", ""):
+            with self.subTest(kind=kind):
+                denial, rest = hook.split(self.advice("x", kind=kind))
+                self.assertIn("general-purpose", denial)
+                self.assertEqual(rest, [])
+        for kind in ("claude-code-guide", "web-fetch", "statusline-setup"):
+            with self.subTest(kind=kind):
+                denial, rest = hook.split(self.advice("x", kind=kind))
+                self.assertIsNone(denial)
+                self.assertEqual(len(rest), 1)
+                self.assertTrue(rest[0].startswith("Roster rule"))
+                self.assertIn(kind, rest[0])
         (self.home / ".claude/agents").mkdir(parents=True)
         (self.home / ".claude/agents/client-helper.md").write_text("---\nname: client-helper\n---\n")
         self.assertEqual(self.advice("x", kind="client-helper"), [])
+
+    def test_roster_agents_get_nothing(self):
+        for kind in (*hook.custom_agents(), *hook.builtin_agents()):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.advice("x", kind=kind), [])
+
+    def test_settings_deny_the_same_agents(self):
+        rules = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]["deny"]
+        self.assertEqual({r for r in rules if r.startswith("Agent")}, {f"Agent({kind})" for kind in hook.DENIED})
+        self.assertEqual(set(hook.DENIED), {"general-purpose", "fork", "claude"})
+
+    def test_settings_stop_subagents_starting_agents(self):
+        env = json.loads((ROOT / ".claude/settings.json").read_text())["env"]
+        self.assertEqual(env["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"], "1")
 
     def test_subagent_calls_and_other_tools_get_nothing(self):
         self.assertEqual(self.advice(TREE, agent_id="a"), [])
@@ -125,6 +147,20 @@ class AgentAdviceProcess(unittest.TestCase):
                 self.assertEqual(list(out), ["hookSpecificOutput"])
                 self.assertEqual(set(out["hookSpecificOutput"]), {"hookEventName", "additionalContext"})
                 self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+
+    def test_denied_agents(self):
+        cases = [({"subagent_type": kind}, kind) for kind in ("general-purpose", "fork", "claude")]
+        cases += [({"subagent_type": ""}, "general-purpose"), ({}, "general-purpose")]
+        for tool in ("Agent", "Task"):
+            for args, named in cases:
+                with self.subTest(tool=tool, args=args):
+                    out = json.loads(self.run_hook(json.dumps(
+                        {"tool_name": tool, "tool_input": {**args, "prompt": "x"}})))["hookSpecificOutput"]
+                    self.assertEqual(set(out), {"hookEventName", "permissionDecision", "permissionDecisionReason"})
+                    self.assertEqual(out["permissionDecision"], "deny")
+                    self.assertIn(f": {named} ", out["permissionDecisionReason"])
+                    self.assertIn("docs/agents.md#roster", out["permissionDecisionReason"])
+                    self.assertNotIn("Roster rule", out["permissionDecisionReason"])
 
     def test_silent_cases(self):
         for data in ["not json", "[]", json.dumps({"agent_id": "a", "tool_name": "Agent",
@@ -173,6 +209,12 @@ class AgentAdviceDeny(unittest.TestCase):
                                     ("implementer", None, "no item here")):
             with self.subTest(kind=kind, model=model, prompt=prompt):
                 self.assertEqual(self.run_hook(prompt, kind, model), "")
+
+    def test_denied_agents_need_no_roster(self):
+        (self.root / ".claude/agents/broken.md").mkdir()
+        (self.root / "docs/agents.md").unlink()
+        out = json.loads(self.run_hook("x", kind="fork"))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
 
     def test_errors_fail_open(self):
         bad_item = self.ws / "projects/p/items/009-bad/item.md"

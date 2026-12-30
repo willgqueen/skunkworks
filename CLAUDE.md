@@ -6,7 +6,7 @@ The control center for orchestrating software work (ideation → planning → ar
 
 - `.claude/skills/<name>/SKILL.md`: skills, each callable as `/<name>`
 - `.claude/agents/`: the custom agents (implementer, reviewer, verifier, researcher, architect, challenger); roster in `docs/agents.md`
-- `.claude/hooks/`: the guard hook and its MCP allowlist (subagents can't act outward), and the agent-launch hook (denies model-policy slips, reminds otherwise)
+- `.claude/hooks/`: the guard hook and its MCP allowlist (subagents can't act outward), and the agent-launch hook (denies general-purpose, fork and `claude` agents and model-policy slips, reminds otherwise)
 - `.claude/settings.json`: project settings, including access to the folder that holds this repo (`~/repos`)
 - `templates/workspace/`: templates for workspace files
 - `scripts/`: python3 scripts (shared helpers in `common.py`, board with its `runs.py`, `staleness.py` and `leftovers.py`, grant, ledger, review manifests, review plan, review status, item id reservation, shared records, agent log, status line, session check, session board, slots, docs check, skills lint, leak check, test runner, test sandbox, viewer and its page in `scripts/viewer/`)

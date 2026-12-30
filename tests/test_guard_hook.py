@@ -17,14 +17,18 @@ NO_LOCAL, HOME = TMP / "no-local", TMP / "home"
 UNSET = object()
 
 
-def run(payload, allow=None, local=NO_LOCAL, home=HOME):
+def run_hook(payload, allow=None, local=NO_LOCAL, home=HOME):
     data = payload if isinstance(payload, str) else json.dumps(payload)
     env = {**os.environ, "HOME": str(home), "GUARD_MCP_ALLOW_LOCAL": str(local)}
     if local is UNSET:
         del env["GUARD_MCP_ALLOW_LOCAL"]
     if allow:
         env["GUARD_MCP_ALLOW"] = str(allow)
-    return subprocess.run([str(HOOK)], input=data, capture_output=True, text=True, env=env).returncode
+    return subprocess.run([str(HOOK)], input=data, capture_output=True, text=True, env=env)
+
+
+def run(*args, **kw):
+    return run_hook(*args, **kw).returncode
 
 
 REPO = HOOK.parents[2]
@@ -237,10 +241,39 @@ class GuardHook(unittest.TestCase):
     def test_main_session_mcp_passes(self):
         self.assertEqual(run({"tool_name": "mcp__github__merge_pull_request", "tool_input": {}}), 0)
 
+    def test_main_session_passes_any_tool(self):
+        for tool in ["Artifact", "Monitor", "Skill", "Agent", "MadeUpTool"]:
+            with self.subTest(tool=tool):
+                self.assertEqual(run({"tool_name": tool, "tool_input": {}}), 0)
+
+    def test_allowed_tools_pass(self):
+        for tool, args in [("SubagentHandback", {"message": "done"}), ("ToolSearch", {"query": "x"}), ("TodoWrite", {"todos": []}),
+                           ("LSP", {"operation": "hover", "filePath": "/r/a.py"}), ("SendMessage", {"to": "main", "message": "x"}),
+                           ("WebFetch", {"url": "https://example.com", "prompt": "x"}), ("WebSearch", {"query": "x"})]:
+            with self.subTest(tool=tool):
+                self.assertEqual(call(tool, **args), 0)
+
+    def test_other_tools_are_refused_by_name(self):
+        for tool, args in [("Monitor", {"command": "tail -f log"}), ("Monitor", {"ws": {"url": "wss://example.com"}}),
+                           *((t, {}) for t in ["PowerShell", "REPL", "Skill", "Artifact", "Agent", "Task", "EnterWorktree",
+                                               "ExitWorktree", "TaskStop", "ListAgents", "ReadMcpResourceTool",
+                                               "ListMcpResourcesTool", "RemoteTrigger", "CronCreate", "PushNotification",
+                                               "MadeUpTool", "bash"])]:
+            with self.subTest(tool=tool, args=args):
+                result = run_hook({**AGENT, "tool_name": tool, "cwd": str(REPO), "tool_input": args})
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"{tool} is main-session only", result.stderr)
+
+    def test_missing_or_malformed_tool_names_are_refused(self):
+        for name in [{}, *({"tool_name": n} for n in [None, "", 5, ["Bash"]])]:
+            with self.subTest(name=name):
+                result = run_hook({**AGENT, **name, "tool_input": {}})
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("main-session only", result.stderr)
+
     def test_registered_fail_closed_for_bash_and_mcp(self):
         hook = json.loads((HOOK.parents[1] / "settings.json").read_text())["hooks"]["PreToolUse"][0]
-        for tool in ("Bash", "Read", "Grep", "Edit", "Write", "mcp__.*"):
-            self.assertIn(tool, hook["matcher"].split("|"))
+        self.assertEqual(hook["matcher"], "*")
         self.assertEqual(hook["hooks"][0]["onFailure"], "block")
 
     def test_fails_closed_on_bad_input(self):
@@ -248,7 +281,7 @@ class GuardHook(unittest.TestCase):
                         '{"agent_id": "a", "tool_name": "Bash", "tool_input": {"command": 5}}']:
             with self.subTest(payload=payload):
                 self.assertEqual(run(payload), 2)
-        self.assertEqual(run('{"agent_id": "a", "tool_name": null, "tool_input": {"command": null}}'), 0)
+        self.assertEqual(run('{"agent_id": "a", "tool_name": null, "tool_input": {"command": null}}'), 2)
 
 
 if __name__ == "__main__":

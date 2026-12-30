@@ -1,7 +1,15 @@
 {
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
   "permissions": {
     "additionalDirectories": [
       "../"
+    ],
+    "deny": [
+      "Agent(general-purpose)",
+      "Agent(fork)",
+      "Agent(claude)"
     ]
   },
   "statusLine": {
@@ -12,7 +20,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|NotebookRead|mcp__.*",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
