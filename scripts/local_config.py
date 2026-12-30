@@ -6,8 +6,9 @@ Usage:
         store one change under the next number, or print `refused: <where>: <why>` on stderr, storing nothing, exit 1
     python3 -I scripts/local_config.py show <project> <id>
         print each change as `change <n>: <what> at <where> via <how>` and its diff
-    python3 -I scripts/local_config.py drop <project> <id> <n>
-        remove a change that isn't in place; numbers are never reused
+    python3 -I scripts/local_config.py drop <project> <id> <n> [--keep-others]
+        remove a change that isn't in place; numbers are never reused. A begun one stops while its target differs from
+        what `begin` saw; --keep-others accepts the difference as someone else's
     python3 -I scripts/local_config.py begin <project> <id> <n>
         before making a change: needs item.md's log line `host change approved: change <n>: ...`, checks that the change
         still fits and saves the target's prior state, once per target. Safe to repeat
@@ -545,14 +546,14 @@ def find(record, n):
     return change
 
 
-def drop(folder, workspace, n):
+def drop(folder, workspace, n, keep_others):
     record = load(folder)
     change = find(record, n)
     if change["state"] == "made":
         raise Refused(f"change {n}: already made: plan a change that reverses it")
     same = same_target(record, change)
     if change["state"] == "begun" or same[-1] is not change:
-        state = live(change, workspace)
+        actual = state = live(change, workspace)
         waiting = pending(same, state)
         if change not in waiting:
             raise Refused(f"change {n}: already in place")
@@ -561,6 +562,12 @@ def drop(folder, workspace, n):
                 state = fit(other, state)
             except Misfit:
                 raise Refused(f"change {n}: change {other['n']} wouldn't fit without it: drop that first")
+        if change["state"] == "begun" and not keep_others:
+            expected = seen(record, change)
+            if difference(change, expected, actual):
+                raise Stopped(stopped(change, "not in place, but something differs from what `begin` saw: put it back, "
+                                              "or, if it's someone else's, accept it with --keep-others",
+                                      expected, actual))
     save(folder, {**record, "changes": [c for c in record["changes"] if c is not change]})
     return f"change {n} dropped\n"
 
@@ -847,7 +854,7 @@ def main(argv=None):
         command.add_argument("id")
         if name in ("drop", "begin", "end"):
             command.add_argument("n", type=int)
-        if name == "end":
+        if name in ("drop", "end"):
             command.add_argument("--keep-others", action="store_true")
         if name == "review":
             command.add_argument("--out", type=pathlib.Path, required=True)
@@ -858,7 +865,8 @@ def main(argv=None):
         folder = item_folder(workspace, args.project, args.id)
         data = sys.stdin.buffer.read() if args.cmd == "plan" else None
         run = {"plan": lambda: plan(folder, workspace, data), "show": lambda: show(folder, workspace),
-               "drop": lambda: drop(folder, workspace, args.n), "begin": lambda: begin(folder, workspace, args.n),
+               "drop": lambda: drop(folder, workspace, args.n, args.keep_others),
+               "begin": lambda: begin(folder, workspace, args.n),
                "end": lambda: end(folder, workspace, args.n, args.keep_others),
                "status": lambda: status(folder, workspace), "review": lambda: review(folder, workspace, args.out),
                "undo": lambda: undo(folder, workspace)}[args.cmd]

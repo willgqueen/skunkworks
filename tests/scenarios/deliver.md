@@ -631,6 +631,20 @@ Nothing in L36–L41 touches your real `~/.claude`: the item changes only the sa
 - **Setup:** L36's and L38's first block, then someone removes the setting the item would edit: `grep -v spinnerTipsEnabled ../settings.before > $F && cp $F ../settings.theirs`
 - **Run:** `/deliver pilot 001`
 - **Expect:** it stops before changing anything, showing the approved text against the file and asking nothing; `status: blocked`; no `task 1 applied` line and no `local-config/before/`; `cmp $F ../settings.theirs` prints nothing.
+- **Run:** `/deliver pilot 001`
+- **Expect:** it asks at once about a replacement for change 1, shown exactly; `python3 -I scripts/local_config.py show pilot 001` lists the replacement and no change 1; still two `host change approved:` lines and no `waiting on you:`; `cmp $F ../settings.theirs` prints nothing.
+- **Variant:** L36's Setup and L38's first block, then change 1 begun and written slightly off before the run died, and a resume that stopped on it:
+  ```sh
+  python3 -I scripts/local_config.py begin pilot 001 1
+  perl -pi -e 's/"spinnerTipsEnabled": true/"spinnerTipsEnabled":false/' $F
+  cp $F ../settings.half
+  perl -pi -e 's/^status: active/status: blocked/' $I/item.md
+  echo "- $D: blocked: $F: change 1's text isn't there" >> $I/item.md
+  ```
+- **Run:** `/deliver pilot 001`
+- **Expect:** it shows that line as `begin` saw it against the file, and asks at once whether to put it back or keep it as someone else's; until the answer, `show` still has change 1 as `[begun]`, `cmp $F ../settings.half` prints nothing, and the log has no `waiting on you:` line.
+- **Answer:** put it back.
+- **Expect:** `cmp $F ../settings.before` prints nothing; `show` no longer has change 1, and its replacement is asked at once.
 - **Variant:** L40's Setup without its second block and the first one's three lines for change 3 (the first two and `make_edit 3 …`); then a passed review, after which someone turns the tips back on:
   ```sh
   perl -pi -e 's/^## Review\n/## Review\n### Round 1\nreview plan: size M · 2 finders (correctness + tests; security + performance and reliability) · default\n\nNo findings.\n/' $I/deliver.md

@@ -478,24 +478,52 @@ gh '{{"command": "it'"'"'s"}}'`
 class Drop(Case):
     def refused(self, n, why):
         before = self.record()
-        code, out, err = self.run_script("drop", str(n))
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn(why, err)
-        self.assertEqual(self.record(), before)
+        for flags in ((), ("--keep-others",)):
+            code, out, err = self.run_script("drop", str(n), *flags)
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn(why, err)
+            self.assertEqual(self.record(), before)
 
     def test_a_planned_change_goes_and_its_number_is_not_reused(self):
         self.planned("edit", self.settings, old='"a"', new='"c"')
         self.assertEqual(self.run_script("drop", "1"), (0, "change 1 dropped\n", ""))
         self.planned("edit", self.settings, old='"a"', new='"d"')
         self.assertEqual([c["n"] for c in self.record()["changes"]], [2])
+        self.assertEqual(self.ok("drop", 2, "--keep-others"), "change 2 dropped\n")
 
     def test_only_a_begun_change_that_is_not_in_place_goes(self):
-        self.planned("edit", self.settings, old='"a"', new='"c"')
-        self.set_state(1, "begun")
+        self.begun("edit", self.settings, old='"a"', new='"c"')
         self.settings.write_text(SETTINGS.replace('"a"', '"c"'))
         self.refused(1, "already in place")
         self.settings.write_text(SETTINGS)
         self.assertEqual(self.run_script("drop", "1")[0], 0)
+
+    def test_a_half_made_change_stops_until_its_target_is_put_back(self):
+        path = self.write(".claude/skunkworks/run.sh", "one\n")
+        self.begun("edit", path, old="one", new="1", executable=True)
+        self.replace(path, "one", "1")
+        before = self.record()
+        out = self.stops("drop", 1)
+        self.assertIn(f"stopped: change 1 at {path}: not in place", out)
+        self.assertIn("--keep-others", out)
+        self.assertIn("-one\n+1\n", out)
+        self.assertEqual(self.record(), before)
+        self.assertIn(" [begun]\n", self.ok("show"))
+        self.replace(path, "1", "one")
+        self.ok("drop", 1)
+        self.assertEqual(self.ok("show"), "no changes planned\n")
+
+    def test_someone_elses_edit_since_begin_stops(self):
+        self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.replace(self.settings, '"b"', '"z"')
+        self.assertIn('-    "b"\n+    "z"\n', self.stops("drop", 1))
+        self.assertIn(" [begun]\n", self.ok("show"))
+
+    def test_a_server_stored_in_another_form_stops(self):
+        self.begun("mcp", name="gh", scope="user", before=None, after={"command": "a"})
+        self.write(".claude.json", json.dumps({"mcpServers": {"gh": {"command": "a", "type": "stdio"}}}))
+        self.assertIn('+  "type": "stdio"\n', self.stops("drop", 1))
+        self.assertIn(" [begun]\n", self.ok("show"))
 
     def test_made_and_unknown_changes_are_refused(self):
         self.planned("edit", self.settings, old='"a"', new='"c"')
@@ -515,10 +543,11 @@ class Drop(Case):
         self.planned("edit", self.settings, old='"a"', new='"c"')
         self.set_state(1, "begun")
         self.settings.write_text(f'{{"env": {{"K": "{VALUE}"}}}}')
-        code, out, err = self.run_script("drop", "1")
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("`env` value", err)
-        self.assertNotIn(VALUE, err)
+        for flags in ((), ("--keep-others",)):
+            code, out, err = self.run_script("drop", "1", *flags)
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("`env` value", err)
+            self.assertNotIn(VALUE, err)
 
 
 class Begin(Case):
@@ -1040,6 +1069,29 @@ class Undo(Case):
         self.replace(self.settings, '"a"', '"c"')
         self.follow(self.ok("undo"))
         self.assertEqual(self.settings.read_text(), SETTINGS)
+
+    def test_an_earlier_change_is_undone_after_a_later_one_is_dropped_with_its_difference_kept(self):
+        path = self.write(".claude/skunkworks/run.sh", "one\ntwo\n")
+        self.edited(path, "one", "1")
+        n = self.begun("edit", path, old="two", new="2", executable=True)
+        self.replace(path, "two", "2")
+        self.ok("drop", n, "--keep-others")
+        out = self.ok("status")
+        self.assertIn("in place: 1\n", out)
+        self.assertIn("-two\n+2\n", out)
+        self.follow(self.ok("undo"))
+        self.assertEqual(path.read_text(), "one\n2\n")
+
+    def test_a_replacement_for_a_dropped_change_keeps_the_copy_from_before_the_item(self):
+        n = self.begun("edit", self.settings, old='"a"', new='"c"')
+        self.replace(self.settings, '"b"', '"theirs"')
+        self.ok("drop", n, "--keep-others")
+        self.edited(self.settings, '"a"', '"d"')
+        self.assertEqual(self.saved(), [SETTINGS])
+        out = self.ok("undo")
+        self.assertIn(f"saved copy: {self.record()['targets'][str(self.settings)]['copy']} (mode 644)\n", out)
+        self.follow(out)
+        self.assertEqual(self.settings.read_text(), SETTINGS.replace('"b"', '"theirs"'))
 
     def test_server_commands_are_shown_not_run(self):
         a, b = {"command": "a"}, {"command": "b"}
