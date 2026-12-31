@@ -26,7 +26,9 @@ class NoRun(Exception):
 
 
 class SeveralRuns(ValueError):
-    pass
+    def __init__(self, runs):
+        super().__init__("several active runs: " + ", ".join(f"{g['id']} ({', '.join(g['projects'])})" for g in runs)
+                         + "; name a project or run id with --run")
 
 
 def lines(text, name):
@@ -149,8 +151,7 @@ def find_run(workspace, sid=None, named=None, rows=False, now=None, criteria_pat
     if not left:
         raise NoRun("no active run")
     if len(left) > 1:
-        raise SeveralRuns("several active runs: " + ", ".join(f"{g['id']} ({', '.join(g['projects'])})" for g in left)
-                          + "; name a project or run id with --run")
+        raise SeveralRuns(left)
     return left[0]
 
 

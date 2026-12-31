@@ -317,12 +317,12 @@ def _name(presence, beat, sid):
 
 
 def _notices(workspace, events, now):
-    """Append a notice per (scope, text, session, name, event) under the caller's lock; a failed post is dropped so it
-    never changes the command."""
-    for scope, text, sid, name, event in events:
+    """Append a notice per (scope, text, session, name, event[, holder]) under the caller's lock; a failed post is
+    dropped so it never changes the command."""
+    for scope, text, sid, name, event, *holder in events:
         try:
-            records.append_locked(workspace, scope=scope, kind="notice", text=text, now=now,
-                                  attrs={"session": sid, "name": name, "event": event})
+            records.append_locked(workspace, scope=scope, kind="notice", text=text, now=now, attrs={
+                "session": sid, "name": name, "event": event, **({"holder": holder[0]} if holder else {})})
         except Exception:
             pass
 
@@ -510,7 +510,7 @@ def move(caller, old, new, scope, cwd=".", now=None, workspace=None, wait=None, 
         presence["items"].append({"scope": scope, "phase": phase})
         _write(path, presence)
         _notices(ws, [(scope, f"moved {scope} from {_who(ws, old)} to {_who(ws, new)}", caller, _who(ws, caller),
-                       "take-over")], now)
+                       "take-over", new)], now)
     return 0, []
 
 
@@ -525,8 +525,8 @@ def release_holder(caller, holder, scope, now=None, workspace=None, wait=None):
         if presence and _holds(presence, scope):
             _drop(presence, scope)
             _write(path, presence)
-            _notices(ws, [(scope, f"released {scope} from {_who(ws, holder)}", caller, _who(ws, caller), "release")],
-                     now)
+            _notices(ws, [(scope, f"released {scope} from {_who(ws, holder)}", caller, _who(ws, caller), "release",
+                           holder)], now)
 
 
 def prompt(session_id, cwd=".", name=None, now=None, workspace=None, wait=None):

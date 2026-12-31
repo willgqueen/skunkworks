@@ -603,6 +603,9 @@ class Slots(Picks):
         return [(r["scope"], r["text"], r["attrs"]["session"], r["attrs"]["event"])
                 for r in sessions.notices(self.ws, None, self.NOW, full=True)]
 
+    def holders(self):
+        return [r["attrs"].get("holder") for r in sessions.notices(self.ws, None, self.NOW, full=True)]
+
     def snapshot(self):
         return {p.name: p.read_bytes() for p in [slots.path(self.ws), *self.ws.glob("sessions/*.json")]
                 } | {"records": [r["text"] for r in sessions.notices(self.ws, None, self.NOW, full=True)]}
@@ -730,6 +733,7 @@ class Move(Slots):
         self.assertEqual(json.loads((self.ws / "sessions/new.json").read_text())["seen"], seen)
         self.assertEqual(self.notices(),
                          [("skunkworks/155", "moved skunkworks/155 from old to new", "hq", "take-over")])
+        self.assertEqual(self.holders(), ["new"])
 
     def test_move_with_the_old_claim_already_released(self):
         self.assertEqual(self.move(), (0, []))
@@ -819,6 +823,7 @@ class ReleaseHolder(Slots):
         sessions.release_holder("hq", "a", "skunkworks/155", now=self.NOW, workspace=self.ws)
         self.assertEqual(self.items("a"), [{"scope": "skunkworks/156", "phase": "deliver"}])
         self.assertEqual(self.notices(), [("skunkworks/155", "released skunkworks/155 from a", "hq", "release")])
+        self.assertEqual(self.holders(), ["a"])
         before = self.snapshot()
         sessions.release_holder("hq", "a", "skunkworks/155", now=self.NOW, workspace=self.ws)
         self.assertEqual(self.snapshot(), before)

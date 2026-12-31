@@ -25,7 +25,7 @@ workspace/
   inbox.md                    # raw ideas, not yet triaged
   slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), relaunches per slot number and renames on or off, both for the run (grant stem) `run`; written by slots.py under the lock
   grants/
-    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end; kept once ended (criteria.md#operating-modes)
+    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end (who may: process.md#parallel-sessions); kept once ended (criteria.md#operating-modes)
   projects/
     <project>/                # one per repo or idea; slug matches the repo folder name
       project.md              # what it is, repo path(s), stack, learned conventions
@@ -111,6 +111,8 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 | `notice` | session | `scope`, `text`, `attrs` | 7 | sessions.py's views and prompt hook |
 
 `brief` and `report` are the agent log, written by `scripts/agent_log.py` (commands in its docstring), one record per state change, scoped `<project>/<id>`. Their attrs hold `run` (`<agent>-<n>` per item and phase), `agent`, `phase` and `round` (the review folder or `wave-<n>`); `text` is the brief's objective or the report's summary. A refute run's `brief` adds its `candidates` (`id` `C<n>`, numbered per round, `severity`, `location`, `issue`, `scenario`), which its re-briefs keep. A `report` adds the envelope's `status` (`completed`, `failed`, `input-required`), `artifacts`, `coverage` and `open`, a failed parse's `reason`, and the parsed body: the verifier's `results` (`ac`, `result`, `detail`), a finder's `findings` (`severity`, `location`, `issue`, `scenario`) or a refute run's `verdicts` (`id`, `verdict`, `why`).
+
+A `notice`'s attrs hold the posting `session`, its `name` and the `event`; when hq moves or releases a slot's claim, also `holder`, the id of the slot that got it or let it go.
 
 ## Log vocabulary
 

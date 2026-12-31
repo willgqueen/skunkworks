@@ -1,25 +1,29 @@
-"""Write the active grant: its run log, its owner and its end (docs/criteria.md#operating-modes).
+"""Write a run's grant file: its run log, its owner and its end (docs/criteria.md#operating-modes).
 
 Usage:
     python3 -I scripts/grant.py append <project>/<id> <event>
         adds `- <date time>: <project>/<id> <event>` as the last line of *Run log*; the events are board.py's
-        RUN_EVENTS; exit 2, writing nothing, on an unknown event, a scope not <project>/<NNN> or a project outside
-        the grant
-    python3 -I scripts/grant.py end <reason>
-        adds `ended: <date time>: <reason>` under *Ended*; exit 2, writing nothing, unless the reason is one
-        non-empty line
-    python3 -I scripts/grant.py owner
-        prints `mine`, `other <name or id>` when another fresh session owns the grant, else `none` (no *Owner*, an
+        RUN_EVENTS. A slot (scripts/slots.py) writes only to its own run, an owner to its own run holding the project,
+        and another session to the run that applies to the project, only while it holds the item or, having let go of
+        it since the run started, until another session claims it; anyone else: exit 1. Exit 2 on an unknown event or
+        a scope not <project>/<NNN>
+    python3 -I scripts/grant.py end <reason> [--run RUN]
+        adds `ended: <date time>: <reason>` under *Ended*; exit 1 unless this session owns the run, 2 unless the
+        reason is one non-empty line
+    python3 -I scripts/grant.py owner [--run RUN]
+        prints `mine`, `other <name or id>` when another fresh session owns the run, else `none` (no *Owner*, an
         empty one, or the owner's session is stale or gone)
-    python3 -I scripts/grant.py owner set
-        writes *Owner* as this session's id and its name, if it has one other than the id (adding the section before
-        *Run log* without one); exit 1 while another fresh session owns the grant
-    python3 -I scripts/grant.py owner clear
-        empties *Owner*; exit 1 unless this session owns the grant
-This session is CLAUDE_CODE_SESSION_ID; the owner commands exit 2 when it's unset or invalid.
-Every command takes [--workspace PATH]. The active grant is the newest without `ended:`, as board.grants reads it;
-with none, exit 3. Each write re-reads the grant under the workspace lock and replaces the file atomically, so
-unlocked readers never see a torn file. Times are local, YYYY-MM-DD HH:MM.
+    python3 -I scripts/grant.py owner set [--run RUN]
+        takes the run over: writes *Owner* as this session's id and its name, if it has one other than the id (adding
+        the section before *Run log* without one); exit 1 while another fresh session owns it. Without --run: the only
+        active run no fresh session owns, else this session's own
+    python3 -I scripts/grant.py owner clear [--run RUN]
+        empties *Owner*; exit 1 unless this session owns the run
+RUN is an active run's id, tried first, or a project it holds; without it, the run is this session's (runs.find_run).
+This session is CLAUDE_CODE_SESSION_ID. A refused command writes nothing: exit 1 when this session may not do it, 2 on
+a bad argument, that variable unset or invalid, or several runs (listed), 3 with no active run.
+Every command takes [--workspace PATH]. Each write picks the run and checks this session under the workspace lock and
+replaces the file atomically, so unlocked readers never see a torn file. Times are local, YYYY-MM-DD HH:MM.
 """
 import argparse
 import datetime
@@ -35,21 +39,11 @@ import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
 SCOPE = re.compile(r"^([^/\s]+)/\d{3,}$")
-
-
-class NoGrant(Exception):
-    pass
+NoGrant = board.NoRun
 
 
 class Refused(Exception):
     pass
-
-
-def active(workspace):
-    found = board.grants(workspace)
-    if not found:
-        raise NoGrant("no active grant")
-    return found[0]
 
 
 def now():
@@ -98,34 +92,62 @@ def _replace(path, text):
         raise
 
 
-def update(workspace, edit, check=lambda grant: None):
-    """Apply edit(text) to the active grant under the workspace lock, after check(grant) passes."""
-    active(workspace)
+def update(workspace, pick, edit):
+    """Apply edit(text) to the run pick() returns, both under the workspace lock."""
+    if not board.grants(workspace):
+        raise NoGrant("no active run")
     with reserve_id.workspace_lock(workspace):
-        grant = active(workspace)
-        check(grant)
-        path = workspace / "grants" / f"{grant['id']}.md"
+        path = workspace / "grants" / f"{pick()['id']}.md"
         _replace(path, edit(path.read_text()))
+
+
+def not_holder(workspace, grant, scope, sid):
+    """Why session sid neither holds the item nor was the last to, letting go since the grant's start; else None."""
+    holders = [s for s in sessions.read(workspace) if sessions._holds(s, scope)]
+    if any(s["id"] == sid for s in holders):
+        return None
+    if holders:
+        return f"{scope} is held by {', '.join(s['name'] for s in holders)}"
+    last = next((r for r in sessions.notices(workspace, None, full=True)
+                 if r["scope"] == scope and r["attrs"]["event"] in ("claim", "release", "take-over")), None)
+    if not last or last["attrs"]["event"] != "release" or last["attrs"].get("holder", last["attrs"]["session"]) != sid:
+        return f"this session isn't its owner, a slot of it or the last to hold {scope}"
+    let_go = sessions._at(last).astimezone().replace(tzinfo=None)
+    age = board.grant_age(grant, let_go)
+    if age is None or age < datetime.timedelta(0):
+        return f"this session let go of {scope} {let_go:%Y-%m-%d %H:%M}, not since the run's start ({grant['start']})"
+    return None
+
+
+def log_run(workspace, scope, sid):
+    """The run session sid logs the item's event to."""
+    project, active = scope.split("/")[0], board.grants(workspace)
+    run = board.holding(active, project)
+    if not run:
+        raise NoGrant(f"no active run for {project!r}")
+    slots = board.slot_rows(workspace)
+    if sid in slots:
+        own = next((g for g in active if g["id"] == slots[sid].get("grant")), None)
+        if not own:
+            raise NoGrant("no active run: this slot's has ended")
+        if project not in own["projects"]:
+            raise Refused(f"this slot's run {own['id']} doesn't hold {project}")
+        return own
+    if own := board.holding([g for g in active if g["owner"] and g["owner"]["id"] == sid], project):
+        return own
+    if why := not_holder(workspace, run, scope, sid):
+        raise Refused(f"can't log to run {run['id']}: {why}")
+    return run
 
 
 def append(workspace, scope, event):
     if event not in board.RUN_EVENTS:
         raise ValueError(f"unknown event '{event}' ({', '.join(board.RUN_EVENTS)})")
-    m = SCOPE.match(scope)
-    if not m:
+    if not SCOPE.match(scope):
         raise ValueError(f"scope '{scope}' isn't <project>/<NNN>")
-
-    def check(grant):
-        if m.group(1) not in grant["projects"]:
-            raise ValueError(f"project '{m.group(1)}' isn't in grant {grant['id']}")
-    update(workspace, lambda text: add_line(text, "Run log", f"- {now()}: {scope} {event}"), check)
-
-
-def end(workspace, reason):
-    reason = reason.strip()
-    if not reason or "\n" in reason or "\r" in reason:
-        raise ValueError("the reason must be one non-empty line")
-    update(workspace, lambda text: add_line(text, "Ended", f"ended: {now()}: {reason}"))
+    sid = me()
+    update(workspace, lambda: log_run(workspace, scope, sid),
+           lambda text: add_line(text, "Run log", f"- {now()}: {scope} {event}"))
 
 
 def me():
@@ -145,43 +167,74 @@ def status(workspace, grant, sid):
     return f"other {fresh['name']}" if fresh else "none"
 
 
-def owner(workspace):
+def refused(grant, held):
+    who = f"{held[len('other '):]} is in charge of it" if held != "none" else \
+        "no session is in charge of it; take it over first (grant.py owner set)"
+    return Refused(f"this session doesn't own run {grant['id']}: {who}")
+
+
+def owned(workspace, sid, run):
+    """The run find_run gives session sid, which must own it."""
+    grant = board.find_run(workspace, sid, run)
+    if (held := status(workspace, grant, sid)) != "mine":
+        raise refused(grant, held)
+    return grant
+
+
+def end(workspace, reason, run=None):
+    reason = reason.strip()
+    if not reason or "\n" in reason or "\r" in reason:
+        raise ValueError("the reason must be one non-empty line")
     sid = me()
-    return status(workspace, active(workspace), sid)
+    update(workspace, lambda: owned(workspace, sid, run),
+           lambda text: add_line(text, "Ended", f"ended: {now()}: {reason}"))
 
 
-def owner_set(workspace):
+def owner(workspace, run=None):
+    sid = me()
+    return status(workspace, board.find_run(workspace, sid, run), sid)
+
+
+def free_run(workspace, sid, run):
+    """The run, else of the active ones, that no fresh session owns, else that sid owns."""
+    active = board.grants(workspace) if run is None else [board.find_run(workspace, sid, run)]
+    if not active:
+        raise NoGrant("no active run")
+    held = [(g, status(workspace, g, sid)) for g in active]
+    found = [g for g, h in held if h == "none"] or [g for g, h in held if h == "mine"]
+    if not found:
+        raise Refused("; ".join(str(refused(g, h)) for g, h in held))
+    if len(found) > 1:
+        raise board.SeveralRuns(found)
+    return found[0]
+
+
+def owner_set(workspace, run=None):
     sid = me()
     mine = next((s for s in sessions.read(workspace) if s["id"] == sid), None)
     name = " ".join(mine["name"].split()) if mine else sid
     line = sid if name == sid else f"{sid} ({name})"
-
-    def check(grant):
-        if (held := status(workspace, grant, sid)).startswith("other "):
-            raise Refused(f"grant {grant['id']} is owned by {held[len('other '):]}")
-    update(workspace, lambda text: put_section(text, "Owner", line, "Run log"), check)
+    update(workspace, lambda: free_run(workspace, sid, run), lambda text: put_section(text, "Owner", line, "Run log"))
 
 
-def owner_clear(workspace):
+def owner_clear(workspace, run=None):
     sid = me()
-
-    def check(grant):
-        if status(workspace, grant, sid) != "mine":
-            raise Refused(f"grant {grant['id']} isn't owned by this session")
-    update(workspace, lambda text: put_section(text, "Owner", None, "Run log"), check)
+    update(workspace, lambda: owned(workspace, sid, run), lambda text: put_section(text, "Owner", None, "Run log"))
 
 
 def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workspace", type=pathlib.Path)
+    named = argparse.ArgumentParser(add_help=False)
+    named.add_argument("--run", metavar="RUN")
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
     a = sub.add_parser("append", parents=[common])
     a.add_argument("scope")
     a.add_argument("event")
-    e = sub.add_parser("end", parents=[common])
+    e = sub.add_parser("end", parents=[common, named])
     e.add_argument("reason")
-    o = sub.add_parser("owner", parents=[common])
+    o = sub.add_parser("owner", parents=[common, named])
     o.add_argument("action", nargs="?", choices=("set", "clear"))
     args = p.parse_args(argv)
     workspace = args.workspace or board.find_workspace()
@@ -189,11 +242,11 @@ def main(argv=None):
         if args.command == "append":
             append(workspace, args.scope, args.event)
         elif args.command == "end":
-            end(workspace, args.reason)
+            end(workspace, args.reason, args.run)
         elif args.action:
-            {"set": owner_set, "clear": owner_clear}[args.action](workspace)
+            {"set": owner_set, "clear": owner_clear}[args.action](workspace, args.run)
         else:
-            print(owner(workspace))
+            print(owner(workspace, args.run))
     except Refused as err:
         sys.stderr.write(f"grant: {err}\n")
         return 1
