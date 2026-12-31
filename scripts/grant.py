@@ -141,7 +141,7 @@ def status(workspace, grant, sid):
         return "none"
     if owner["id"] == sid:
         return "mine"
-    fresh = next((s for s in sessions.read(workspace) if s["id"] == owner["id"] and not s["stale"]), None)
+    fresh = board.in_charge(workspace, grant)
     return f"other {fresh['name']}" if fresh else "none"
 
 

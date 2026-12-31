@@ -64,7 +64,7 @@ def grants(workspace, include_ended=False):
 
 
 def warn_unparsed(grant):
-    for n, line in grant["unparsed"] if grant else ():
+    for n, line in grant["unparsed"]:
         print(f"warning: {grant['id']} run log line {n} not counted: {line}", file=sys.stderr)
 
 
@@ -105,6 +105,13 @@ def effective(workspace, grant, now=None, criteria_path=ROOT / "docs/criteria.md
     active = grants(workspace) if workspace else []
     held = {p: holding(active, p, now, criteria_path) for p in grant["projects"]}
     return [p for p, run in held.items() if run is None or run["id"] == grant["id"]]
+
+
+def in_charge(workspace, grant, now=None):
+    """The grant's owner's session (scripts/sessions.py) while it's fresh, else None."""
+    import sessions  # here, not at the top: sessions imports board, which imports runs
+    owner = grant["owner"]
+    return owner and next((s for s in sessions.read(workspace, now) if s["id"] == owner["id"] and not s["stale"]), None)
 
 
 def slot_rows(workspace):

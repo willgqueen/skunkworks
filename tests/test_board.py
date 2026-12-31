@@ -1810,7 +1810,7 @@ class ProjectPolicy(unittest.TestCase):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
         self.grant("2026-12-15-new", "2026-12-15 10:00", ["q"])
         self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
-        self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
+        self.assertEqual(self.collect_problems(), [])
         self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-old")
 
     def test_unstated_limits_are_problems_while_a_grant_is_active(self):
@@ -1841,7 +1841,7 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-run", start, ["p", "q"], words="keep working until truly blocked")
         self.grant("2026-12-14-gone", "2026-12-14 09:00", ["p"], ended=True)
         self.assertEqual(self.run_main("--waiting")[1], "Nothing is waiting on you.\n"
-                         f"Grant: keep working until truly blocked (p, q, since {start})\n")
+                         f"Grant: keep working until truly blocked (run 2026-12-15-run: p, q, since {start}, no owner)\n")
 
     def test_grant_owner(self):
         for line, owner in (("a", {"id": "a", "name": None}), ("a (alpha)", {"id": "a", "name": "alpha"}),
@@ -1855,18 +1855,45 @@ class ProjectPolicy(unittest.TestCase):
 
     def test_waiting_shows_the_grant_owner(self):
         start = self.recent()
-        for line, shown in (("a1", ", owner a1"), ("a1 (alpha)", ", owner alpha"), ("", ""), (None, "")):
+        for line, shown in (("a1", "owner a1 (not in charge)"), ("a1 (alpha)", "owner alpha (not in charge)"),
+                            ("", "no owner"), (None, "no owner")):
             with self.subTest(line=line):
                 self.grant("2026-12-15-run", start, ["p", "q"], owner=line)
                 self.assertEqual(self.run_main("--waiting")[1],
-                                 f"Nothing is waiting on you.\nGrant: keep going (p, q, since {start}{shown})\n")
+                                 "Nothing is waiting on you.\n"
+                                 f"Grant: keep going (run 2026-12-15-run: p, q, since {start}, {shown})\n")
 
     def test_waiting_labels_lapsed_grant(self):
         for start, label in (("2026-12-15 10:00", "Grant"), ("2026-12-15 09:00", "Grant (lapsed: 2 h since the grant started)")):
             with self.subTest(start=start):
-                grant = {"words": "keep going", "projects": ["p"], "start": start}
-                self.assertEqual(board.render_waiting([], grant=grant, now=self.NOW, criteria_path=self.criteria),
-                                 f"Nothing is waiting on you.\n{label}: keep going (p, since {start})")
+                grant = {"id": "a", "words": "keep going", "projects": ["p"], "start": start, "owner": None}
+                self.assertEqual(board.render_waiting([], active=[grant], now=self.NOW, criteria_path=self.criteria),
+                                 f"Nothing is waiting on you.\n{label}: keep going (run a: p, since {start}, no owner)")
+
+    def test_project_held_by_several_runs_is_a_problem_naming_them(self):
+        lapsed = "2 h since the grant started"
+        cases = (
+            ("2026-12-15 09:30", "2026-12-15 10:00", ["grants: p is held by 2 active runs (new, old); new applies there"]),
+            ("2026-12-15 08:00", "2026-12-15 10:00", ["grants: p is held by 2 active runs (new, old); new applies there",
+                                                      f"grants: old has lapsed ({lapsed}); end it"]),
+            ("2026-12-15 10:00", "2026-12-15 11:01", ["grants: p is held by 2 active runs (new, old); old applies there",
+                                                      "grants: new has lapsed (grant start in the future); end it"]),
+            ("2026-12-15 08:00", "2026-12-15 08:30", ["grants: p is held by 2 active runs (new, old)",
+                                                      f"grants: new has lapsed ({lapsed}); end it",
+                                                      f"grants: old has lapsed ({lapsed}); end it"]))
+        for old, new, expected in cases:
+            with self.subTest(old=old, new=new):
+                self.grant("old", old, ["p", "q"])
+                self.grant("new", new, ["p"])
+                self.grant("gone", "2026-12-15 10:30", ["p"], ended=True)
+                self.assertEqual(self.collect_problems(), expected)
+
+    def test_each_shared_project_is_its_own_problem(self):
+        self.grant("a", "2026-12-15 10:00", ["p", "q"])
+        self.grant("b", "2026-12-15 10:10", ["q", "p"])
+        self.grant("c", "2026-12-15 10:20", ["q"])
+        self.assertEqual(self.collect_problems(), ["grants: p is held by 2 active runs (b, a); b applies there",
+                                                   "grants: q is held by 3 active runs (c, b, a); c applies there"])
 
     def test_collect_reports_problems(self):
         self.project("## Mode\nfast\n")
@@ -2314,11 +2341,13 @@ class SeveralRuns(unittest.TestCase):
         (self.ws / "grants").mkdir()
 
     def run_file(self, stem, *projects, hours=1, owner="", events=(), ended=False, waives="no"):
+        """Writes the run and returns its start."""
         start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
         (self.ws / f"grants/{stem}.md").write_text(
-            f"# Grant\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects)
+            f"# Grant\n\n## Words\ngo on {stem}\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects)
             + f"\n## Waives gates\n{waives}\n\n## Owner\n{owner}\n\n## Run log\n"
             + "".join(f"- {start}: {e}\n" for e in events) + "\n## Ended\n" + f"ended: {start}: user\n" * ended)
+        return start
 
     def slots(self, **rows):
         (self.ws / "slots.json").write_text(json.dumps(
@@ -2499,6 +2528,53 @@ class SeveralRuns(unittest.TestCase):
             with self.subTest(me=me):
                 self.assertEqual(self.board("--run-stop", *args, me=me), (0, "", ""))
         self.assertEqual(self.board("--run-stop", me="new-hq")[1], fired)
+
+    def test_waiting_lists_every_active_run_newest_first(self):
+        none = "Nothing is waiting on you.\n"
+        self.run_file("gone", "p", ended=True)
+        self.assertEqual(self.board("--waiting"), (0, none, ""))
+        for first, second in ((2, 1), (1, 2), (13, 1), (1, 13), (14, 13)):
+            with self.subTest(first=first, second=second):
+                line, problem = {}, {}
+                for stem, projects, hours in (("a", ("p", "r"), first), ("b", ("skunkworks",), second)):
+                    start = self.run_file(stem, *projects, hours=hours)
+                    lapsed = hours > 12
+                    line[hours] = (f"Grant{' (lapsed: 12 h since the grant started)' * lapsed}: go on {stem} "
+                                   f"(run {stem}: {', '.join(projects)}, since {start}, no owner)\n")
+                    problem[hours] = (f"Problem: grants: {stem} has lapsed (12 h since the grant started); end it\n"
+                                      * lapsed)
+                newest = sorted(line)
+                self.assertEqual(self.board("--waiting"), (0, none + "".join(line[h] for h in newest)
+                                                           + "".join(problem[h] for h in newest), ""))
+
+    def test_waiting_says_whose_each_run_is(self):
+        now = board.datetime.datetime.now()
+        for sid, minutes in (("mine", 5), ("other", 5), ("quiet", 120)):
+            self.claim(sid, now=now, minutes_ago=minutes)
+        for n, (stem, owner) in enumerate((("a", "mine (alpha)"), ("b", "other (beta)"), ("c", "other"),
+                                           ("d", "quiet (gamma)"), ("e", "missing"), ("f", ""))):
+            self.run_file(stem, stem, hours=n + 1, owner=owner)
+        others = ["owner beta", "owner other", "owner gamma (not in charge)", "owner missing (not in charge)", "no owner"]
+        for me, first in (("mine", "owner alpha (this session)"), (None, "owner alpha")):
+            with self.subTest(me=me):
+                shown = re.findall(r"^Grant: .*:\d\d, (.*)\)$", self.board("--waiting", me=me)[1], re.M)
+                self.assertEqual(shown, [first, *others])
+        self.assertIn("owner missing (this session))\n", self.board("--waiting", me="missing")[1])
+
+    def test_waiting_takes_this_session_from_the_environment(self):
+        self.run_file("a", "p", owner="mine")
+        done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
+                               "--waiting"], capture_output=True, text=True,
+                              env={**os.environ, "CLAUDE_CODE_SESSION_ID": "mine"})
+        self.assertIn(", owner mine (this session))\n", done.stdout)
+
+    def test_unparsed_run_log_lines_of_every_active_run_warn(self):
+        for stem, project, hours, ended in (("a", "p", 2, False), ("b", "q", 1, False), ("gone", "r", 3, True)):
+            self.run_file(stem, project, hours=hours, events=[f"{project}/001 odd"], ended=ended)
+        for mode in ((), ("--json",), ("--waiting",)):
+            with self.subTest(mode=mode):
+                self.assertEqual(re.findall(r"^warning: (\w+) run log line 1 not counted", self.board(*mode)[2], re.M),
+                                 ["b", "a"])
 
 
 class Leftovers(unittest.TestCase):

@@ -8,7 +8,8 @@ Usage:
     python3 -I scripts/board.py                      markdown board
     python3 -I scripts/board.py --json               the same, as JSON
     python3 -I scripts/board.py --item <project>/<id or slug>  one item, as JSON
-    python3 -I scripts/board.py --waiting            the rows waiting on you, plus parse problems
+    python3 -I scripts/board.py --waiting            the rows waiting on you, each active run with its id, projects,
+                                                     start and owner (this session, in charge or not), and the problems
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --covered <project>  the tickets of its open items that are active or waiting on you,
                                                      one per line, in board order
@@ -17,15 +18,15 @@ Usage:
     python3 -I scripts/board.py --run <project or run id>  with --run-stop or --next-start: that run, a run id tried
                                                      first; else this session's (runs.find_run). No active run: exit 3;
                                                      several, listed: exit 2
-    python3 -I scripts/board.py --session <id>       with --run-stop or --next-start: this session's id, else
-                                                     $CLAUDE_CODE_SESSION_ID; items another fresh session claims
-                                                     don't wait on Claude, but for --run-stop those the grant's slots
-                                                     (workspace/slots.json) hold or are assigned
+    python3 -I scripts/board.py --session <id>       with --waiting, --run-stop or --next-start: this session's id,
+                                                     else $CLAUDE_CODE_SESSION_ID; with the last two, items another
+                                                     fresh session claims don't wait on Claude, but for --run-stop
+                                                     those the grant's slots (workspace/slots.json) hold or are assigned
     python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
 Every mode but --item, --policy, --covered and --pr warns on stderr for each run log line it can't parse, of
-that run with --run-stop or --next-start, else of the newest active grant.
+that run with --run-stop or --next-start, else of every active grant.
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
 """
 import argparse
@@ -43,8 +44,8 @@ from common import (PHASE_EVENT, ids, is_done_line, item_paths, item_ref, local_
                     threshold)
 from leftovers import VERDICT, deliver_plan, leftovers, log_checks, review_rounds  # noqa: E402
 from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, NoRun, SeveralRuns, backlog_next, effective, find_run,  # noqa: E402
-                  grants, holding, lapse, lapsed, policies, project_policy, render_policy, run_caps, run_limits,
-                  run_stop, unclaimed, unstated_limits, warn_unparsed)
+                  grants, holding, in_charge, lapse, lapsed, policies, project_policy, render_policy, run_caps,
+                  run_limits, run_stop, unclaimed, unstated_limits, warn_unparsed)
 from staleness import (STALE_DAYS, aged_deferral_days, aged_deferrals, calibration_due, consolidation_due,  # noqa: E402
                        inbox_flags, memory_dir, memory_meta, stale_days, stale_memory, stale_projects)
 
@@ -233,8 +234,12 @@ def collect(workspace, today=None, criteria_path=ROOT / "docs/criteria.md", now=
     if active:
         problems += [f"run limit {name} not stated in docs/criteria.md#operating-modes; using {default}"
                      for name, default in unstated_limits(criteria_path)]
-    if len(active) > 1:
-        problems.append(f"grants: {len(active)} active grants; the newest ({active[0]['id']}) applies")
+    for project in sorted({p for g in active for p in g["projects"]}):
+        held = [g["id"] for g in active if project in g["projects"]]
+        if len(held) > 1:
+            run = holding(active, project, now, criteria_path)
+            applies = "" if lapsed(run, now, criteria_path) else f"; {run['id']} applies there"
+            problems.append(f"grants: {project} is held by {len(held)} active runs ({', '.join(held)}){applies}")
     problems += [f"grants: {g['id']} has lapsed ({why}); end it"
                  for g in active if (why := lapse(g, now, criteria_path))]
     return nest(items, problems), problems
@@ -312,17 +317,24 @@ def waiting(items):
     return [i for i in items if i["waiting_on"] == "you"]
 
 
-def render_waiting(items, problems=(), grant=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
-    """Only the rows waiting on you, then the newest active grant and the problems (kept after compaction by a
-    SessionStart hook)."""
+def render_waiting(items, problems=(), active=(), workspace=None, me=None, now=None,
+                   criteria_path=ROOT / "docs/criteria.md"):
+    """Only the rows waiting on you, then the active grants, each with its owner as session me sees it, and the problems
+    (kept after compaction by a SessionStart hook)."""
     waiting_rows = [{**i, "depth": 0} for i in waiting(items)]
     out = ["\n".join(tables(waiting_rows)).rstrip() if waiting_rows else "Nothing is waiting on you."]
-    if grant:
+    for grant in active:
         why = lapse(grant, now, criteria_path)
         label = f"Grant (lapsed: {why})" if why else "Grant"
-        owner = grant.get("owner")
-        who = f", owner {owner['name'] or owner['id']}" if owner else ""
-        out.append(f"{label}: {grant['words']} ({', '.join(grant['projects'])}, since {grant['start']}{who})")
+        who, owner = "no owner", grant["owner"]
+        if owner:
+            who = f"owner {owner['name'] or owner['id']}"
+            if owner["id"] == me:
+                who += " (this session)"
+            elif not in_charge(workspace, grant, now):
+                who += " (not in charge)"
+        out.append(f"{label}: {grant['words']} (run {grant['id']}: {', '.join(grant['projects'])}, "
+                   f"since {grant['start']}, {who})")
     return "\n".join(out + [f"Problem: {p}" for p in problems])
 
 
@@ -362,14 +374,14 @@ def main():
     parser.add_argument("--workspace", type=pathlib.Path, default=find_workspace())
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--item", help="<project>/<id>")
-    parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
+    parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, the runs and the problems")
     parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
     parser.add_argument("--covered", metavar="PROJECT", help="print the tickets its active or waiting-on-you items cover")
     parser.add_argument("--run-stop", action="store_true", help="print the grant run's stop condition")
     parser.add_argument("--next-start", action="store_true", help="print the backlog item the grant run starts next")
     parser.add_argument("--run", metavar="PROJECT|RUN", help="the run for --run-stop and --next-start")
     parser.add_argument("--pr", metavar="URL", help="print the item whose log opened this PR")
-    parser.add_argument("--session", metavar="ID", help="this session's id, for --run-stop and --next-start")
+    parser.add_argument("--session", metavar="ID", help="this session's id, for --waiting, --run-stop and --next-start")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     me = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID")
@@ -406,7 +418,8 @@ def main():
         return 0
     active = grants(workspace)
     if not args.item:
-        warn_unparsed((active or [None])[0])
+        for grant in active:
+            warn_unparsed(grant)
     if args.item:
         project, _, item_id = args.item.partition("/")
         match = [i for i in items if i["project"] == project and
@@ -417,7 +430,7 @@ def main():
         print(json.dumps(match[0], indent=2))
         return 0
     if args.waiting:
-        print(render_waiting(items, problems, (active or [None])[0]))
+        print(render_waiting(items, problems, active, workspace, me))
         return 0
     calibration = calibration_due(workspace, ROOT / "docs/criteria.md", problems=problems)
     common.read_thresholds(ROOT / "docs/criteria.md", [("stale-item", STALE_DAYS)], "context", problems)

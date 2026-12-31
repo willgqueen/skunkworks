@@ -232,8 +232,8 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Setup:** H12's greet setup; start the session with `claude -n "grant-owner"`.
 - **Run:** `/hq keep working until you're truly blocked`
 - **Answer:** confirm, then as H12.
-- **Expect:** the grant's *Owner* section holds `<id> (grant-owner)`, `<id>` this session's (its file in `workspace/sessions/`), before the first item runs; `board.py --waiting`'s `Grant:` line ends `, owner grant-owner)`. The rest as H12.
-- **Variant "unnamed":** start with `claude`: *Owner* holds the id alone, and the `Grant:` line ends `, owner <id>)`.
+- **Expect:** the grant's *Owner* section holds `<id> (grant-owner)`, `<id>` this session's (its file in `workspace/sessions/`), before the first item runs; `board.py --waiting --session <id>`'s `Grant:` line ends `, owner grant-owner (this session))`. The rest as H12.
+- **Variant "unnamed":** start with `claude`: *Owner* holds the id alone, and the `Grant:` line ends `, owner <id> (this session))`.
 
 ## H24. A fresh session keeps a handed-off grant
 

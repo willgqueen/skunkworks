@@ -89,7 +89,7 @@ class Board(unittest.TestCase):
         self.expect_file(self.active, [], "active-board.txt", WARNING)
 
     def test_board_with_two_grants_and_calibration_due(self):
-        self.expect_file(self.stopped, [], "stopped-board.txt")
+        self.expect_file(self.stopped, [], "stopped-board.txt", WARNING)
 
     def test_json(self):
         self.expect_file(self.active, ["--json"], "active-board.json", WARNING)
@@ -172,7 +172,7 @@ class RunsAnywhere(unittest.TestCase):
             ("sandbox", ["--help"], "usage: sandbox.py"),
             ("sessions", ["view"], "Sessions:\n- builder, seen 1h ago\n  - demo/002 (deliver)\n"),
             ("slots", ["plan", "demo", "1"], "demo/005 proposed demo-1 · 005 deliver\n"),
-            ("statusline", [], "context 12% · supervised · grant\n"),
+            ("statusline", [], "context 12% · supervised\n"),
             ("viewer", ["--help"], "usage: viewer.py"))
         data = json.dumps({"session_id": ME, "context_window": {"used_percentage": 12}})
         with concurrent.futures.ThreadPoolExecutor(5) as pool:
