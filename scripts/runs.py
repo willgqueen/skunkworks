@@ -151,16 +151,22 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
             if i["status"] not in ("active", "proposed") or f"{i['project']}/{pad(i['id'])}" not in taken]
 
 
-def slot_items(workspace, grant):
-    """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
-    record."""
-    import sessions, slots  # here, not at the top: both import board, which imports runs
+def slot_rows(workspace):
+    """The slot record's rows by session id (scripts/slots.py); none from an unreadable record."""
+    import slots  # here, not at the top: slots imports board, which imports runs
     try:
         rows = slots.load(workspace)["rows"]
     except ValueError:
-        return set()
-    mine = {sid: r for sid, r in rows.items()
-            if isinstance(r, dict) and r.get("grant") == grant.get("id") and not r.get("replaced")}
+        return {}
+    return {sid: r for sid, r in rows.items() if isinstance(r, dict)}
+
+
+def slot_items(workspace, grant):
+    """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
+    record."""
+    import sessions  # here, not at the top: sessions imports board, which imports runs
+    mine = {sid: r for sid, r in slot_rows(workspace).items()
+            if r.get("grant") == grant.get("id") and not r.get("replaced")}
     return {r.get("item") for r in mine.values()} | {
         i["scope"] for s in sessions.read(workspace) if s["id"] in mine for i in sessions._items(s)}
 
@@ -193,7 +199,9 @@ def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.m
     if len(results) == k and all(e in ("blocked", "failed") for e in results):
         return f"{k} blocked or failed in a row"
     since = max([i + 1 for i, e in enumerate(events) if e in ("advanced", "closed")] or [0])
-    if events[since:].count("parked") >= parks:
+    if events[since:].count("parked") >= parks and not any(
+            r.get("grant") == grant.get("id") and not r.get("replaced") and not r.get("ending")
+            for r in slot_rows(workspace).values()):
         return f"{parks} parked since the last advanced or closed"
     if len({ref for _, ref, e in grant["log"] if e in progress}) >= n:
         return f"{n} items in the run"

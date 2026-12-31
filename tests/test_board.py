@@ -1981,7 +1981,7 @@ class RunStop(unittest.TestCase):
         log = [(f"2026-12-15 10:{n:02}", ref, e) for n, (ref, e) in enumerate(e.split() for e in events)]
         grant = {"start": start, "projects": ["p", "q"], "log": log}
         now = self.START + board.datetime.timedelta(hours=hours)
-        return board.run_stop(None, grant, items, now, criteria or self.criteria)
+        return board.run_stop(self.criteria.parent, grant, items, now, criteria or self.criteria)
 
     def test_nothing_fires(self):
         self.assertIsNone(self.stop("p/1 advanced", "p/2 failed", "p/2 blocked"))
@@ -2255,9 +2255,27 @@ class RunSlots(unittest.TestCase):
                                                                  for sid, r in rows.items()},
                                                         "relaunches": {}, "renames": "on"}))
 
-    def stop(self):
+    def stop(self, *events):
         items = board.collect(self.ws, criteria_path=self.criteria, now=self.NOW)[0]
-        return board.run_stop(self.ws, self.GRANT, items, self.NOW, self.criteria, me="a")
+        grant = {**self.GRANT, "log": [("2026-12-15 10:00", *e.split()) for e in events]}
+        return board.run_stop(self.ws, grant, items, self.NOW, self.criteria, me="a")
+
+    PARKS = ("p/2 parked", "p/3 parked", "p/4 parked")
+
+    def test_park_breaker_off_while_a_slot_works(self):
+        self.item("001", status="active")
+        self.slots(b={"item": "p/001"}, c={"ending": True})
+        self.assertIsNone(self.stop(*self.PARKS))
+        self.assertEqual(self.stop("p/2 failed", "p/3 failed", "p/4 failed"), "3 blocked or failed in a row")
+
+    def test_park_breaker_fires_without_a_working_slot(self):
+        self.item("001", status="active")
+        fired = "3 parked since the last advanced or closed"
+        self.assertEqual(self.stop(*self.PARKS), fired)
+        for row in ({"replaced": True}, {"ending": True}, {"grant": "old"}):
+            with self.subTest(row=row):
+                self.slots(b={"item": "p/001", **row})
+                self.assertEqual(self.stop(*self.PARKS), fired)
 
     def test_run_stop_silent_while_another_slot_holds_the_last_item(self):
         self.item("001", status="active")
