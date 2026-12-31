@@ -7,23 +7,34 @@ attempts and `on`. An attempt prunes its run's times outside the restart window.
 once its run has ended and a run started later lists one of its projects, or once its grant file is gone. A record
 with one run's `relaunches` and `renames` at the top, for its `run`, is read as that run's entry. A slot's name is
 `<prefix>-<k> · <id> <phase>`, the prefix `sk` for skunkworks, else the project name; `k` is the lowest number free
-among the project's rows not replaced.
+among the project's rows not replaced and open places.
+`places`, by item, holds the slots reserved but not yet recorded: project, number, name, run, at (UTC) and total, null
+for a start the user asked for. A place is open until the place limit; then it no longer counts or blocks its item, but
+stays until its item gets another place or row, or its run ends. The items taken, over all runs, are those of the rows
+not replaced and of the open places. An item is free when neither has it, nor a fresh session's claim.
 
 Usage:
     python3 -I scripts/slots.py add <name> <project>/<id> [--replaces SID | --renames SID]
         waits up to the launch wait for the name to list in `claude agents --json` under a session id not in the
         record, then records its row, in the run that applies to the project (with an option, SID's run), and prints
-        the id; else prints `not listed`, recording no row, exit 4. --replaces records an attempt for the slot's
-        number either way, and marks SID's row replaced once the new slot lists; --renames records the copy without
-        counting
-    python3 -I scripts/slots.py plan <project> <n>
-        prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`, by
-        docs/criteria.md's Carry-on start rule (board.py --next-start's), less items another fresh session claims or
-        the record assigns, the plan's own proposed picks counted against the starts cap; none under a lapsed run,
-        and no proposed one while another project the run applies to has a free active item waiting on Claude; with
-        fewer than n, then `only <k> of <n>: <reason>`. Any session may run it
+        the id; else prints `not listed`, recording no row and freeing the item's place, exit 4. Without an open place
+        of the run, the item must be free, and a place past its limit must still fit its total; else it records no
+        row, drops that place, prints `no place: <reason>`, names the session to stop on stderr, exit 5. --replaces
+        records an attempt for the slot's number either way, and marks SID's row replaced once the new slot lists;
+        --renames moves SID's item to the new slot and marks SID's row ending, in one write, without counting
+    python3 -I scripts/slots.py plan <project> <n> [--total [T]]
+        reserves and prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`.
+        First, oldest first, the run's own places there: as they are while open, else reserved again if they still
+        fit; one already launched (another fresh session claims its item, or its name lists) always, with ` launched`
+        at the end, its status `closed` once the item is; other places of closed items go. Then new picks, by
+        docs/criteria.md's Carry-on start rule (board.py --next-start's), free ones only, the run's proposed places
+        and picks counted against the starts cap; none under a lapsed run, and no proposed one while another project
+        the run applies to has a free active item waiting on Claude. --total, for starts the user didn't ask for (no
+        caller yet), reserves only while fewer than T (default the slot total) items are taken. With fewer than n,
+        then `only <k> of <n>: <reason>`
     python3 -I scripts/slots.py next <sid>
-        assigns the slot the pick plan would print first, printing its line, else prints `none` and clears its item
+        assigns the slot plan's first new pick, whatever the total, printing its line, else prints `none` and clears
+        its item
     python3 -I scripts/slots.py drop <sid>
         removes the row
     python3 -I scripts/slots.py end <sid | all [--run RUN]>
@@ -65,18 +76,19 @@ Usage:
         listing fails
 RUN is an active run's id, tried first, or a project it holds; without it, all, adopt, check and table act on this
 session's run (runs.find_run), its newest ended one included.
-This session is CLAUDE_CODE_SESSION_ID. next, rename, adopt, add and its two options need an active run this session
-owns. end, stop, drop and sessions.py's release --holder follow may_write: an active run's rows are its owner's; an
-ended run's are those of the owner of the run that applies to their project now, else of the session they name, or, once
-that one is gone or stale, of any active run's owner; but a slot not dead that still holds its item is left to finish
-unless its row names this session. A refused command writes nothing: exit 1 when this session may not do it; 2 when
---session is passed, the variable is unset (but for check and table) or invalid, the record is unreadable, several runs
-fit (listed) or an argument is bad (a sid not in the record, a name without its project's `<prefix>-<k> · `); 3 with no
-active run to act on. Every command takes [--workspace PATH].
+This session is CLAUDE_CODE_SESSION_ID. plan, next, rename, adopt, add and its two options need an active run this
+session owns. end, stop, drop and sessions.py's release --holder follow may_write: an active run's rows are its
+owner's; an ended run's are those of the owner of the run that applies to their project now, else of the session they
+name, or, once that one is gone or stale, of any active run's owner; but a slot not dead that still holds its item is
+left to finish unless its row names this session. A refused command writes nothing: exit 1 when this session may not do
+it; 2 when --session is passed, the variable is unset (but for check and table) or invalid, the record is unreadable,
+several runs fit (listed) or an argument is bad (a sid not in the record, a name without its project's
+`<prefix>-<k> · `); 3 with no active run to act on. Every command takes [--workspace PATH].
 Each write re-reads the record under the workspace lock and replaces the file atomically. The launch and rename
-waits, restart budget and restart window come from docs/criteria.md's Slots bullet.
+waits, restart budget and window, slot total and place limit come from docs/criteria.md's Slots bullet.
 """
 import argparse
+import collections
 import datetime
 import itertools
 import json
@@ -95,7 +107,8 @@ import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
 CRITERIA = pathlib.Path(__file__).resolve().parent.parent / "docs/criteria.md"
-DEFAULTS = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60}
+DEFAULTS = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60,
+            "slot total": 3, "place limit": 10}
 DEAD = ("failed", "stopped")
 PREFIXES = {"skunkworks": "sk"}
 ITEM = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)/(\d{3,})")
@@ -107,6 +120,12 @@ Refused = grant.Refused
 
 class Working(Refused):
     pass
+
+
+class NoPlace(Exception):
+    def __init__(self, sid, why):
+        super().__init__(why)
+        self.sid = sid
 
 
 def numbers(criteria=CRITERIA):
@@ -137,9 +156,11 @@ def number(project, name):
     return int(m[1]) if m else None
 
 
-def free_number(record, project):
-    used = {r["number"] for r in record["rows"].values() if r["project"] == project and not r["replaced"]}
-    return next(k for k in itertools.count(1) if k not in used)
+def free_number(record, project, places=(), first=()):
+    """The first of `first`, then the lowest, that no row not replaced and none of places has in the project."""
+    used = {x["number"] for x in [*(r for r in record["rows"].values() if not r["replaced"]), *places]
+            if x["project"] == project}
+    return next(k for k in itertools.chain(first, itertools.count(1)) if k not in used)
 
 
 def path(workspace):
@@ -154,7 +175,7 @@ def valid(data):
 def load(workspace):
     p = path(workspace)
     if not p.exists():
-        return {"rows": {}, "runs": {}}
+        return {"rows": {}, "runs": {}, "places": {}}
     try:
         data = json.loads(p.read_text())
     except (OSError, ValueError) as err:
@@ -163,9 +184,13 @@ def load(workspace):
         run, only = data.pop("run", None), {key: data.pop(key) for key in ("relaunches", "renames")}
         data["runs"] = {run: only} if isinstance(run, str) else {}
     if not (isinstance(data, dict) and isinstance(data.get("rows"), dict) and isinstance(data.get("runs"), dict)
-            and all(map(valid, data["runs"].values()))):
-        raise ValueError("the slot record isn't {rows, runs}")
+            and all(map(valid, data["runs"].values())) and isinstance(data.setdefault("places", {}), dict)):
+        raise ValueError("the slot record isn't {rows, runs, places}")
     return data
+
+
+def save(workspace, record):
+    sessions._write(path(workspace), {k: v for k, v in record.items() if v or k != "places"})
 
 
 def entry(record, run):
@@ -174,17 +199,45 @@ def entry(record, run):
 
 
 def prune(workspace, record):
-    """Drops the entries of runs that are over (the module docstring's rule)."""
+    """Drops the entries of runs that are over, and the places used up or of ended runs (the module docstring's
+    rules)."""
     found = {g["id"]: g for g in board.grants(workspace, include_ended=True)}
-    named = {r["grant"] for r in record["rows"].values()}
+    named, rowed = {r["grant"] for r in record["rows"].values()}, assigned(record)
+
+    def ended(run):
+        return found[run]["ended"] if run in found else not (pathlib.Path(workspace) / f"grants/{run}.md").exists()
 
     def over(run):
         g = found.get(run)
-        if g is None:
-            return not (pathlib.Path(workspace) / f"grants/{run}.md").exists()
-        return g["ended"] and any(later["start"] > g["start"] and set(later["projects"]) & set(g["projects"])
-                                  for later in found.values())
+        return ended(run) and (g is None or any(
+            later["start"] > g["start"] and set(later["projects"]) & set(g["projects"]) for later in found.values()))
     record["runs"] = {run: kept for run, kept in record["runs"].items() if run in named or not over(run)}
+    record["places"] = {item: p for item, p in record["places"].items()
+                        if item not in rowed and not ended(p["run"])}
+
+
+def assigned(record):
+    """The items of the rows not replaced."""
+    return {r["item"] for r in record["rows"].values() if r["item"] and not r["replaced"]}
+
+
+def reserved(record, now=None, criteria_path=CRITERIA):
+    """The open places by item."""
+    return {item: p for item, p in record["places"].items() if counts(
+        p["at"], sessions._utc(now) - datetime.timedelta(minutes=numbers(criteria_path)["place limit"]))}
+
+
+def taken(record, now=None, criteria_path=CRITERIA):
+    return assigned(record) | set(reserved(record, now, criteria_path))
+
+
+def full(record, total, now=None, criteria_path=CRITERIA):
+    """How many items are taken, per project, once that's the total or more; else, or with no total, None."""
+    items = taken(record, now, criteria_path)
+    if total is None or len(items) < total:
+        return None
+    per = collections.Counter(item.split("/")[0] for item in items)
+    return f"{len(items)} of {total} taken ({', '.join(f'{p} {n}' for p, n in sorted(per.items()))})"
 
 
 def owned(workspace, run, sid):
@@ -248,9 +301,10 @@ def write(workspace, edit):
     """edit(record) under the workspace lock; returns its result."""
     with reserve_id.workspace_lock(workspace):
         record = load(workspace)
+        prune(workspace, record)  # before edit too, so an ended run's places don't count
         out = edit(record)
         prune(workspace, record)
-        sessions._write(path(workspace), record)
+        save(workspace, record)
     return out
 
 
@@ -263,9 +317,20 @@ def listed(listing, name, known):
     return None
 
 
+def holder(workspace, record, item, run, out, now=None):
+    """The name of what else has the item: a row, another run's open place or a fresh session, those sids in out left
+    aside; else None."""
+    place = reserved(record, now).get(item)
+    return next(itertools.chain(
+        (r["name"] for k, r in record["rows"].items() if r["item"] == item and not r["replaced"] and k not in out),
+        [place["name"]] if place and place["run"] != run else [],
+        (s["name"] for s in sessions.read(workspace, now)
+         if s["id"] not in out and not s["stale"] and sessions._holds(s, item))), None)
+
+
 def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, wait=None, sleep=time.sleep,
-        clock=time.monotonic):
-    """The new slot's session id once listed, else None."""
+        clock=time.monotonic, now=None):
+    """The new slot's session id once listed, else None. Raises NoPlace when no place or item is left for it."""
     m = ITEM.fullmatch(item)
     if not m:
         raise ValueError(f"item '{item}' isn't <project>/<NNN>")
@@ -275,6 +340,8 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
     old, record = replaces or renames, load(workspace)
     if old and row(record, old)["project"] != project:
         raise ValueError(f"{old} isn't a slot of {project}")
+    if renames and row(record, old)["item"] != item:
+        raise ValueError(f"item '{item}' isn't {old}'s assigned item")
     run = row(record, old)["grant"] if old else (board.holding(board.grants(workspace), project) or {}).get("id")
     if not run:
         raise grant.NoGrant(f"no active run for {project!r}")
@@ -283,31 +350,53 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
         def attempt(record):
             owned(workspace, run, sid)
             row(record, replaces)
-            now = datetime.datetime.now(datetime.timezone.utc)
-            since = now - datetime.timedelta(minutes=numbers()["restart window"])
+            at = sessions._utc(now)
+            since = at - datetime.timedelta(minutes=numbers()["restart window"])
             mine = entry(record, run)
             mine["relaunches"] = {key: kept for key, times in mine["relaunches"].items()
-                                  if (kept := [at for at in times if counts(at, since)])}
-            mine["relaunches"].setdefault(f"{project}/{k}", []).append(now.isoformat())
+                                  if (kept := [t for t in times if counts(t, since)])}
+            mine["relaunches"].setdefault(f"{project}/{k}", []).append(at.isoformat())
         write(workspace, attempt)
     listing = listing or sessions.agents
     deadline = clock() + (numbers()["launch wait"] if wait is None else wait)
     while not (new := listed(listing(), name, load(workspace)["rows"])) and clock() < deadline:
         sleep(max(0, min(POLL, deadline - clock())))
+
+    def place(record):
+        found = record["places"].get(item)
+        return found if found and found["run"] == run else None
     if not new:
+        def free(record):
+            owned(workspace, run, sid)
+            if place(record):
+                del record["places"][item]
+        if not renames and place(load(workspace)):
+            write(workspace, free)
         return None
 
     def put(record):
-        live = owned(workspace, run, sid)
+        live, mine = owned(workspace, run, sid), place(record)
         if new in record["rows"]:
-            return None
+            return None, None
+        if not (mine and item in reserved(record, now)):
+            other = holder(workspace, record, item, run, (new, old), now)
+            why = f"{item} is taken by {other}" if other else mine and full(record, mine["total"], now)
+            if why:
+                if mine:
+                    del record["places"][item]
+                return None, why
         if replaces in record["rows"]:
             record["rows"][replaces]["replaced"] = True
+        if renames in record["rows"]:
+            record["rows"][renames].update(item=None, ending=True)
         record["rows"][new] = {"project": project, "number": k, "name": name, "item": item,
                                "owner": dict(live["owner"]), "grant": run, "listed": True,
                                "replaced": False, "ending": False}
-        return new
-    return write(workspace, put)
+        return new, None
+    added, why = write(workspace, put)
+    if why:
+        raise NoPlace(new, why)
+    return added
 
 
 def ref(item):
@@ -318,23 +407,33 @@ def line(item, k):
     return f"{ref(item)} {item['status']} {slot_name(item['project'], k, pad(item['id']), item['phase'])}"
 
 
-def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITERIA):
-    """Up to n of the project's items by Carry-on's start rule, less those the record assigns, and why fewer."""
+def starts(live, record, items, now=None, criteria_path=CRITERIA):
+    """The run's starts: those logged, and its open places on items still proposed."""
+    held = {item for item, p in reserved(record, now, criteria_path).items() if p["run"] == live["id"]}
+    return [e for *_, e in live["log"]].count("started") + sum(
+        i["status"] == "proposed" and ref(i) in held for i in items)
+
+
+def picks(workspace, live, project, record, items, me, n, now=None, criteria_path=CRITERIA):
+    """Up to n of the project's items by Carry-on's start rule, less those the record assigns or reserves, and why
+    fewer; items are the board's."""
     projects = board.effective(workspace, live, now, criteria_path)
     if project not in projects:
         return [], f"another run applies to {project}"
     if lapsed := board.lapse(live, now, criteria_path):
         return [], f"the grant has lapsed ({lapsed})"
-    taken = {r["item"] for r in record["rows"].values()}
-    free = [i for i in board.unclaimed(workspace, board.collect(workspace, criteria_path=criteria_path)[0], me, now)
-            if i["project"] in projects and ref(i) not in taken]
+    held = {r["item"] for r in record["rows"].values()} | set(reserved(record, now, criteria_path))
+    free = [i for i in board.unclaimed(workspace, items, me, now) if i["project"] in projects and ref(i) not in held]
     left = [i for i in free if i["project"] == project]
     ready = [i for i in free if i["status"] == "active" and i["waiting_on"] == "claude"]
     others = [i for i in ready if i["project"] != project]
     out = [i for i in ready if i["project"] == project][:n]
+    before = starts(live, record, items, now, criteria_path)
+
+    def started():
+        return before + sum(i["status"] == "proposed" for i in out)
     while len(out) < n:
-        starts = [("", ref(i), "started") for i in out if i["status"] == "proposed"]
-        found = board.backlog_next(workspace, {**live, "log": live["log"] + starts},
+        found = board.backlog_next(workspace, {**live, "log": [("", "", "started")] * started()},
                                    others + [i for i in left if i not in out], criteria_path)
         if not found:
             break
@@ -342,35 +441,75 @@ def picks(workspace, live, project, record, me, n, now=None, criteria_path=CRITE
     if len(out) == n:
         return out, None
     cap = board.run_caps(criteria_path)[1]
-    started = [e for *_, e in live["log"]].count("started") + sum(i["status"] == "proposed" for i in out)
-    if started >= cap:
+    if started() >= cap:
         return out, f"the starts cap ({cap}) is reached"
     if others:
         return out, f"an active item in {others[0]['project']} comes first"
     return out, f"no other item in {project} waits on Claude or can start"
 
 
-def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA):
-    if n < 1:
-        raise ValueError(f"n is {n}; it must be at least 1")
+def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA, total=None, listing=None):
+    """The lines plan prints, their places reserved; total is None for a start the user asked for."""
+    for label, value in (("n", n), ("the total", total)):
+        if value is not None and value < 1:
+            raise ValueError(f"{label} is {value}; it must be at least 1")
     live = board.holding(board.grants(workspace), project, now, criteria_path)
     if not live:
         raise grant.NoGrant(f"no active run for {project!r}")
-    record = load(workspace)
-    found, why = picks(workspace, live, project, record, sid, n, now, criteria_path)
-    rows, lines = dict(record["rows"]), []
-    for item in found:
-        k = free_number({"rows": rows}, project)
-        rows[ref(item)] = {"project": project, "number": k, "replaced": False}
-        lines.append(line(item, k))
-    return lines + ([f"only {len(found)} of {n}: {why}"] if why else [])
+
+    def places(record):
+        return sorted(((item, p) for item, p in record["places"].items()
+                       if (p["run"], p["project"]) == (live["id"], project)), key=lambda kv: kv[1]["at"])
+    agents = (listing or sessions.agents)() if places(load(workspace)) else None
+
+    def edit(record):
+        run = owned(workspace, live["id"], sid)
+        items = board.collect(workspace, criteria_path=criteria_path)[0]
+        on_board, claimed = {ref(i): i for i in items}, sessions.claimed_elsewhere(workspace, sid, now)
+        lapsed, cap = board.lapsed(run, now, criteria_path), board.run_caps(criteria_path)[1]
+        lines, waiting = [], 0
+
+        def reserve(item, limit, *first):
+            k = free_number(record, project, reserved(record, now, criteria_path).values(), first)
+            record["places"][ref(item)] = {
+                "project": project, "number": k, "name": slot_name(project, k, pad(item["id"]), item["phase"]),
+                "run": run["id"], "at": sessions._utc(now).isoformat(), "total": limit}
+            lines.append(line(item, k))
+        for key, place in places(record):
+            item = on_board.get(key)
+            launched = key in claimed or listed(agents, place["name"], record["rows"])
+            limit = None if total is None else place["total"]
+            if not launched and not item:
+                del record["places"][key]
+            elif launched or waiting < n and not lapsed and key in reserved(record, now, criteria_path):
+                place["total"] = limit
+                lines.append(f"{key} {item['status'] if item else 'closed'} {place['name']}"
+                             + " launched" * bool(launched))
+                waiting += not launched
+            elif waiting < n and not lapsed and not full(record, limit, now, criteria_path) and (
+                    item["status"] != "proposed" or starts(run, record, items, now, criteria_path) < cap):
+                reserve(item, limit, place["number"])
+                waiting += 1
+        left = n - len(lines)
+        if left <= 0:
+            return lines
+        room = left if total is None else max(0, total - len(taken(record, now, criteria_path)))
+        found, why = picks(workspace, run, project, record, items, sid, min(left, room), now, criteria_path)
+        for item in found:
+            reserve(item, total)
+        if not why and len(found) < left:
+            why = f"no place free: {full(record, total, now, criteria_path)}"
+        return lines + ([f"only {len(lines)} of {n}: {why}"] if why else [])
+    return write(workspace, edit)
 
 
 def assign(workspace, sid, target, now=None, criteria_path=CRITERIA):
     """The target slot's new line, its item set; None, its item cleared, with no item left."""
     def edit(record):
         r = row(record, target)
-        found = picks(workspace, owned(workspace, r["grant"], sid), r["project"], record, sid, 1, now, criteria_path)[0]
+        items = board.collect(workspace, criteria_path=criteria_path)[0]
+        found = picks(workspace, owned(workspace, r["grant"], sid), r["project"], record, items, sid, 1, now,
+                      criteria_path)[0]
         r["item"] = ref(found[0]) if found else None
         return line(found[0], r["number"]) if found else None
     return write(workspace, edit)
@@ -524,7 +663,7 @@ def hand_over(workspace, run, owner):
     if rows := [r for r in record["rows"].values() if isinstance(r, dict) and r.get("grant") == run]:
         for r in rows:
             r["owner"] = dict(owner)
-        sessions._write(path(workspace), record)
+        save(workspace, record)
 
 
 def adopt(workspace, sid, named=None):
@@ -647,6 +786,7 @@ def main(argv=None):
     pl = sub.add_parser("plan", parents=[common])
     pl.add_argument("project")
     pl.add_argument("n", type=int)
+    pl.add_argument("--total", type=int, nargs="?", const=True, metavar="T")
     for command, parents in (("next", [common]), ("drop", [common]), ("end", [common, named]),
                              ("stop", [common, named])):
         sub.add_parser(command, parents=parents).add_argument("sid")
@@ -676,7 +816,8 @@ def main(argv=None):
             print(new or "not listed")
             return 0 if new else 4
         if args.command == "plan":
-            print("\n".join(plan(workspace, sid, args.project, args.n)))
+            total = numbers()["slot total"] if args.total is True else args.total
+            print("\n".join(plan(workspace, sid, args.project, args.n, total=total)))
         elif args.command == "next":
             print(assign(workspace, sid, args.sid) or "none")
         elif args.command == "rename":
@@ -695,6 +836,10 @@ def main(argv=None):
             drop(workspace, sid, args.sid)
         else:
             {"end": end, "stop": stop}[args.command](workspace, sid, args.sid, args.run)
+    except NoPlace as err:
+        print(f"no place: {err}")
+        sys.stderr.write(f"slots: not recorded; stop and remove {err.sid}\n")
+        return 5
     except Refused as err:
         sys.stderr.write(f"slots: {err}\n")
         return 1

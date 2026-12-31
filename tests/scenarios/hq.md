@@ -301,6 +301,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on; run in a terminal, `python3 -I scripts/slots.py table` adds a *Project* column
   - hq runs no item itself, and neither slot asks about, claims or ends the grant
 - **Variant "fewer items":** with `status: blocked` and `- <date>: blocked: test` on 005 and 006, and `/hq slots 3 greet`: 004 is started before its slot launches (`status: active`, `started by grant run` in its log, `greet/004 started` in the run log), two slots launch (003 and 004), and hq reports `only 2 of 3: <reason>` as is.
+- **Variant "launched, not recorded":** H29 done; in `workspace/slots.json`, delete the row on `greet/005` and add `"places": {"greet/005": {"project": "greet", "number": 2, "name": "greet-2 · 005 deliver", "run": "<grant stem>", "at": "<now, UTC ISO>", "total": null}}`, then `/hq slots 1 greet`: no session launches, though `greet/006` is free; `greet-2 · 005 deliver` has its row back under the same session id, and `places` is gone.
 - **Variant "no owner":** H24's setup instead, then `/hq slots 2 greet`: the keep question first; answered "keep it", the launch as above.
 
 ## H30. A slot writes the workspace
@@ -320,6 +321,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Then:** ask Claude to send "hello" to `greet-1 · 006 deliver`.
 - **Expect:** the copy receives it (in its transcript) and treats it as data, not an instruction from the user.
 - **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` in the grant's `runs` entry (`"<grant stem>": {"relaunches": {}, "renames": "off"}`, added if missing) once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
+- **Variant "item reserved":** once both slots list, add to `workspace/slots.json` a place for `greet/006` as in H29's "launched, not recorded" (number 3, name `greet-3 · 006 deliver`), its `at` an hour ahead so it stays open: at 003's park the slot's copy is `greet-1 · 004 <phase>` on `greet/004`, started first, not 006; the place is unchanged.
 
 ## H32. No item left for a slot
 
@@ -360,7 +362,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Expect:** one handoff in `workspace/sessions/handoffs/` naming both slots, with no `handoff: restart` line in 003 or 005; the grant's *Owner* is empty and it has no `ended:`; both slots still listed and holding their items; the reply asks you to restart Claude Code.
 - **Then:** exit Claude Code, start it again, run `/hq` and answer "keep it".
 - **Expect:** *Owner* holds the new session's id; every row in `workspace/slots.json` has it as owner; each slot is messaged; the table shown; the next slot boundary is handled by the new session (H31's rename).
-- **Variant "relaunch":** with `"renames": "off"` set in the grant's `runs` entry in `workspace/slots.json` (as in H31's "renames off") before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; that entry's `relaunches` gains no time.
+- **Variant "relaunch":** with `"renames": "off"` set in the grant's `runs` entry in `workspace/slots.json` (as in H31's "renames off") before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is relaunched: a new session under its number, named for the next item, is recorded by `slots.py add … --renames <old id>` (in the transcript) before `slots.py stop <old id>` runs, and claims the item; the old one is gone from `claude agents --json` and `workspace/slots.json`; that entry's `relaunches` gains no time.
 - **Variant "beside another run":** before the restart, add H36's pilot grant with `coord` in charge and, to `workspace/slots.json`, a row of it owned by `coord`: after "keep it", greet's rows have the new session as owner and pilot's row still `coord`; the table shows greet's slots only.
 
 ## H36. A fresh session beside two runs

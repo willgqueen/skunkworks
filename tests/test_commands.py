@@ -171,7 +171,7 @@ class RunsAnywhere(unittest.TestCase):
             ("review_status", ["--help"], "usage: review_status.py"),
             ("sandbox", ["--help"], "usage: sandbox.py"),
             ("sessions", ["view"], "Sessions:\n- builder, seen 1h ago\n  - demo/002 (deliver)\n"),
-            ("slots", ["plan", "demo", "1"], "demo/005 proposed demo-1 · 005 deliver\n"),
+            ("slots", ["--help"], "usage: slots.py"),
             ("statusline", [], "context 12% · supervised\n"),
             ("viewer", ["--help"], "usage: viewer.py"))
         data = json.dumps({"session_id": ME, "context_window": {"used_percentage": 12}})
