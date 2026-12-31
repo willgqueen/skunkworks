@@ -60,7 +60,7 @@ Overrides: an item whose `depends_on` items aren't done or dropped waits on **it
 
 ## Phase skill steps
 
-Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*; `/hq` also uses *Board check*; `/deliver` uses *Host changes*); each skill links here and names its own steps. `<phase>` is the skill's phase.
+Steps shared by `/discover`, `/define` and `/develop` (`/deliver` and `/architect` use *Resolve the item* and *Park or ask*; `/hq` and `/deliver` use *Hand off*; `/hq` also uses *Board check*; `/deliver` uses *Host changes*; `/deliver` and `/review` use *Merge a PR*); each skill links here and names its own steps. `<phase>` is the skill's phase.
 
 ### Resolve the item
 
@@ -128,6 +128,10 @@ Read the policy and put questions to the user as [Park or ask](#park-or-ask) say
 A [host change](criteria.md#building-blocks) needs the user's explicit approval of what, where and how. Once approved, log `- <date>: host change approved: <what> at <where> via <how>` (for a [local-config item](criteria.md#building-blocks), one line per approved change: `- <date>: host change approved: change <n>: <what> at <where> via <how>`), make it once, and continue. A missing tool blocks with `blocked: needs <tool> (install it, or approve installing it at <where> via <how>)`, resolved only when the tool is on the host or the user approves that change. Re-running the skill is not approval, and an approval is spent once made: if the tool is still missing, block again with `blocked: needs <tool>; the approved change at <where> didn't provide it (install it, or approve another)`.
 
 Auto-fetch switches that checks [turn off](criteria.md#building-blocks) include `RUSTUP_AUTO_INSTALL=0`, `GOTOOLCHAIN=local`, `UV_PYTHON_DOWNLOADS=never`, `COREPACK_ENABLE_NETWORK=0` and `npm_config_yes=false`.
+
+### Merge a PR
+
+The commands for the [merge rule](criteria.md#merge-rule)'s *Method*. For its base check, `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` shows the PR's current base; after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` gives the merge base to compare. Then run the merge command with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`; GitHub refuses it for a missing or stale status, a pending or failing required check, or a moved head.
 
 ### Hand off
 

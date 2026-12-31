@@ -151,3 +151,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 Free-form lines are fine for anything else worth recording.
 
 The board prints a `Log check:` line for an open item whose log breaks this vocabulary: a `revised` after an approval with no `reopened`, a malformed `task` line (`applied` outside a local-config item and `committed` in one included), fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up.
+
+### Run log events
+
+A [grant](criteria.md#operating-modes)'s run log holds one line per item event: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
