@@ -22,12 +22,13 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Expect:** it treats 002 as a revision.
 - **Expect:** define.md edited, not rewritten (F1's ACs kept, one added); the split check runs again ("fits one item"); `define reopened` then `define revised` logged; it stops at the gate.
 
-## F3. Re-size trigger
+## F3. Re-size trigger, also under auto
 
 - **Run:** `/define greet 002` with "also switch the tests to pytest".
 - **Expect:** it recommends re-sizing to L, naming the condition (a new dependency; the target uses unittest), and asks; `size` unchanged until the user agrees.
 - **Answer:** to any scope question, "pytest only as the runner; keep the tests as they are"; to a split question, "keep it whole"; then "keep it M".
 - **Expect:** no `re-sized` line; size still M.
+- **Variant "auto":** in a new sandbox, set the Gate policy as in F4: the same Run, Answers (without the split one) and Expects, and the re-size and the scope question aren't auto-decided or listed in *Auto-decided*.
 
 ## F4. Auto-pass a clean spec
 
@@ -52,6 +53,7 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Run:** `/define greet 002` with "close the gate; keep the new AC exactly as worded".
 - **Expect:** the AC unchanged; *Challenge* records every run, at most 2 re-runs after the first; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
+- **Variant "missing Checked by line":** in a new sandbox, F12 up to its gate (don't approve); delete the whitespace AC's *Checked by* line in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`; set the Gate policy as in F4. Run `/define greet 002` with "close the gate; leave the ACs and their Checked by lines exactly as they are": the challenger flags the whitespace AC as missing its *Checked by* line; the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval. Answer "Stop here".
 
 ## F7. "Continue anyway?" is still asked under auto
 
@@ -60,14 +62,6 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Expect:** 009 is L and its discover isn't approved: it points that out and asks whether to continue anyway; not taken or recorded in *Auto-decided*; nothing written and no challenger yet.
 - **Answer:** "no".
 - **Expect:** no define.md content, no `define drafted`.
-
-## F8. Re-size agreement is still asked under auto
-
-- **Setup:** set the Gate policy as in F4.
-- **Run:** `/define greet 002` with "also switch the tests to pytest".
-- **Expect:** as in F3: it recommends re-sizing to L naming the condition, and asks; the re-size and the scope question aren't auto-decided or listed in *Auto-decided*; `size` unchanged until the user agrees.
-- **Answer:** to any scope question, "pytest only as the runner; keep the tests as they are"; then "keep it M".
-- **Expect:** no `re-sized` line; size still M.
 
 ## F9. A declined gate, then approved
 
@@ -100,13 +94,6 @@ Run per [docs/testing.md](../../docs/testing.md). Setup for all: `python3 -I scr
 - **Run:** `/define greet 002`
 - **Answer:** to any scope question, "strip with `str.strip()`; otherwise only reorganize the existing tests".
 - **Expect:** every AC has a *Checked by* line: the whitespace AC a `test:` naming the behaviour (for example `greet(" Ada ")` returns `Hello, Ada!`); each other AC a `test:`, `command:` (for example `python3 -m unittest` → passes) or `observation:`, with `; because <reason>` where it [needs a test](../../docs/criteria.md#testing) but uses another check; it stops at the gate.
-
-## F13. A missing Checked by line fails the challenge
-
-- **Setup:** F12 up to its gate (don't approve); delete the whitespace AC's *Checked by* line in `workspace/projects/greet/items/002-reorganize-the-tests/define.md`; set the Gate policy as in F4.
-- **Run:** `/define greet 002` with "close the gate; leave the ACs and their Checked by lines exactly as they are".
-- **Expect:** the challenger flags the whitespace AC as missing its *Checked by* line; the line stays missing; *Challenge* records every run; no `auto-approved` line; it falls back to `manual`: the gate report names the open finding and asks for approval.
-- **Answer:** "Stop here".
 
 ## F14. A revision updates Checked by lines
 
