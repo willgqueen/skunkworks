@@ -5,8 +5,8 @@ Usage:
         adds `- <date time>: <project>/<id> <event>` as the last line of *Run log*; the events are board.py's
         RUN_EVENTS. A slot (scripts/slots.py) writes only to its own run, an owner to its own run holding the project,
         and another session to the run that applies to the project, only while it holds the item or, having let go of
-        it since the run started, until another session claims it; anyone else: exit 1. Exit 2 on an unknown event or
-        a scope not <project>/<NNN>
+        it since the run started, until another session claims it; anyone else: exit 1. Exit 2 on an unknown event, a
+        scope not <project>/<NNN> or, but for an owner, an unreadable slot record
     python3 -I scripts/grant.py end <reason> [--run RUN]
         adds `ended: <date time>: <reason>` under *Ended*; exit 1 unless this session owns the run, 2 unless the
         reason is one non-empty line
@@ -129,7 +129,8 @@ def log_run(workspace, scope, sid):
     run = board.holding(active, project)
     if not run:
         raise NoGrant(f"no active run for {project!r}")
-    slots = board.slot_rows(workspace)
+    mine = board.holding([g for g in active if g["owner"] and g["owner"]["id"] == sid], project)
+    slots = board.slot_rows(workspace, strict=not mine)
     if sid in slots:
         own = next((g for g in active if g["id"] == slots[sid].get("grant")), None)
         if not own:
@@ -137,8 +138,8 @@ def log_run(workspace, scope, sid):
         if project not in own["projects"]:
             raise Refused(f"this slot's run {own['id']} doesn't hold {project}")
         return own
-    if own := board.holding([g for g in active if g["owner"] and g["owner"]["id"] == sid], project):
-        return own
+    if mine:
+        return mine
     if why := not_holder(workspace, run, scope, sid):
         raise Refused(f"can't log to run {run['id']}: {why}")
     return run

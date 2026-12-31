@@ -472,6 +472,17 @@ class SeveralRuns(Runs):
                         self.assertEqual(self.written(sid, "append", item, "advanced"), [expected])
                 self.assertEqual(self.written("old-hq", "end", "user"), ["old"])
 
+    def test_a_window_holding_the_item_logs_beside_an_hq_in_charge(self):
+        for hq in ("ha", "hb"):
+            self.seen(hq)
+        sessions.claim("window", "p/001", workspace=self.ws)
+        for hours in self.ORDERS:
+            with self.subTest(hours=hours):
+                self.run_file("a", "p", hours=hours["a"], owner="ha")
+                self.run_file("b", "q", hours=hours["b"], owner="hb")
+                self.assertEqual(self.cli("window", "owner", "--run", "p"), (0, "other ha\n", ""))
+                self.assertEqual(self.written("window", "append", "p/001", "advanced"), ["a"])
+
     def test_one_owner_of_both_overlapping_runs_logs_to_the_one_that_applies(self):
         self.run_file("old", "p", hours=2, owner="hq")
         for hours, expected in ((1, "new"), (-1, "old")):
@@ -714,6 +725,21 @@ class Log(Runs):
         self.claim("slot", "q/001")
         self.logged("slot")
         self.assertIn("a doesn't hold q", self.refused(1, "slot", "append", "q/001", "parked"))
+
+    def test_an_unreadable_slot_record_refuses_all_but_the_runs_owner(self):
+        self.run_file("old", "p", owner="hq", ended=True, hours=2)
+        self.run_file("b", "q", owner="hb")
+        self.slots(slot="old")
+        self.claim("slot")
+        self.assertIn("no active run", self.refused(3, "slot", "append", "p/001", "parked"))
+        for text, why in (("{", "unreadable slot record"), ("[]", "the slot record isn't")):
+            (self.ws / "slots.json").write_text(text)
+            for sid in ("slot", "hb"):
+                with self.subTest(text=text, sid=sid):
+                    self.assertIn(why, self.refused(2, sid, "append", "p/001", "parked"))
+            self.logged("hq")
+        (self.ws / "slots.json").unlink()
+        self.logged("slot")
 
     def test_logs_with_no_session_in_charge(self):
         self.slots(slot="a")

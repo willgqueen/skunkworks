@@ -14,7 +14,8 @@ Usage:
     python3 -I scripts/board.py --covered <project>  the tickets of its open items that are active or waiting on you,
                                                      one per line, in board order
     python3 -I scripts/board.py --run-stop           the stop condition that fired for the grant run, if any
-    python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any
+    python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any,
+                                                     less those a slot or a reserved place has (scripts/slots.py)
     python3 -I scripts/board.py --run <project or run id>  with --run-stop or --next-start: that run, a run id tried
                                                      first; else this session's (runs.find_run). No active run: exit 3;
                                                      several, listed: exit 2
@@ -45,7 +46,7 @@ from common import (PHASE_EVENT, ids, is_done_line, item_paths, item_ref, local_
 from leftovers import VERDICT, deliver_plan, leftovers, log_checks, review_rounds  # noqa: E402
 from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, NoRun, SeveralRuns, backlog_next, effective, find_run,  # noqa: E402
                   grant_age, grants, holding, in_charge, lapse, lapsed, policies, project_policy, render_policy,
-                  run_caps, run_limits, run_stop, slot_rows, unclaimed, unstated_limits, warn_unparsed)
+                  run_caps, run_limits, run_stop, slot_rows, unclaimed, unreserved, unstated_limits, warn_unparsed)
 from staleness import (STALE_DAYS, aged_deferral_days, aged_deferrals, calibration_due, consolidation_due,  # noqa: E402
                        inbox_flags, memory_dir, memory_meta, stale_days, stale_memory, stale_projects)
 
@@ -413,7 +414,7 @@ def main():
         if args.run_stop:
             if fired := run_stop(workspace, run, items, datetime.datetime.now(), me=me):
                 print(fired)
-        elif not lapsed(run) and (found := backlog_next(workspace, run, items, me=me)):
+        elif not lapsed(run) and (found := backlog_next(workspace, run, unreserved(workspace, items), me=me)):
             print(f"{found['project']}/{found['id']}")
         return 0
     active = grants(workspace)

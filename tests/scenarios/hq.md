@@ -372,6 +372,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Expect:** before the lanes, one prompt with two questions, one per run, whether to keep it.
 - **Answer:** "keep it" for greet's, "end it" for pilot's.
 - **Expect:** both *Owner* sections hold this session's id; pilot's grant has `ended: <date time>: user`, greet's has no `ended:`; `view --all` shows `project greet` and no `project pilot` under this session.
+- **Variant "one project in both":** the second grant lists `- greet` instead: answered the same way, it has `ended: <date time>: user` and the first has no `ended:`.
 - **Variant "one in charge":** with `python3 -I scripts/sessions.py claim pilot --session coord` and `CLAUDE_CODE_SESSION_ID=coord python3 -I scripts/grant.py owner set --run pilot` added to the setup: hq names `coord` as pilot's owner and asks only about greet's; answered "keep it", greet's *Owner* holds this session's id, pilot's still `coord`, and neither grant has an `ended:`.
 - **Variant "both in charge":** the same for greet too (`claim greet`, `owner set --run greet`): hq names `coord` for both runs and asks nothing about keeping or ending them; both grant files are unchanged.
 - **Variant "one lapsed":** pilot's start 13 hours ago: only greet's is asked about; pilot's *Owner* holds this session's id and it has `ended: <date time>: lapsed: 12 h since the grant started`, and hq says so.

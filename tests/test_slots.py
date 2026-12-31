@@ -1986,11 +1986,37 @@ class Places(SeveralRuns):
                 5, f"no place: {p}/001 is taken by {p}-1 · 001 develop\n",
                 "slots: not recorded; stop and remove new\n"))
 
-    def test_a_replacement_whose_item_another_session_holds_isnt_recorded(self):
+    def test_a_slot_whose_item_another_session_holds_is_recorded_and_its_claim_refused(self):
+        def recorded(hq, run, p, mine):
+            self.hold("stranger", f"{p}/001", f"{p}/002")
+            self.assertEqual(self.add(hq), "new")
+            self.assertEqual(self.rows()["new"], self.row(run, number=2, item="002"))
+            self.assertEqual(self.cli("new", "claim", f"{p}/002")[0], 3)
+            self.assertEqual(self.add(hq, "001", 1, "again", replaces=mine), "again")
+            self.assertEqual((self.rows()[mine]["replaced"], self.rows()["again"]), (True, self.row(run)))
+            self.assertEqual(len(json.loads(slots.path(self.ws).read_text())["runs"][run]["relaunches"][f"{p}/1"]), 1)
+            self.assertEqual(self.cli(hq, "claim", f"{p}/001", "--replace", mine, "--to", "again")[0], 3)
+        for hq, run, p, mine, *_ in self.each():
+            recorded(hq, run, p, mine)
+        with self.subTest("one run"):
+            self.both(self.ORDERS[0])
+            (self.ws / "grants/b.md").unlink()
+            self.record(sa=self.row("a"))
+            recorded("ha", "a", "p", "sa")
+
+    def test_a_slot_whose_item_another_slot_or_run_has_isnt_recorded(self):
+        for hq, run, p, mine, *_ in self.each():
+            theirs = {"a": "b", "b": "a"}[run]
+            for by, places, rows in ((3, [], {"x": self.row(run, number=3, item="002")}),
+                                     (4, [self.place(theirs, project=p, number=4)], {})):
+                for replaces in (None, mine):
+                    self.fill(*places, **rows)
+                    self.no_place(f"{p}/002 is taken by {p}-{by} · 002 develop", hq, replaces=replaces)
+
+    def test_a_fresh_slot_whose_item_another_session_holds_isnt_recorded(self):
         for hq, run, p, mine, *_ in self.each():
             self.hold("stranger", f"{p}/001")
-            self.no_place(f"{p}/001 is taken by stranger", hq, "001", 1, replaces=mine)
-            self.assertEqual(len(json.loads(slots.path(self.ws).read_text())["runs"][run]["relaunches"][f"{p}/1"]), 1)
+            self.no_place(f"{p}/001 is taken by stranger", hq, "001", 1, renames=mine)
 
     def test_a_fresh_slot_takes_the_old_ones_item_in_one_write(self):
         for hq, run, p, mine, *_ in self.each():

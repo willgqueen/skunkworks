@@ -2529,6 +2529,85 @@ class SeveralRuns(unittest.TestCase):
                 self.assertEqual(self.board("--run-stop", *args, me=me), (0, "", ""))
         self.assertEqual(self.board("--run-stop", me="new-hq")[1], fired)
 
+    def test_an_older_runs_idle_slot_sees_shared_items_only_when_its_run_applies(self):
+        self.item("001", status="active")
+        fired = "no active item waiting on Claude\n"
+        for projects in (("p",), ("p", "q")):
+            for new_hours, idle in ((1, fired), (-1, "")):
+                with self.subTest(projects=projects, new_hours=new_hours):
+                    self.run_file("old", *projects, hours=2, owner="old-hq")
+                    self.run_file("new", "p", hours=new_hours, owner="new-hq")
+                    self.slots(s={"grant": "old", "item": "p/001"})
+                    self.assertEqual(self.board("--run-stop", me="s"), (0, "", ""))
+                    self.slots(s={"grant": "old"})
+                    self.assertEqual(self.board("--run-stop", me="s"), (0, idle, ""))
+        self.item("001", project="q", status="active")
+        self.run_file("new", "p", hours=1, owner="new-hq")
+        self.assertEqual(self.board("--run-stop", me="s"), (0, "", ""))
+
+    def test_each_runs_slot_sees_its_own_runs_stop_condition(self):
+        self.item("001", status="active")
+        self.item("001", project="q", status="active")
+        self.slots(sa={"grant": "a"}, sb={"grant": "b"})
+        for hours in self.ORDERS:
+            self.run_file("a", "p", hours=hours["a"], owner="ha", events=["p/001 parked"] * 3)
+            self.run_file("b", "q", hours=hours["b"], owner="hb", events=["q/001 failed"] * 3)
+            for sid, fired in (("sa", "3 parked since the last advanced or closed\n"),
+                               ("sb", "3 blocked or failed in a row\n")):
+                with self.subTest(hours=hours, sid=sid):
+                    self.assertEqual(self.board("--run-stop", me=sid), (0, fired, ""))
+
+    def test_former_owner_sees_its_projects_new_runs_stop_condition(self):
+        self.item("001", status="active")
+        self.run_file("old", "p", hours=2, owner="hq", events=["p/001 parked"] * 3, ended=True)
+        self.run_file("new", "p", hours=1, owner="new-hq", events=["p/001 failed"] * 3)
+        self.assertEqual(self.board("--run-stop", me="hq"), (0, "3 blocked or failed in a row\n", ""))
+
+    def test_ending_one_run_leaves_the_others_policy_and_next_start(self):
+        self.item("001")
+        self.item("001", project="q")
+        for hours in self.ORDERS:
+            for ended, project, kept, other in (("a", "p", "b", "q"), ("b", "q", "a", "p")):
+                with self.subTest(hours=hours, ended=ended):
+                    self.run_file("a", "p", hours=hours["a"], owner="ha")
+                    self.run_file("b", "q", hours=hours["b"], owner="hb", waives="yes")
+                    seen = lambda: (self.policy(other), self.board("--next-start", me=f"h{kept}"))
+                    before = seen()
+                    self.assertEqual(before, ((kept, "auto", kept == "b"), (0, f"{other}/001\n", "")))
+                    subprocess.run([sys.executable, "-I", str(ROOT / "scripts/grant.py"), "end", "user", "--workspace",
+                                    str(self.ws)], check=True, env={**os.environ, "CLAUDE_CODE_SESSION_ID": f"h{ended}"})
+                    self.assertEqual(self.policy(project), (None, "manual", False))
+                    self.assertEqual(seen(), before)
+
+    def test_next_start_leaves_out_items_a_slot_or_place_has_and_the_run_goes_on(self):
+        self.item("001")
+        now = board.datetime.datetime.now(board.datetime.timezone.utc)
+
+        def row(**extra):
+            return {"rows": {"s": {"grant": "b", "item": "p/001", "replaced": False, **extra}}}
+
+        def place(run, minutes):
+            at = (now - board.datetime.timedelta(minutes=minutes)).isoformat()
+            return {"rows": {}, "places": {"p/001": {"project": "p", "number": 1, "name": "p-1 · 001 discover",
+                                                     "run": run, "at": at, "total": None}}}
+        for hours in self.ORDERS:
+            self.run_file("a", "p", hours=hours["a"], owner="ha")
+            self.run_file("b", "q", hours=hours["b"], owner="hb")
+            self.run_file("gone", "p", hours=3, ended=True)
+            for case, record, offered in (
+                    ("another run's row", row(), False), ("its own row", row(grant="a"), False),
+                    ("an ended run's row", row(grant="gone"), False), ("a replaced row", row(replaced=True), True),
+                    ("an itemless row", row(item=None), True), ("another run's place", place("b", 1), False),
+                    ("its own place", place("a", 1), False), ("a place run out", place("b", 11), True),
+                    ("an ended run's place", place("gone", 1), True), ("an unreadable record", None, True)):
+                with self.subTest(case, hours=hours):
+                    (self.ws / "slots.json").write_text(json.dumps({"runs": {}, **record}) if record else "{")
+                    self.assertEqual(self.board("--next-start", me="ha"), (0, "p/001\n" * offered, ""))
+                    self.assertEqual(self.board("--run-stop", me="ha"), (0, "", ""))
+        (self.ws / "slots.json").write_text(json.dumps({"runs": {}, **row()}))
+        self.item("002")
+        self.assertEqual(self.board("--next-start", me="ha"), (0, "p/002\n", ""))
+
     def test_waiting_lists_every_active_run_newest_first(self):
         none = "Nothing is waiting on you.\n"
         self.run_file("gone", "p", ended=True)

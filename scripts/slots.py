@@ -18,8 +18,9 @@ Usage:
         waits up to the launch wait for the name to list in `claude agents --json` under a session id not in the
         record, then records its row, in the run that applies to the project (with an option, SID's run), and prints
         the id; else prints `not listed`, recording no row and freeing the item's place, exit 4. Without an open place
-        of the run, the item must be free, and a place past its limit must still fit its total; else it records no
-        row, drops that place, prints `no place: <reason>`, names the session to stop on stderr, exit 5. --replaces
+        of the run, no other row or open place may have the item; past its place's limit or with --renames, nor may a
+        fresh session claim it, and that place must still fit its total. Else it records no row, drops that place,
+        prints `no place: <reason>`, names the session to stop on stderr, exit 5. --replaces
         records an attempt for the slot's number either way, and marks SID's row replaced once the new slot lists;
         --renames moves SID's item to the new slot and marks SID's row ending, in one write, without counting
     python3 -I scripts/slots.py plan <project> <n> [--total [T]]
@@ -317,15 +318,15 @@ def listed(listing, name, known):
     return None
 
 
-def holder(workspace, record, item, run, out, now=None):
-    """The name of what else has the item: a row, another run's open place or a fresh session, those sids in out left
-    aside; else None."""
+def holder(workspace, record, item, run, out, now=None, claims=True):
+    """The name of what else has the item: a row, another run's open place or, with claims, a fresh session, those
+    sids in out left aside; else None."""
     place = reserved(record, now).get(item)
     return next(itertools.chain(
         (r["name"] for k, r in record["rows"].items() if r["item"] == item and not r["replaced"] and k not in out),
         [place["name"]] if place and place["run"] != run else [],
         (s["name"] for s in sessions.read(workspace, now)
-         if s["id"] not in out and not s["stale"] and sessions._holds(s, item))), None)
+         if claims and s["id"] not in out and not s["stale"] and sessions._holds(s, item))), None)
 
 
 def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, wait=None, sleep=time.sleep,
@@ -379,7 +380,7 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
         if new in record["rows"]:
             return None, None
         if not (mine and item in reserved(record, now)):
-            other = holder(workspace, record, item, run, (new, old), now)
+            other = holder(workspace, record, item, run, (new, old), now, bool(mine or renames))
             why = f"{item} is taken by {other}" if other else mine and full(record, mine["total"], now)
             if why:
                 if mine:

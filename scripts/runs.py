@@ -116,12 +116,15 @@ def in_charge(workspace, grant, now=None):
     return owner and next((s for s in sessions.read(workspace, now) if s["id"] == owner["id"] and not s["stale"]), None)
 
 
-def slot_rows(workspace):
-    """The slot record's rows by session id (scripts/slots.py); none from an unreadable record."""
+def slot_rows(workspace, strict=False):
+    """The slot record's rows by session id (scripts/slots.py); from an unreadable record none, or with strict a
+    ValueError."""
     import slots  # here, not at the top: slots imports board, which imports runs
     try:
         rows = slots.load(workspace)["rows"]
     except ValueError:
+        if strict:
+            raise
         return {}
     return {sid: r for sid, r in rows.items() if isinstance(r, dict)}
 
@@ -219,6 +222,19 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
     taken = sessions.claimed_elsewhere(workspace, me, now) - set(own)
     return [i for i in items
             if i["status"] not in ("active", "proposed") or f"{i['project']}/{pad(i['id'])}" not in taken]
+
+
+def unreserved(workspace, items):
+    """Items less the proposed ones a slot of any run or a reserved place has (scripts/slots.py); all from an
+    unreadable record."""
+    import slots  # here, not at the top: slots imports board, which imports runs
+    try:
+        record = slots.load(workspace)
+        slots.prune(workspace, record)  # in memory only, so an ended run's places don't count
+        held = slots.taken(record)
+    except (ValueError, KeyError, TypeError):
+        return items
+    return [i for i in items if i["status"] != "proposed" or slots.ref(i) not in held]
 
 
 def slot_items(workspace, grant):
