@@ -773,6 +773,8 @@ class Log(Runs):
 
     def test_limits_count_every_writer(self):
         self.slots(slot="a")
+        record = self.ws / "slots.json"
+        record.write_text(record.read_text().replace('"ending": false', '"ending": true'))
         self.claim("window")
         items = [{"project": "p", "id": "009", "status": "active", "waiting_on": "claude"}]
         fired = []

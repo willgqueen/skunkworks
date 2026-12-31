@@ -291,7 +291,9 @@ def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.m
     if len(results) == k and all(e in ("blocked", "failed") for e in results):
         return f"{k} blocked or failed in a row"
     since = max([i + 1 for i, e in enumerate(events) if e in ("advanced", "closed")] or [0])
-    if events[since:].count("parked") >= parks:
+    if events[since:].count("parked") >= parks and not any(
+            r.get("grant") == grant.get("id") and not r.get("replaced") and not r.get("ending")
+            for r in slot_rows(workspace).values()):
         return f"{parks} parked since the last advanced or closed"
     if len({ref for _, ref, e in grant["log"] if e in progress}) >= n:
         return f"{n} items in the run"

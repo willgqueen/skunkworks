@@ -334,16 +334,17 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 
 ## H33. A run stop while slots work
 
-- **Setup:** H29 done; once both slots list, run `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py append greet/006 parked` twice in a terminal (the id is the grant's *Owner*).
+- **Setup:** H29 done; once both slots list, run `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py append greet/006 blocked` three times in a terminal (the id is the grant's *Owner*).
 - **Expect:** AC8's "a slot whose `--run-stop` prints a condition reports it and ends, and the other slot stops at its boundary":
-  - the first slot to park appends `parked`, its `--run-stop` prints `3 parked since the last advanced or closed`, and it releases its item, reports the condition and ends (gone from `claude agents --json` and `workspace/slots.json`)
-  - hq marks the other slot's row ending (`(ending)` in the table), messages it, and then writes `ended: <date time>: 3 parked since the last advanced or closed` in the grant
+  - the first slot to park appends `parked`, its `--run-stop` prints `3 blocked or failed in a row`, and it releases its item, reports the condition and ends (gone from `claude agents --json` and `workspace/slots.json`)
+  - hq marks the other slot's row ending (`(ending)` in the table), messages it, and then writes `ended: <date time>: 3 blocked or failed in a row` in the grant
   - the other slot finishes its item to its boundary, releases it, reports and ends, claiming nothing new
   - once `workspace/slots.json` has no rows: the stop as H12's, naming that condition, with no second `ended:` line
 - **Variant "no grant":** instead of the appends, `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py end test` in a terminal once both slots list. AC8's "a slot whose append finds no grant ends": the first slot whose `append` exits 3 releases its item, reports `no active run` and ends; the other stops at its boundary as above; the grant keeps its one `ended: <date time>: test` line.
 - **Variant "user":** instead of the appends, tell hq "end the grant": both rows marked ending and messaged before `ended: <date time>: user`; each slot stops at its boundary; then the stop as above.
 - **Variant "new run of another hq":** as "user", and before a slot reaches its boundary, add `workspace/grants/<today>-next.md`, made as H13's with its start now, and put `coord` in charge as in H36's "one in charge", but with `--run <today>-next`: once both slots report their end, `slots.py stop` refuses each, naming `coord`; their rows stay, and the stop still follows as above.
 - **Variant "another run ended later":** as "user", and before a slot reaches its boundary, add H36's pilot grant with this session's id as *Owner* and `ended: <an hour from now>: user`: the stop still waits for both greet slots, and stops them.
+- **Variant "parks":** with `greet/006 parked` appended twice instead, the first slot's park, the third since the last `advanced` or `closed`, prints nothing at `--run-stop`; the slot reports and moves on as in H31, and the grant has no `ended:`.
 
 ## H34. A stopped slot is replaced
 
