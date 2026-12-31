@@ -157,7 +157,7 @@ def find_run(workspace, sid=None, named=None, rows=False, now=None, criteria_pat
 
 def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
     """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the
-    active grant holding the project, unless it has lapsed (docs/criteria.md#operating-modes).
+    run that applies to the project (holding), unless it has lapsed (docs/criteria.md#operating-modes).
     Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
     path = common.project_dir(workspace, project) / "project.md"
     try:

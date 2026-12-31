@@ -35,7 +35,8 @@ def run(ws, *args, sid=None):
 
 
 class GrantCase(unittest.TestCase):
-    COMMENT = "<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->"
+    COMMENT = "<!-- The session in charge: <session id>, or <session id> (<name>); written by grant.py owner set, " \
+              "also to take over. -->"
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

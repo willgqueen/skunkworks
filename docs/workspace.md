@@ -12,7 +12,7 @@ Claude Code always runs from the skunkworks root, so skills refer to the workspa
 
 ```
 workspace/
-  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py, scripts/sessions.py and scripts/slots.py
+  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py, scripts/sessions.py, scripts/slots.py and scripts/grant.py
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line and by sessions.py tool, which keeps the name

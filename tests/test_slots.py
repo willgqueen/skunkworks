@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,15 +15,17 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
+import board  # noqa: E402
+import grant  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 import slots  # noqa: E402
-from tests.test_grant import Runs  # noqa: E402
+from tests.test_grant import GrantCase, Runs  # noqa: E402
 
 SCRIPT = ROOT / "scripts/slots.py"
 SESSIONS = ROOT / "scripts/sessions.py"
 TEMPLATE = (ROOT / "templates/workspace/grant.md").read_text()
-COMMENT = "<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->"
+COMMENT = GrantCase.COMMENT
 NAME = "sk-1 · 155 deliver"
 NUMBERS = {"launch wait": 30, "rename wait": 30, "restart budget": 3, "restart window": 60, "slot total": 3,
            "place limit": 10}
@@ -2135,6 +2138,146 @@ class Places(SeveralRuns):
                 after = json.loads(slots.path(self.ws).read_text())
                 self.assertEqual((after["runs"], list(after["rows"]), list(after["places"])),
                                  (runs, ["sa", "sb"], ["p/002"]))
+
+
+class OldFormat(SeveralRuns):
+    """A run whose files the one-run scripts wrote, still open. Expected results are what those scripts gave for the
+    same steps, but where a comment says otherwise."""
+
+    GRANT = """# Grant
+
+## Words
+<!-- The user's exact words. -->
+keep going
+
+## Start
+<!-- YYYY-MM-DD HH:MM, local time -->
+{start}
+
+## Projects
+<!-- Only projects with Autonomy allowed: yes, one bullet each. -->
+- p
+
+## Waives gates
+<!-- yes when the user's words ask to skip approvals, else no. -->
+no
+
+## Owner
+<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->
+hq (hq one)
+
+## Run log
+<!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->
+- {start}: p/002 advanced{log}
+
+## Ended
+<!-- ended: YYYY-MM-DD HH:MM: <reason> -->
+{ended}"""
+    HEAD = "| Slot | Item | Phase | State | Status | Seen | Waiting on |\n|---|---|---|---|---|---|---|\n"
+
+    def setUp(self):
+        super().setUp()
+        self.item("p", "004", "proposed")
+        self.start = self.ago(hours=1).astimezone().strftime("%Y-%m-%d %H:%M")
+        (self.ws / "grants/g.md").write_text(self.GRANT.format(start=self.start, log="", ended=""))
+        self.tried = self.ago(minutes=10).isoformat()
+        slots.path(self.ws).write_text(json.dumps(
+            {"rows": {"s1": self.slot(1, "001"), "s2": self.slot(2, "002")},
+             "relaunches": {"p/2": [self.tried]}, "renames": "on", "run": "g"}, indent=2))
+        for sid, *items in (("hq",), ("s1", "p/001"), ("s2", "p/002"), ("s3",), ("s4",), ("s5",)):
+            self.hold(sid, *items, minutes=5)
+        sessions.beat("hq", "hq one", self.ago(minutes=5), self.ws)
+        self.listing = [self.lists("s1", "p-1 · 001 develop"), self.lists("s2", "p-2 · 002 develop")]
+
+    def slot(self, number, item):
+        return {"project": "p", "number": number, "name": f"p-{number} · {item} develop", "item": f"p/{item}",
+                "owner": {"id": "hq", "name": "hq one"}, "grant": "g", "listed": True, "replaced": False,
+                "ending": False}
+
+    def claude(self, *args):
+        super().claude(*args)
+        if args[0] == "--resume":
+            self.listing.append(self.lists("s4", args[4]))
+
+    def step(self, sid, command, *args, out="", err="", code=0):
+        script, *rest = command.split()
+        module = {"grant": grant, "board": board, "slots": slots, "sessions": sessions}[script]
+        argv = [*rest, *args, "--workspace", str(self.ws)]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": sid}), \
+                mock.patch.object(sys, "argv", ["", *argv]), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            got = module.main() if script == "board" else module.main(argv)
+        with self.subTest(sid=sid, command=command, args=args):
+            self.assertEqual((got, stdout.getvalue(), stderr.getvalue()), (code, out, err))
+
+    def table(self, *rows):
+        self.step("hq", "slots table", out=self.HEAD + "".join(f"| {r} |\n" for r in rows))
+
+    def test_an_open_run_goes_on_to_its_end(self):
+        self.step("hq", "grant owner", out="mine\n")
+        self.step("s1", "grant owner", out="other hq one\n")
+        self.step("s1", "slots owner", out="hq hq one\n")
+        self.table("p-1 · 001 develop | p/001 | develop | working | - | 5m ago | claude",
+                   "p-2 · 002 develop | p/002 | develop | working | - | 5m ago | claude")
+        self.step("hq", "slots check")
+
+        self.step("hq", "slots plan p 1", out="p/003 active p-3 · 003 develop\n")
+        # plan wrote nothing then.
+        self.assertEqual(list(json.loads(slots.path(self.ws).read_text())["places"]), ["p/003"])
+        self.listing.append(self.lists("s3", "p-3 · 003 develop"))
+        self.step("hq", "slots add", "p-3 · 003 develop", "p/003", out="s3\n")
+        self.step("s3", "sessions claim p/003", out="claimed p/003\n/rename p-003 <context>\n")
+        self.step("s3", "grant append p/003 advanced")
+        self.step("hq", "board --run-stop")
+        self.step("s3", "board --run-stop")
+
+        with (self.ws / "projects/p/items/001-x/item.md").open("a") as f:
+            f.write("- 2026-12-02: waiting on you: which?\n")
+        self.step("s1", "grant append p/001 parked")
+        self.step("s1", "sessions release p/001")
+        self.step("hq", "board --next-start", out="p/004\n")
+        self.step("hq", "slots next s1", out="p/004 proposed p-1 · 004 develop\n")
+        self.item("p", "004")
+        self.step("hq", "grant append p/004 started")
+        self.step("hq", "slots rename s1 p/004", out="s4\n")
+        self.step("s4", "sessions claim p/004", out="claimed p/004\n/rename p-004 <context>\n")
+        self.assertEqual(self.calls, [("--resume", "s1", "--bg", "--name", "p-1 · 004 develop", "--permission-mode",
+                                       "auto", "/hq slot p/004"), ("rm", "s1")])
+
+        self.listing = [e for e in self.listing if e["sessionId"] != "s2"]
+        self.step("hq", "slots check", out="remove s2\nreplace s2 p/002\n")
+        self.listing.append(self.lists("s5", "p-2 · 002 develop"))
+        self.step("hq", "slots add", "p-2 · 002 develop", "p/002", "--replaces", "s2", out="s5\n")
+        self.step("hq", "sessions claim p/002 --replace s2 --to s5", out="moved p/002 to s5\n")
+        self.step("hq", "slots drop s2")
+        self.assertEqual(self.rows(), {"s3": self.slot(3, "003"), "s4": self.slot(1, "004"), "s5": self.slot(2, "002")})
+
+        self.step("hq", "slots end all")
+        self.table("p-1 · 004 develop (ending) | p/004 | develop | working | - | 0m ago | claude",
+                   "p-2 · 002 develop (ending) | p/002 | develop | working | - | 5m ago | claude",
+                   "p-3 · 003 develop (ending) | p/003 | develop | working | - | 0m ago | claude")
+        self.step("hq", "grant end user")
+        # The refusals said `no active grant` then, and --run-stop printed nothing, exit 0.
+        self.step("s3", "grant append p/003 closed", err="grant: no active run\n", code=3)
+        self.step("s3", "board --run-stop", err="board.py: no active run\n", code=3)
+        self.calls.clear()
+        self.step("hq", "slots stop all")
+        self.assertEqual(self.calls, [(c, s) for s in ("s3", "s4", "s5") for c in ("stop", "rm")])
+        self.assertEqual([self.held(s) for s in ("s3", "s4", "s5")], [[], [], []])
+        self.step("hq", "slots table", out="No slots.\n")
+        self.step("hq", "grant owner", err="grant: no active run\n", code=3)
+
+        times = r"\d{4}-\d\d-\d\d \d\d:\d\d"
+        self.assertEqual(re.sub(times, "<time>", (self.ws / "grants/g.md").read_text()), self.GRANT.format(
+            start="<time>", log="".join(f"\n- <time>: p/{e}" for e in ("003 advanced", "001 parked", "004 started")),
+            ended="ended: <time>: user\n"))
+        # The run's counts and switch were at the top then.
+        record = json.loads(slots.path(self.ws).read_text())
+        first, second = record["runs"]["g"]["relaunches"].pop("p/2")
+        self.assertEqual(record, {"rows": {}, "runs": {"g": {"relaunches": {}, "renames": "on"}}})
+        self.assertEqual(first, self.tried)
+        self.assertGreater(second, first)
 
 
 class Atomic(SlotsCase):
