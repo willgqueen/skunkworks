@@ -23,7 +23,7 @@ workspace/
   records.jsonl               # shared tracking records (see Records)
   records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
-  slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), relaunches per slot number and renames on or off, both for the run (grant stem) `run`; written by slots.py under the lock
+  slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), and `runs` by grant stem (relaunches per slot number, renames on or off; an entry is dropped once its run is over: slots.py); written by slots.py under the lock
   grants/
     <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end (who may: process.md#parallel-sessions); kept once ended (criteria.md#operating-modes)
   projects/

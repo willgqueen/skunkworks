@@ -1,11 +1,13 @@
 """The slot record: hq's background sessions ("slots") in <workspace>/slots.json (docs/process.md#parallel-sessions).
 
 Rows are keyed by session id: project, number, name, item (<project>/<id>, or null), owner {id, name}, grant (the
-grant file's stem), listed, replaced and ending. `relaunches` holds each replacement attempt's UTC time by
-<project>/<number>, and `renames` is `on` or `off`, both for the run of grant `run`: under another grant (the active
-one, else the newest ended) they read as none and `on`, and a write stores that. An attempt prunes those outside the
-restart window. A slot's name is `<prefix>-<k> · <id> <phase>`, the prefix `sk` for skunkworks, else the project
-name; `k` is the lowest number free among the project's rows not replaced.
+grant file's stem), listed, replaced and ending. `runs` holds each run's entry by grant stem: `relaunches`, each
+replacement attempt's UTC time by <project>/<number>, and `renames`, `on` or `off`; a run without one reads as no
+attempts and `on`. An attempt prunes its run's times outside the restart window. A write drops an entry no row names
+once its run has ended and a run started later lists one of its projects, or once its grant file is gone. A record
+with one run's `relaunches` and `renames` at the top, for its `run`, is read as that run's entry. A slot's name is
+`<prefix>-<k> · <id> <phase>`, the prefix `sk` for skunkworks, else the project name; `k` is the lowest number free
+among the project's rows not replaced.
 
 Usage:
     python3 -I scripts/slots.py add <name> <project>/<id> [--replaces SID | --renames SID]
@@ -138,20 +140,45 @@ def current(workspace):
     return next((g["id"] for g in found if not g["ended"]), found[0]["id"] if found else None)
 
 
+def valid(data):
+    """Whether data holds a run's `relaunches` and `renames`."""
+    return isinstance(data, dict) and isinstance(data.get("relaunches"), dict) and data.get("renames") in ("on", "off")
+
+
 def load(workspace):
-    p, run = path(workspace), current(workspace)
+    p = path(workspace)
     if not p.exists():
-        return {"rows": {}, "relaunches": {}, "renames": "on", "run": run}
+        return {"rows": {}, "runs": {}}
     try:
         data = json.loads(p.read_text())
     except (OSError, ValueError) as err:
         raise ValueError(f"unreadable slot record: {err}") from None
-    if not (isinstance(data, dict) and isinstance(data.get("rows"), dict) and isinstance(data.get("relaunches"), dict)
-            and data.get("renames") in ("on", "off")):
-        raise ValueError("the slot record isn't {rows, relaunches, renames}")
-    if data.get("run") != run:
-        data.update(relaunches={}, renames="on", run=run)
+    if valid(data) and "runs" not in data:
+        run, only = data.pop("run", None), {key: data.pop(key) for key in ("relaunches", "renames")}
+        data["runs"] = {run: only} if isinstance(run, str) else {}
+    if not (isinstance(data, dict) and isinstance(data.get("rows"), dict) and isinstance(data.get("runs"), dict)
+            and all(map(valid, data["runs"].values()))):
+        raise ValueError("the slot record isn't {rows, runs}")
     return data
+
+
+def entry(record, run):
+    """The run's entry, added to the record when missing."""
+    return record["runs"].setdefault(run, {"relaunches": {}, "renames": "on"})
+
+
+def prune(workspace, record):
+    """Drops the entries of runs that are over (the module docstring's rule)."""
+    found = {g["id"]: g for g in board.grants(workspace, include_ended=True)}
+    named = {r["grant"] for r in record["rows"].values()}
+
+    def over(run):
+        g = found.get(run)
+        if g is None:
+            return not (pathlib.Path(workspace) / f"grants/{run}.md").exists()
+        return g["ended"] and any(later["start"] > g["start"] and set(later["projects"]) & set(g["projects"])
+                                  for later in found.values())
+    record["runs"] = {run: kept for run, kept in record["runs"].items() if run in named or not over(run)}
 
 
 def authorize(workspace, record, sid, need_active=False):
@@ -183,6 +210,7 @@ def write(workspace, sid, edit, need_active=False):
     with reserve_id.workspace_lock(workspace):
         record = load(workspace)
         out = edit(record, authorize(workspace, record, sid, need_active))
+        prune(workspace, record)
         sessions._write(path(workspace), record)
     return out
 
@@ -218,9 +246,10 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
             check(record, owned)
             now = datetime.datetime.now(datetime.timezone.utc)
             since = now - datetime.timedelta(minutes=numbers()["restart window"])
-            record["relaunches"] = {key: kept for key, times in record["relaunches"].items()
-                                    if (kept := [at for at in times if counts(at, since)])}
-            record["relaunches"].setdefault(f"{project}/{k}", []).append(now.isoformat())
+            mine = entry(record, record["rows"][replaces]["grant"])
+            mine["relaunches"] = {key: kept for key, times in mine["relaunches"].items()
+                                  if (kept := [at for at in times if counts(at, since)])}
+            mine["relaunches"].setdefault(f"{project}/{k}", []).append(now.isoformat())
         write(workspace, sid, attempt, True)
     listing = listing or sessions.agents
     deadline = clock() + (numbers()["launch wait"] if wait is None else wait)
@@ -380,9 +409,9 @@ def rename(workspace, sid, target, item, listing=None, run=None, wait=None, slee
     m = ITEM.fullmatch(item)
     if not m or r["item"] != item:
         raise ValueError(f"item '{item}' isn't {target}'s assigned item")
-    if record["renames"] == "off":
+    if entry(record, r["grant"])["renames"] == "off":
         return "renames off"
-    agent = shown(record, listing())[1].get(target)
+    agent = shown(record, r["grant"], listing())[1].get(target)
     if not agent or agent.get("state") in DEAD:
         raise ValueError(f"{target} isn't alive")
     phase = next((i["phase"] for i in board.collect(workspace, criteria_path=criteria_path)[0] if ref(i) == item),
@@ -418,8 +447,7 @@ def rename(workspace, sid, target, item, listing=None, run=None, wait=None, slee
             sys.stderr.write(f"slots: a copy named '{new}' may still be running ({failed or why})\n")
 
     def off(record, owned):
-        row(record, owned, target)
-        record["renames"] = "off"
+        entry(record, row(record, owned, target)["grant"])["renames"] = "off"
         if copy:
             record["rows"][target]["name"] = new
     write(workspace, sid, off, True)
@@ -438,11 +466,11 @@ def owner(workspace, sid):
     return found and found["owner"]
 
 
-def shown(record, listing):
-    """The active grant's (else the newest ended grant's) rows not replaced, and the listing by sessionId."""
+def shown(record, run, listing):
+    """The run's rows not replaced, and the listing by sessionId."""
     if not isinstance(listing, list):
         raise ValueError("claude agents --json gave no listing")
-    rows = {sid: r for sid, r in record["rows"].items() if r["grant"] == record["run"] and not r["replaced"]}
+    rows = {sid: r for sid, r in record["rows"].items() if r["grant"] == run and not r["replaced"]}
     return dict(sorted(rows.items(), key=lambda kv: (kv[1]["project"], kv[1]["number"]))), {
         e["sessionId"]: e for e in listing if isinstance(e, dict) and isinstance(e.get("sessionId"), str)}
 
@@ -466,13 +494,14 @@ def counts(at, since):
 def attempts(record, r, now, window):
     """The number's replacement attempts in the last window minutes."""
     since = now - datetime.timedelta(minutes=window)
-    return sum(counts(at, since) for at in record["relaunches"].get(f"{r['project']}/{r['number']}", []))
+    times = entry(record, r["grant"])["relaunches"].get(f"{r['project']}/{r['number']}", [])
+    return sum(counts(at, since) for at in times)
 
 
 def check(workspace, listing, now=None, criteria_path=CRITERIA):
     """What hq does with each dead slot, one action per line."""
     record = load(workspace)
-    rows, agents = shown(record, listing)
+    rows, agents = shown(record, current(workspace), listing)
     lapsed = any(board.lapsed(g, now, criteria_path) for g in board.grants(workspace)[:1])
     now, limits = sessions._utc(now), numbers(criteria_path)
     everyone = sessions.read(workspace, now)
@@ -501,9 +530,9 @@ def check(workspace, listing, now=None, criteria_path=CRITERIA):
 
 def table(workspace, listing, now=None, criteria_path=CRITERIA):
     """The grant's slots, as a markdown table, joined to the listing, the session files and board items."""
-    record = load(workspace)
-    rows, agents = shown(record, listing)
-    off = ["renames off: slot rename doesn't take effect"] if record["renames"] == "off" else []
+    record, run = load(workspace), current(workspace)
+    rows, agents = shown(record, run, listing)
+    off = ["renames off: slot rename doesn't take effect"] if entry(record, run)["renames"] == "off" else []
     if not rows:
         return "\n".join(["No slots.", *off])
     now = sessions._utc(now)

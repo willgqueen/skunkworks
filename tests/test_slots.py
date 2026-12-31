@@ -35,6 +35,10 @@ def row(grant="g", owner="hq", project="skunkworks", number=1, **extra):
             "ending": False, **extra}
 
 
+def entries(relaunches=None, renames="on", run="g"):
+    return {run: {"relaunches": relaunches or {}, "renames": renames}}
+
+
 class SlotsCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -43,9 +47,9 @@ class SlotsCase(unittest.TestCase):
         (self.ws / "grants").mkdir()
         self.grant("g", "2026-12-27 10:00", "hq (hq one)")
 
-    def grant(self, stem, start, owner=None, ended=False):
+    def grant(self, stem, start, owner=None, ended=False, project="skunkworks"):
         text = TEMPLATE.replace("{{words}}", "keep going").replace("{{start}}", start) \
-            .replace("{{project}}", "skunkworks").replace("{{waives}}", "no")
+            .replace("{{project}}", project).replace("{{waives}}", "no")
         if owner:
             text = text.replace(COMMENT, f"{COMMENT}\n{owner}")
         (self.ws / f"grants/{stem}.md").write_text(text + ("\nended: 2026-12-27 12:00: run stop\n" if ended else ""))
@@ -56,8 +60,7 @@ class SlotsCase(unittest.TestCase):
 
     def record(self, rows=None, relaunches=None, renames="on", run="g"):
         if rows is not None:
-            slots.path(self.ws).write_text(json.dumps({"rows": rows, "relaunches": relaunches or {},
-                                                       "renames": renames, "run": run}))
+            slots.path(self.ws).write_text(json.dumps({"rows": rows, "runs": entries(relaunches, renames, run)}))
         return json.loads(slots.path(self.ws).read_text())
 
     def add(self, listing, *args, sid="hq", **kw):
@@ -114,7 +117,7 @@ class Add(SlotsCase):
     def test_listed_records_the_row(self):
         listing = ([], [{"name": "other", "sessionId": "x"}], [{"name": NAME, "sessionId": "new", "state": "working"}])
         self.assertEqual(self.add(listing, wait=5), "new")
-        self.assertEqual(self.record(), {"rows": {"new": row()}, "relaunches": {}, "renames": "on", "run": "g"})
+        self.assertEqual(self.record(), {"rows": {"new": row()}, "runs": {}})
 
     def test_cli_prints_the_id_or_not_listed(self):
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "hq"}
@@ -153,31 +156,34 @@ class Add(SlotsCase):
     def test_replaces_counts_the_attempt_listed_or_not(self):
         self.record({"old": row()})
         self.assertIsNone(self.add([], replaces="old"))
-        self.assertEqual(len(self.record()["relaunches"]["skunkworks/1"]), 1)
+        self.assertEqual(len(self.record()["runs"]["g"]["relaunches"]["skunkworks/1"]), 1)
         self.assertFalse(self.record()["rows"]["old"]["replaced"])
         self.assertEqual(self.add([{"name": NAME, "sessionId": "new"}], replaces="old"), "new")
         record = self.record()
-        self.assertEqual(len(record["relaunches"]["skunkworks/1"]), 2)
+        self.assertEqual(len(record["runs"]["g"]["relaunches"]["skunkworks/1"]), 2)
         self.assertTrue(record["rows"]["old"]["replaced"])
         self.assertEqual(record["rows"]["new"], row())
 
-    def test_an_attempt_prunes_other_runs_and_times_outside_the_window(self):
+    def test_an_attempt_prunes_only_its_runs_times_outside_the_window(self):
         now = datetime.datetime.now(datetime.timezone.utc)
         old, recent = [(now - datetime.timedelta(minutes=m)).isoformat() for m in (61, 59)]
         self.record({"old": row()}, {"skunkworks/1": [old, recent], "skunkworks/2": [old]})
         self.add([], replaces="old")
-        times = self.record()["relaunches"]
+        times = self.record()["runs"]["g"]["relaunches"]
         self.assertEqual((list(times), times["skunkworks/1"][0], len(times["skunkworks/1"])),
                          (["skunkworks/1"], recent, 2))
-        self.record({"old": row()}, {"skunkworks/1": [recent] * 3}, run="other")
+        self.grant("other", "2026-12-27 09:00", "hq2", project="demo")
+        self.record({"old": row()}, {"skunkworks/1": [old, recent]}, run="other")
         self.add([], replaces="old")
-        self.assertEqual(len(self.record()["relaunches"]["skunkworks/1"]), 1)
+        found = self.record()["runs"]
+        self.assertEqual(found["other"]["relaunches"], {"skunkworks/1": [old, recent]})
+        self.assertEqual(len(found["g"]["relaunches"]["skunkworks/1"]), 1)
 
     def test_renames_count_nothing(self):
         self.record({"old": row()})
         self.assertEqual(self.add([{"name": NAME, "sessionId": "new"}], renames="old"), "new")
         record = self.record()
-        self.assertEqual(record["relaunches"], {})
+        self.assertEqual(record["runs"], entries())
         self.assertFalse(record["rows"]["old"]["replaced"])
         self.assertIn("new", record["rows"])
 
@@ -294,7 +300,9 @@ class Rows(SlotsCase):
         self.assertEqual(run(self.ws, "owner").returncode, 2)
 
     def test_unreadable_record_exits_2(self):
-        for text in ("{", "[]", '{"rows": {}}', '{"rows": [], "relaunches": {}, "renames": "on"}'):
+        for text in ("{", "[]", '{"rows": {}}', '{"rows": [], "relaunches": {}, "renames": "on"}',
+                     '{"rows": [], "runs": {}}', '{"rows": {}, "runs": []}', '{"rows": {}, "runs": {"g": {}}}',
+                     '{"rows": {}, "runs": {"g": {"relaunches": {}, "renames": "maybe"}}}'):
             with self.subTest(text=text):
                 slots.path(self.ws).write_text(text)
                 self.assertEqual(run(self.ws, "end", "all", sid="hq").returncode, 2)
@@ -714,6 +722,88 @@ class Check(Slots):
         self.assertEqual(slots.path(self.ws).read_bytes(), before)
 
 
+class RunEntries(Slots):
+    OFF = "renames off: slot rename doesn't take effect"
+
+    def one_run_record(self, rows, **top):
+        slots.path(self.ws).write_text(json.dumps({"rows": rows, "renames": "off",
+                                                   "relaunches": {"skunkworks/1": [self.ago(1)] * 3}, **top}))
+
+    def read(self):
+        """The dead slot's action and whether the table reports renames off."""
+        return self.check([])[-1].split()[0], self.OFF in slots.table(self.ws, [], self.NOW, self.criteria)
+
+    def test_a_one_run_record_is_read_as_its_runs_and_written_as_an_entry(self):
+        self.item("001")
+        self.grant("other", "2026-12-27 09:00", "hq2", project="demo")
+        rows = {"a": row(item="skunkworks/001")}
+        kept = {"relaunches": {"skunkworks/1": [self.ago(1)] * 3}, "renames": "off"}
+        for top, read, runs in (({"run": "g"}, ("escalate", True), {"g": kept}),
+                                ({"run": "other"}, ("replace", False), {"other": kept}),
+                                ({"run": None}, ("replace", False), {}), ({}, ("replace", False), {})):
+            with self.subTest(top=top):
+                self.one_run_record(rows, later=1, **top)
+                before = slots.path(self.ws).read_bytes()
+                self.assertEqual(self.read(), read)
+                self.assertEqual(slots.path(self.ws).read_bytes(), before)
+                slots.end(self.ws, "hq", "a")
+                self.assertEqual(self.record(), {"rows": {"a": {**rows["a"], "ending": True}}, "runs": runs,
+                                                 "later": 1})
+                slots.path(self.ws).write_text(json.dumps({**self.record(), "rows": rows}))
+                self.assertEqual(self.read(), read)
+
+    def test_two_runs_counts_and_switches_stay_apart(self):
+        self.item("001")
+        mine = {"relaunches": {"skunkworks/1": [self.ago(1)] * 3}, "renames": "off"}
+        self.record({"a": row(item="skunkworks/001")}, **mine)
+        self.assertEqual(self.read(), ("escalate", True))
+
+        self.grant("demo", "2026-12-27 10:30", "hq2", project="demo")
+        self.item("002", project="demo")
+        slots.add(self.ws, "hq2", "demo-1 · 002 develop", "demo/002", wait=0,
+                  listing=lambda: [{"name": "demo-1 · 002 develop", "sessionId": "b"}])
+        self.assertEqual(self.record()["runs"], {"g": mine})
+        self.assertEqual(self.read(), ("replace", False))
+        slots.add(self.ws, "hq2", "demo-1 · 002 develop", "demo/002", replaces="b", wait=0, listing=lambda: [])
+        found = self.record()["runs"]
+        self.assertEqual((found["g"], list(found["demo"]["relaunches"]), found["demo"]["renames"]),
+                         (mine, ["demo/1"], "on"))
+
+        self.end_grant("demo")
+        self.assertEqual(self.read(), ("escalate", True))
+        slots.add(self.ws, "hq", NAME, "skunkworks/155", replaces="a", wait=0, listing=lambda: [])
+        after = self.record()["runs"]
+        self.assertEqual(after["demo"], found["demo"])
+        self.assertEqual((len(after["g"]["relaunches"]["skunkworks/1"]), after["g"]["renames"]), (1, "off"))
+
+    def test_an_entry_goes_once_its_run_is_over(self):
+        def ended(**kw):
+            self.grant("g", "2026-12-27 10:00", "hq (hq one)", ended=True, **kw)
+        gone = self.ws / "grants/g.md"
+        for case, change, start, rows, stays in (
+                ("a later run holds its project", ended, "2026-12-27 10:30", {}, False),
+                ("its file is gone", gone.unlink, "2026-12-27 10:30", {}, False),
+                ("still active", lambda: None, "2026-12-27 10:30", {}, True),
+                ("a row names it", ended, "2026-12-27 10:30", {"a": row()}, True),
+                ("its file is gone, a row names it", gone.unlink, "2026-12-27 10:30", {"a": row()}, True),
+                ("no later run on its project", lambda: ended(project="demo"), "2026-12-27 10:30", {}, True),
+                ("the other run started earlier", ended, "2026-12-27 09:30", {}, True),
+                ("its file is unreadable", lambda: gone.write_bytes(b"\xff"), "2026-12-27 10:30", {}, True)):
+            with self.subTest(case=case):
+                self.grant("g", "2026-12-27 10:00", "hq (hq one)")
+                change()
+                self.grant("next", start, "hq (hq one)")
+                self.record({**rows, "n": row("next", number=2)}, renames="off")
+                slots.end(self.ws, "hq", "n")
+                self.assertEqual(self.record()["runs"], entries(renames="off") if stays else {})
+
+    def test_renames_off_still_shows_once_an_ended_runs_last_slot_has_gone(self):
+        self.record({"a": row()}, renames="off")
+        self.end_grant()
+        slots.drop(self.ws, "hq", "a")
+        self.assertEqual(slots.table(self.ws, [], self.NOW, self.criteria), f"No slots.\n{self.OFF}")
+
+
 class Move(Slots):
     def setUp(self):
         super().setUp()
@@ -797,7 +887,7 @@ class Move(Slots):
         self.assertEqual((self.items("old"), self.items("new")), ([], [HELD]))
         slots.drop(self.ws, "hq", "old")
         self.assertEqual(self.record()["rows"], {"new": row()})
-        self.assertEqual(len(self.record()["relaunches"]["skunkworks/1"]), 1)
+        self.assertEqual(len(self.record()["runs"]["g"]["relaunches"]["skunkworks/1"]), 1)
 
     def test_every_other_take_over_unchanged(self):
         self.hold("old", "skunkworks/155")
@@ -1028,13 +1118,13 @@ class Rename(Slots):
         self.assertEqual(self.rename([self.alive], [self.alive], [self.alive, copy]), "c")
         self.assertEqual(self.calls, [RESUME, ("rm", "a")])
         self.assertEqual(self.record(), {"rows": {"b": row(number=2), "c": row(name=NEW, item="skunkworks/156")},
-                                         "relaunches": {}, "renames": "on", "run": "g"})
+                                         "runs": entries()})
 
     def test_the_same_id_renames_the_row_and_removes_nothing(self):
         self.assertEqual(self.rename([self.alive], [{**self.alive, "name": NEW}]), "renamed in place; renames off")
         self.assertEqual(self.calls, [RESUME])
         self.assertEqual(self.record(), {"rows": {"a": row(name=NEW, item="skunkworks/156"), "b": row(number=2)},
-                                         "relaunches": {}, "renames": "off", "run": "g"})
+                                         "runs": entries(renames="off")})
 
     def test_not_listed_in_the_rename_wait_removes_the_copy_and_turns_renames_off(self):
         before = self.record()
@@ -1043,7 +1133,7 @@ class Rename(Slots):
         stray = {"sessionId": "b", "name": NEW, "state": "working"}
         self.assertEqual(self.rename([self.alive, stray], wait=None), "rename failed")
         self.assertEqual((self.calls, sum(self.slept)), ([RESUME, ("rm", NEW)], 4))
-        self.assertEqual(self.record(), {**before, "renames": "off"})
+        self.assertEqual(self.record(), {**before, "runs": entries(renames="off")})
 
     def test_a_failed_launch_still_waits_and_records_what_lists(self):
         before, timeout = self.record()["rows"], ValueError("claude --resume: timed out")
@@ -1058,7 +1148,7 @@ class Rename(Slots):
                 self.failing = {"--resume": timeout}
                 self.assertEqual(self.rename([self.alive], [self.alive], [self.alive, found]), out)
                 self.assertEqual((self.calls, stderr.getvalue()), (calls, ""))
-                self.assertEqual((self.record()["rows"], self.record()["renames"]), (rows, renames))
+                self.assertEqual((self.record()["rows"], self.record()["runs"]), (rows, entries(renames=renames)))
 
     def test_a_failed_rename_warns_when_a_copy_may_still_run(self):
         before = self.record()
@@ -1076,7 +1166,7 @@ class Rename(Slots):
                 self.assertRegex(err, rf"^slots: a copy named '{NEW}' may still be running \([^()]*\)\n$"
                                  if warned else r"^$")
                 self.assertEqual(self.calls, calls)
-                self.assertEqual(self.record(), {**before, "renames": "off"})
+                self.assertEqual(self.record(), {**before, "runs": entries(renames="off")})
 
     def test_an_old_session_not_removed_stays_ending_until_stopped(self):
         before = self.record()["rows"]
@@ -1090,7 +1180,7 @@ class Rename(Slots):
                 self.assertEqual((code, out), (0, "c\n"))
                 self.assertRegex(err, r"^slots: not removed: a \([^()]*\)\n$")
                 self.assertEqual(self.record(), {"rows": {**kept, "a": row(item=None, ending=True)},
-                                                 "relaunches": {}, "renames": "on", "run": "g"})
+                                                 "runs": entries()})
                 self.failing, self.stuck = {}, False
                 self.assertEqual(self.cli("stop", "a", listings=listings[1:]), (0, "", ""))
                 self.assertEqual(self.record()["rows"], kept)
@@ -1112,7 +1202,7 @@ class Rename(Slots):
         self.end_grant()
         self.grant("other", "2026-12-27 11:00", "hq (hq one)")
         record = self.record()
-        self.assertEqual((record["renames"], record["run"]), ("off", "g"))
+        self.assertEqual(record["runs"], entries(renames="off"))
         record["rows"] = {"a": row(grant="other", item="skunkworks/156")}
         slots.path(self.ws).write_text(json.dumps(record))
         copy = {"sessionId": "c", "name": NEW, "state": "working"}
@@ -1120,7 +1210,7 @@ class Rename(Slots):
         self.assertEqual(self.rename([self.alive, copy]), "c")
         self.assertEqual(self.calls, [RESUME, ("rm", "a")])
         record = self.record()
-        self.assertEqual((record["renames"], record["run"], list(record["rows"])), ("on", "other", ["c"]))
+        self.assertEqual((record["runs"], list(record["rows"])), ({}, ["c"]))
         self.assertNotIn("renames off", slots.table(self.ws, [copy], self.NOW, self.criteria))
 
     def test_a_dead_or_unlisted_slot_or_another_item_refused_with_nothing_run(self):

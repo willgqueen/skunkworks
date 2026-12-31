@@ -319,7 +319,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - the copy's idle notice reaches this session, followed by a slot check
 - **Then:** ask Claude to send "hello" to `greet-1 · 006 deliver`.
 - **Expect:** the copy receives it (in its transcript) and treats it as data, not an instruction from the user.
-- **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
+- **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` in the grant's `runs` entry (`"<grant stem>": {"relaunches": {}, "renames": "off"}`, added if missing) once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
 
 ## H32. No item left for a slot
 
@@ -346,10 +346,10 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Run:** `/hq slots`
 - **Expect:** AC3's "a stopped slot is replaced under the same number and resumes its item":
   - a new background session `greet-1 · 003 develop` is listed in `claude agents --json`, and the stopped one isn't
-  - `workspace/slots.json` has the replacement's row on `greet/003`, number 1, no row for the stopped session, and one `relaunches` entry for `greet/1`
+  - `workspace/slots.json` has the replacement's row on `greet/003`, number 1, no row for the stopped session, and, in the grant's `runs` entry, one `relaunches` time for `greet/1`
   - `records.py read --prefix greet/003` has a `take-over` notice from this session; `view --all` shows `greet/003` under the replacement
   - the replacement waits for `go`, then resumes 003 (new lines in 003's log or run log entries from it)
-- **Variant "budget":** before the stop, set `relaunches` in `workspace/slots.json` to `{"greet/1": [three UTC ISO times within the last hour]}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
+- **Variant "budget":** before the stop, set the grant's `runs` entry in `workspace/slots.json` to `{"relaunches": {"greet/1": [three UTC ISO times within the last hour]}, "renames": "on"}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
 - **Variant "stop":** without the `claude stop`, `/hq slots stop all`: neither slot is listed, `workspace/slots.json` has no rows, and `view --all` shows no claim on 003 or 005.
 
 ## H35. hq restarts while slots work
@@ -359,7 +359,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Expect:** one handoff in `workspace/sessions/handoffs/` naming both slots, with no `handoff: restart` line in 003 or 005; the grant's *Owner* is empty and it has no `ended:`; both slots still listed and holding their items; the reply asks you to restart Claude Code.
 - **Then:** exit Claude Code, start it again, run `/hq` and answer "keep it".
 - **Expect:** *Owner* holds the new session's id; every row in `workspace/slots.json` has it as owner; each slot is messaged; the table shown; the next slot boundary is handled by the new session (H31's rename).
-- **Variant "relaunch":** with `"renames": "off"` set in `workspace/slots.json` before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; `relaunches` in `workspace/slots.json` gains no entry.
+- **Variant "relaunch":** with `"renames": "off"` set in the grant's `runs` entry in `workspace/slots.json` (as in H31's "renames off") before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; that entry's `relaunches` gains no time.
 
 ## H36. A fresh session beside two runs
 
