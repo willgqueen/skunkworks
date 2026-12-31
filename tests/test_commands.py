@@ -112,11 +112,14 @@ class Board(unittest.TestCase):
 
     def test_run_stop(self):
         self.expect(self.active, ["--run-stop"], err=WARNING)
-        self.expect(self.stopped, ["--run-stop"], "2 blocked or failed in a row\n")
+        self.expect(self.stopped, ["--run-stop"], err="board.py: several active runs: second (demo), first (demo); "
+                                                      "name a project or run id with --run\n", code=2)
+        self.expect(self.stopped, ["--run-stop", "--run", "demo"], "2 blocked or failed in a row\n")
         self.expect(self.lapsed, ["--run-stop"], "6 h since the grant started\n")
 
     def test_run_stop_leaves_out_another_sessions_claim_unless_the_grants_slot_holds_it(self):
-        self.expect(self.stopped, ["--run-stop", "--session", ME], "no active item waiting on Claude\n")
+        self.expect(self.stopped, ["--run-stop", "--run", "demo", "--session", ME],
+                    "no active item waiting on Claude\n")
         self.expect(self.lapsed, ["--run-stop", "--session", ME], "6 h since the grant started\n")
 
     def test_next_start_leaves_out_another_sessions_claim(self):
@@ -125,8 +128,8 @@ class Board(unittest.TestCase):
         self.expect(self.active, ["--next-start"], "demo/005\n", WARNING, CLAUDE_CODE_SESSION_ID=ME)
 
     def test_next_start_past_the_starts_cap_or_a_lapsed_grant(self):
-        for repo in (self.stopped, self.lapsed):
-            self.expect(repo, ["--next-start", "--session", ME])
+        self.expect(self.stopped, ["--next-start", "--run", "demo", "--session", ME])
+        self.expect(self.lapsed, ["--next-start", "--session", ME])
 
     def test_item_by_id_or_slug(self):
         for ref in ("demo/2", "demo/search"):

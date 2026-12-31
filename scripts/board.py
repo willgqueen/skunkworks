@@ -12,8 +12,11 @@ Usage:
     python3 -I scripts/board.py --policy <project>   the project's effective mode, gate and merge policy
     python3 -I scripts/board.py --covered <project>  the tickets of its open items that are active or waiting on you,
                                                      one per line, in board order
-    python3 -I scripts/board.py --run-stop           the stop condition that fired for the newest active grant, if any
+    python3 -I scripts/board.py --run-stop           the stop condition that fired for the grant run, if any
     python3 -I scripts/board.py --next-start         the backlog item (<project>/<id>) the grant run starts next, if any
+    python3 -I scripts/board.py --run <project or run id>  with --run-stop or --next-start: that run, a run id tried
+                                                     first; else this session's (runs.find_run). No active run: exit 3;
+                                                     several, listed: exit 2
     python3 -I scripts/board.py --session <id>       with --run-stop or --next-start: this session's id, else
                                                      $CLAUDE_CODE_SESSION_ID; items another fresh session claims
                                                      don't wait on Claude, but for --run-stop those the grant's slots
@@ -21,7 +24,8 @@ Usage:
     python3 -I scripts/board.py --pr <url>           the item (<project>/<id>) whose log opened that PR, if any
     python3 -I scripts/board.py --workspace <path>   use another workspace (tests)
 
-Every mode but --item, --policy, --covered and --pr warns on stderr for each newest active grant's run log line it can't parse.
+Every mode but --item, --policy, --covered and --pr warns on stderr for each run log line it can't parse, of
+that run with --run-stop or --next-start, else of the newest active grant.
 Memory is read from $CLAUDE_CONFIG_DIR, else ~/.claude.
 """
 import argparse
@@ -38,8 +42,9 @@ import common  # noqa: E402
 from common import (PHASE_EVENT, ids, is_done_line, item_paths, item_ref, local_config, pad, parse_item,  # noqa: E402
                     threshold)
 from leftovers import VERDICT, deliver_plan, leftovers, log_checks, review_rounds  # noqa: E402
-from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, backlog_next, grants, lapse, lapsed, policies,  # noqa: E402
-                  project_policy, render_policy, run_caps, run_limits, run_stop, unclaimed, unstated_limits, warn_unparsed)
+from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, NoRun, SeveralRuns, backlog_next, effective, find_run,  # noqa: E402
+                  grants, holding, lapse, lapsed, policies, project_policy, render_policy, run_caps, run_limits,
+                  run_stop, unclaimed, unstated_limits, warn_unparsed)
 from staleness import (STALE_DAYS, aged_deferral_days, aged_deferrals, calibration_due, consolidation_due,  # noqa: E402
                        inbox_flags, memory_dir, memory_meta, stale_days, stale_memory, stale_projects)
 
@@ -360,8 +365,9 @@ def main():
     parser.add_argument("--waiting", action="store_true", help="print the rows waiting on you, plus parse problems")
     parser.add_argument("--policy", metavar="PROJECT", help="print the project's effective policy")
     parser.add_argument("--covered", metavar="PROJECT", help="print the tickets its active or waiting-on-you items cover")
-    parser.add_argument("--run-stop", action="store_true", help="print the newest active grant's stop condition")
+    parser.add_argument("--run-stop", action="store_true", help="print the grant run's stop condition")
     parser.add_argument("--next-start", action="store_true", help="print the backlog item the grant run starts next")
+    parser.add_argument("--run", metavar="PROJECT|RUN", help="the run for --run-stop and --next-start")
     parser.add_argument("--pr", metavar="URL", help="print the item whose log opened this PR")
     parser.add_argument("--session", metavar="ID", help="this session's id, for --run-stop and --next-start")
     args = parser.parse_args()
@@ -385,18 +391,22 @@ def main():
         for ticket in covered(items, args.covered):
             print(ticket)
         return 0
+    if args.run_stop or args.next_start:
+        try:
+            run = find_run(workspace, me, args.run)
+        except (NoRun, SeveralRuns) as err:
+            print(f"board.py: {err}", file=sys.stderr)
+            return 3 if isinstance(err, NoRun) else 2
+        warn_unparsed(run)
+        if args.run_stop:
+            if fired := run_stop(workspace, run, items, datetime.datetime.now(), me=me):
+                print(fired)
+        elif not lapsed(run) and (found := backlog_next(workspace, run, items, me=me)):
+            print(f"{found['project']}/{found['id']}")
+        return 0
     active = grants(workspace)
     if not args.item:
         warn_unparsed((active or [None])[0])
-    if args.run_stop:
-        fired = active and run_stop(workspace, active[0], items, datetime.datetime.now(), me=me)
-        if fired:
-            print(fired)
-        return 0
-    if args.next_start:
-        if active and not lapsed(active[0]) and (found := backlog_next(workspace, active[0], items, me=me)):
-            print(f"{found['project']}/{found['id']}")
-        return 0
     if args.item:
         project, _, item_id = args.item.partition("/")
         match = [i for i in items if i["project"] == project and

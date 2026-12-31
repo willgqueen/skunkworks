@@ -21,6 +21,14 @@ RUN_CAPS = ((r"Run limits:.*?\*\*(\d+)\*\*[^*\n]*\(park breaker\)", 3),
 RUN_NAMES = ("K", "N", "T", "park breaker", "starts cap")
 
 
+class NoRun(Exception):
+    pass
+
+
+class SeveralRuns(ValueError):
+    pass
+
+
 def lines(text, name):
     """The non-blank lines of a `## <name>` section, comments removed, or None if there's no such section."""
     body = common.section(common.strip_comments(text), name)
@@ -85,9 +93,63 @@ def lapsed(grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
     return lapse(grant, now, criteria_path) is not None
 
 
+def holding(active, project, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """The run that applies to the project (docs/criteria.md#operating-modes): the newest of active holding it that
+    hasn't lapsed, else the newest lapsed one, else None."""
+    held = [g for g in active if project in g["projects"]]
+    return next((g for g in held if not lapsed(g, now, criteria_path)), held[0] if held else None)
+
+
+def effective(workspace, grant, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """The grant's projects, less those another active run applies to."""
+    active = grants(workspace) if workspace else []
+    held = {p: holding(active, p, now, criteria_path) for p in grant["projects"]}
+    return [p for p, run in held.items() if run is None or run["id"] == grant["id"]]
+
+
+def slot_rows(workspace):
+    """The slot record's rows by session id (scripts/slots.py); none from an unreadable record."""
+    import slots  # here, not at the top: slots imports board, which imports runs
+    try:
+        rows = slots.load(workspace)["rows"]
+    except ValueError:
+        return {}
+    return {sid: r for sid, r in rows.items() if isinstance(r, dict)}
+
+
+def find_run(workspace, sid=None, named=None, rows=False, now=None, criteria_path=ROOT / "docs/criteria.md"):
+    """The run a command of session sid acts on, as grants(include_ended=True) gives it. With named, the active run of
+    that id, else the one holding that project. Without, the first of: sid's active run (its slot's or one it owns);
+    the newest ended run it owned or has a slot row of; the only active run. The ended one is returned only for rows
+    (the slot commands); otherwise its slot has no active run, and its former owner goes on to the last.
+    Raises NoRun, or SeveralRuns naming them."""
+    found = grants(workspace, include_ended=True)
+    active = [g for g in found if not g["ended"]]
+    if named is not None:
+        run = next((g for g in active if g["id"] == named), None) or holding(active, named, now, criteria_path)
+        if not run:
+            raise NoRun(f"no active run for {named!r}")
+        return run
+    slot = slot_rows(workspace).get(sid, {}).get("grant") if sid else None
+    mine = [g for g in found if sid and (g["id"] == slot or g["owner"] and g["owner"]["id"] == sid)]
+    left = [g for g in mine if not g["ended"]]
+    if mine and not left:
+        if rows:
+            return mine[0]
+        if mine[0]["id"] == slot:
+            raise NoRun("no active run")
+    left = left or active
+    if not left:
+        raise NoRun("no active run")
+    if len(left) > 1:
+        raise SeveralRuns("several active runs: " + ", ".join(f"{g['id']} ({', '.join(g['projects'])})" for g in left)
+                          + "; name a project or run id with --run")
+    return left[0]
+
+
 def project_policy(workspace, project, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
-    """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the newest
-    active grant, unless it has lapsed (docs/criteria.md#operating-modes).
+    """The effective {mode, gate, merge, standing, autonomy_allowed, grant, waives} from project.md and the
+    active grant holding the project, unless it has lapsed (docs/criteria.md#operating-modes).
     Appends an invalid mode, or autonomous without autonomy allowed, to `problems`."""
     path = common.project_dir(workspace, project) / "project.md"
     try:
@@ -111,11 +173,11 @@ def project_policy(workspace, project, problems=None, active=None, now=None, cri
         old = [lines(text, name) for name in ("Gate policy", "Merge policy")]
         gate, merge = ("auto" if s and s[0].casefold() == "auto" else "manual" for s in old)
         mode = "custom" if any(s is not None for s in old) else "supervised"
-    newest = ((grants(workspace) if active is None else active) or [None])[0]
-    applies = allowed and newest and project in newest["projects"] and not lapsed(newest, now, criteria_path)
+    run = holding(grants(workspace) if active is None else active, project, now, criteria_path)
+    applies = allowed and run and not lapsed(run, now, criteria_path)
     gate = "auto" if applies else gate
     return {"mode": mode, "gate": gate, "merge": merge, "standing": gate == "auto", "autonomy_allowed": allowed,
-            "grant": newest["id"] if applies else None, "waives": bool(applies and newest["waives"])}
+            "grant": run["id"] if applies else None, "waives": bool(applies and run["waives"])}
 
 
 def policies(workspace, problems=None, active=None, now=None, criteria_path=ROOT / "docs/criteria.md"):
@@ -154,38 +216,40 @@ def unclaimed(workspace, items, me=None, now=None, own=()):
 def slot_items(workspace, grant):
     """The items the grant's slots not replaced (scripts/slots.py) are assigned or hold; none from an unreadable
     record."""
-    import sessions, slots  # here, not at the top: both import board, which imports runs
-    try:
-        rows = slots.load(workspace)["rows"]
-    except ValueError:
-        return set()
-    mine = {sid: r for sid, r in rows.items()
-            if isinstance(r, dict) and r.get("grant") == grant.get("id") and not r.get("replaced")}
+    import sessions  # here, not at the top: sessions imports board, which imports runs
+    mine = {sid: r for sid, r in slot_rows(workspace).items()
+            if r.get("grant") == grant.get("id") and not r.get("replaced")}
     return {r.get("item") for r in mine.values()} | {
         i["scope"] for s in sessions.read(workspace) if s["id"] in mine for i in sessions._items(s)}
 
 
 def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md", me=None, now=None):
     """The `proposed` item the grant run starts next (docs/criteria.md#operating-modes), or None while an `active`
-    item in its projects waits on Claude, the starts cap is reached, or none is eligible. Its project must still
-    allow autonomy. Items another fresh session claims are left out."""
+    item in its effective projects waits on Claude, the starts cap is reached, or none is eligible. Its project must
+    still allow autonomy. Items another fresh session claims are left out."""
+    projects = effective(workspace, grant, now, criteria_path)
     mine = [i for i in unclaimed(workspace, items, me, now)
-            if i["project"] in grant["projects"] and i["waiting_on"] == "claude"]
+            if i["project"] in projects and i["waiting_on"] == "claude"]
     started = [e for _, _, e in grant["log"]].count("started")
     if any(i["status"] == "active" for i in mine) or started >= run_caps(criteria_path)[1]:
         return None
     return next((i for i in mine if i["status"] == "proposed" and i.get("risk") == [] and i.get("deps_met")
-                 and project_policy(workspace, i["project"], active=[grant])["autonomy_allowed"]), None)
+                 and project_policy(workspace, i["project"], active=[])["autonomy_allowed"]), None)
 
 
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md", me=None):
     """The grant run's stop condition that fired (docs/criteria.md#operating-modes), or None. Items another fresh
-    session claims don't wait on Claude, unless the grant's slots hold or are assigned them."""
-    items = unclaimed(workspace, items, me, now, me and slot_items(workspace, grant))
+    session claims don't wait on Claude, unless the grant's slots hold or are assigned them; those slots' items count
+    also in a project another run applies to."""
+    projects = effective(workspace, grant, now, criteria_path)
+    shared = set(grant["projects"]) - set(projects)
+    own = slot_items(workspace, grant) if me or shared else set()
+    items = unclaimed(workspace, items, me, now, own)
     k, n, _ = run_limits(criteria_path)
     parks = run_caps(criteria_path)[0]
-    if not any(i["project"] in grant["projects"] and i["status"] == "active" and i["waiting_on"] == "claude"
-               for i in items) and backlog_next(workspace, grant, items, criteria_path) is None:
+    if not any(i["status"] == "active" and i["waiting_on"] == "claude" and
+               (i["project"] in projects or i["project"] in shared and f"{i['project']}/{pad(i['id'])}" in own)
+               for i in items) and backlog_next(workspace, grant, items, criteria_path, now=now) is None:
         return "no active item waiting on Claude"
     progress = ("advanced", "closed", "blocked", "failed")
     events = [event for _, _, event in grant["log"]]

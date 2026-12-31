@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -1810,7 +1811,7 @@ class ProjectPolicy(unittest.TestCase):
         self.grant("2026-12-15-new", "2026-12-15 10:00", ["q"])
         self.grant("2026-12-15-old", "2026-12-15 09:30", ["p"])
         self.assertEqual(self.collect_problems(), ["grants: 2 active grants; the newest (2026-12-15-new) applies"])
-        self.expect("supervised", "manual", "manual", allowed=True)
+        self.expect("supervised", "auto", "manual", allowed=True, grant="2026-12-15-old")
 
     def test_unstated_limits_are_problems_while_a_grant_is_active(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: yes\n")
@@ -1910,7 +1911,7 @@ class ProjectPolicy(unittest.TestCase):
         self.assertEqual(self.run_main("--policy", "nope"), (1, "", "board.py: no project nope\n"))
 
     def test_run_stop_cli(self):
-        self.assertEqual(self.run_main("--run-stop"), (0, "", ""))
+        self.assertEqual(self.run_main("--run-stop"), (3, "", "board.py: no active run\n"))
         self.grant("2026-12-15-run", "2026-12-15 10:00", ["p"])
         self.assertEqual(self.run_main("--run-stop"), (0, "no active item waiting on Claude\n", ""))
 
@@ -2229,7 +2230,7 @@ class BacklogStarts(unittest.TestCase):
             done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
                                    "--next-start"], capture_output=True, text=True)
             return done.returncode, done.stdout
-        self.assertEqual(run(), (0, ""))
+        self.assertEqual(run(), (3, ""))
         (self.ws / "grants").mkdir()
 
         def grant(hours_ago, starts=0):
@@ -2300,6 +2301,204 @@ class RunSlots(unittest.TestCase):
         done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/board.py"), "--workspace", str(self.ws),
                                "--run-stop", "--session", "a"], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+
+class SeveralRuns(unittest.TestCase):
+    item, claim = BacklogStarts.item, BacklogStarts.claim
+    ORDERS = ({"a": 2, "b": 1}, {"a": 1, "b": 2})
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ws = pathlib.Path(tmp.name)
+        (self.ws / "grants").mkdir()
+
+    def run_file(self, stem, *projects, hours=1, owner="", events=(), ended=False, waives="no"):
+        start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
+        (self.ws / f"grants/{stem}.md").write_text(
+            f"# Grant\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects)
+            + f"\n## Waives gates\n{waives}\n\n## Owner\n{owner}\n\n## Run log\n"
+            + "".join(f"- {start}: {e}\n" for e in events) + "\n## Ended\n" + f"ended: {start}: user\n" * ended)
+
+    def slots(self, **rows):
+        (self.ws / "slots.json").write_text(json.dumps(
+            {"rows": {sid: {"item": None, "replaced": False, **r} for sid, r in rows.items()}, "relaunches": {},
+             "renames": "on"}))
+
+    def board(self, *args, me="window"):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["board.py", "--workspace", str(self.ws), *(("--session", me) if me else ()), *args]
+        with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            code = board.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def found(self, sid=None, named=None, rows=False):
+        """The run's id, `none`, or the ids of several."""
+        try:
+            return board.find_run(self.ws, sid, named, rows)["id"]
+        except board.NoRun:
+            return "none"
+        except board.SeveralRuns as err:
+            return re.findall(r"(\w+) \(", str(err))
+
+    def policy(self, project):
+        policy = board.project_policy(self.ws, project)
+        return policy["grant"], policy["gate"], policy["waives"]
+
+    def test_each_project_takes_the_policy_of_its_own_run(self):
+        self.item("001")
+        self.item("001", project="q")
+        for hours in self.ORDERS:
+            with self.subTest(hours=hours):
+                self.run_file("a", "p", hours=hours["a"], waives="yes")
+                self.run_file("b", "q", hours=hours["b"])
+                self.assertEqual((self.policy("p"), self.policy("q")), (("a", "auto", True), ("b", "auto", False)))
+
+    def test_shared_project_takes_the_policy_of_the_newest_run_not_lapsed(self):
+        self.item("001")
+        for older, newer, expected in ((2, 1, ("new", "auto", False)), (2, -1, ("old", "auto", True)),
+                                       (14, 13, (None, "manual", False))):
+            with self.subTest(older=older, newer=newer):
+                self.run_file("old", "p", hours=older, waives="yes")
+                self.run_file("new", "p", hours=newer)
+                self.assertEqual(self.policy("p"), expected)
+
+    def test_shared_project_is_held_by_the_newest_run_once_both_lapsed(self):
+        self.run_file("old", "p", hours=14)
+        self.run_file("new", "p", hours=13)
+        self.assertEqual(self.found(named="p"), "new")
+
+    def test_named_run_is_a_run_id_first_then_a_project(self):
+        self.run_file("a", "p", "b", hours=1, owner="hq")
+        self.run_file("b", "q", hours=2)
+        self.run_file("gone", "r", ended=True)
+        for named, expected in (("p", "a"), ("q", "b"), ("a", "a"), ("b", "b"), ("r", "none"), ("gone", "none"),
+                                ("", "none")):
+            with self.subTest(named=named):
+                self.assertEqual(self.found("hq", named), expected)
+
+    def test_unnamed_run_is_the_one_the_session_owns_or_is_a_slot_of(self):
+        self.slots(sa={"grant": "a"}, sb={"grant": "b"})
+        for hours in self.ORDERS:
+            self.run_file("a", "p", hours=hours["a"], owner="ha")
+            self.run_file("b", "q", hours=hours["b"], owner="hb (beta)")
+            for sid, expected in (("ha", "a"), ("sa", "a"), ("hb", "b"), ("sb", "b")):
+                with self.subTest(hours=hours, sid=sid):
+                    self.assertEqual(self.found(sid), expected)
+
+    def test_unnamed_run_is_never_guessed_from_several(self):
+        self.run_file("a", "p", hours=3, owner="hq")
+        for sid in ("window", None):
+            self.assertEqual(self.found(sid), "a")
+        self.run_file("b", "q", hours=2, owner="other")
+        self.assertEqual((self.found("hq"), self.found("window"), self.found()), ("a", ["b", "a"], ["b", "a"]))
+        self.run_file("c", "r", hours=1, owner="hq")
+        self.assertEqual(self.found("hq"), ["c", "a"])
+
+    def test_former_owner_goes_on_to_the_only_active_run_except_for_its_slots(self):
+        self.run_file("older", "p", hours=5, owner="hq", ended=True)
+        self.run_file("mine", "p", hours=4, owner="hq", ended=True)
+        self.assertEqual((self.found("hq"), self.found("hq", rows=True)), ("none", "mine"))
+        self.run_file("b", "q", owner="other")
+        self.assertEqual((self.found("hq"), self.found("hq", rows=True)), ("b", "mine"))
+        self.run_file("c", "p", owner="hq")
+        self.assertEqual((self.found("hq"), self.found("hq", rows=True)), ("c", "c"))
+
+    def test_slot_of_an_ended_run_has_no_active_run(self):
+        self.run_file("mine", "p", hours=4, owner="hq", ended=True)
+        self.run_file("b", "q")
+        self.slots(s={"grant": "mine"})
+        self.assertEqual((self.found("s"), self.found("s", rows=True), self.found("s", "q")), ("none", "mine", "b"))
+        self.assertEqual(self.board("--run-stop", me="s"), (3, "", "board.py: no active run\n"))
+
+    def test_unreadable_slot_record_leaves_the_only_run(self):
+        self.run_file("a", "p")
+        (self.ws / "slots.json").write_text("{")
+        self.assertEqual(self.found("s"), "a")
+
+    def test_commands_refuse_without_a_run_to_act_on(self):
+        self.item("001")
+        for flag in ("--run-stop", "--next-start"):
+            with self.subTest(flag):
+                self.run_file("a", "p", hours=2)
+                self.run_file("b", "q", "r", hours=1)
+                self.assertEqual(self.board(flag), (2, "", "board.py: several active runs: b (q, r), a (p); "
+                                                           "name a project or run id with --run\n"))
+                self.assertEqual(self.board(flag, "--run", "s"), (3, "", "board.py: no active run for 's'\n"))
+
+    def test_next_start_and_run_stop_act_on_the_named_or_own_run(self):
+        self.item("001")
+        self.item("001", project="q", status="active")
+        for hours in self.ORDERS:
+            self.run_file("a", "p", hours=hours["a"], owner="ha", events=["p/009 blocked", "p/009 odd"])
+            self.run_file("b", "q", hours=hours["b"], owner="hb", events=["q/001 failed"] * 3)
+            for args, me in ((("--run", "p"), "window"), (("--run", "a"), "hb"), ((), "ha")):
+                with self.subTest(hours=hours, args=args, me=me):
+                    code, out, err = self.board("--next-start", *args, me=me)
+                    self.assertEqual((code, out), (0, "p/001\n"))
+                    self.assertIn("a run log line 2 not counted", err)
+                    self.assertEqual(self.board("--run-stop", *args, me=me)[:2], (0, ""))
+            for args, me in ((("--run", "q"), "window"), (("--run", "b"), "ha"), ((), "hb")):
+                with self.subTest(hours=hours, args=args, me=me):
+                    self.assertEqual(self.board("--next-start", *args, me=me), (0, "", ""))
+                    self.assertEqual(self.board("--run-stop", *args, me=me), (0, "3 blocked or failed in a row\n", ""))
+
+    def test_a_limit_reached_in_one_run_leaves_the_other_going(self):
+        self.item("001", status="active")
+        self.item("001", project="q")
+        cases = {"3 blocked or failed in a row": dict(events=["p/001 failed"] * 3),
+                 "3 parked since the last advanced or closed": dict(events=["p/001 parked"] * 3),
+                 "15 items in the run": dict(events=[f"p/{n:03} closed" for n in range(15)]),
+                 "12 h since the grant started": dict(hours=13)}
+        for hours in (0.5, 3):
+            self.run_file("b", "q", hours=hours, owner="hb")
+            for fired, kw in cases.items():
+                with self.subTest(fired, hours=hours):
+                    self.run_file("a", "p", **{"hours": 1, "owner": "ha", **kw})
+                    self.assertEqual(self.board("--run-stop", me="ha"), (0, fired + "\n", ""))
+                    self.assertEqual(self.board("--run-stop", me="hb"), (0, "", ""))
+                    self.assertEqual(self.board("--next-start", me="hb"), (0, "q/001\n", ""))
+                    self.assertEqual(self.policy("q")[0], "b")
+
+    def test_starts_cap_counts_only_the_runs_own_starts(self):
+        self.item("001")
+        self.item("001", project="q")
+        self.run_file("a", "p", hours=2, owner="ha", events=["p/009 started"] * 5)
+        self.run_file("b", "q", hours=1, owner="hb", events=["q/009 started"] * 4)
+        self.assertEqual((self.board("--next-start", me="ha")[1], self.board("--next-start", me="hb")[1]),
+                         ("", "q/001\n"))
+
+    def test_older_run_starts_nothing_in_a_shared_project(self):
+        self.item("001")
+        self.item("001", project="q")
+        starts = lambda: [self.board("--next-start", me=me)[1] for me in ("old-hq", "new-hq")]
+        self.run_file("old", "p", "q", hours=2, owner="old-hq")
+        self.run_file("new", "p", hours=1, owner="new-hq")
+        self.assertEqual(starts(), ["q/001\n", "p/001\n"])
+        self.run_file("old", "p", hours=2, owner="old-hq")
+        self.assertEqual(starts(), ["", "p/001\n"])
+        self.assertEqual(self.board("--run-stop", me="old-hq")[1], "no active item waiting on Claude\n")
+        self.run_file("new", "p", hours=-1, owner="new-hq")
+        self.assertEqual(starts(), ["p/001\n", ""])
+
+    def test_active_item_in_a_shared_project_is_the_older_runs_work_only_in_its_slot(self):
+        self.item("001", status="active")
+        self.item("001", project="q")
+        self.run_file("old", "p", "q", hours=2, owner="old-hq")
+        self.run_file("new", "p", hours=1, owner="new-hq")
+        self.assertEqual(self.board("--next-start", me="old-hq")[1], "q/001\n")
+        self.run_file("old", "p", hours=2, owner="old-hq")
+        fired = "no active item waiting on Claude\n"
+        self.assertEqual((self.board("--run-stop", me="old-hq")[1], self.board("--run-stop", me="new-hq")[1]),
+                         (fired, ""))
+        self.slots(s={"grant": "old", "item": "p/001"})
+        self.claim("s", "p/001", now=board.datetime.datetime.now())
+        for args, me in (((), "old-hq"), ((), "s"), (("--run", "old"), "window"), (("--run", "old"), None)):
+            with self.subTest(me=me):
+                self.assertEqual(self.board("--run-stop", *args, me=me), (0, "", ""))
+        self.assertEqual(self.board("--run-stop", me="new-hq")[1], fired)
 
 
 class Leftovers(unittest.TestCase):
