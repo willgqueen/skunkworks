@@ -18,6 +18,7 @@ import board  # noqa: E402
 import grant  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
+import slots  # noqa: E402
 
 SCRIPT = ROOT / "scripts/grant.py"
 TEMPLATE = (ROOT / "templates/workspace/grant.md").read_text()
@@ -498,6 +499,61 @@ class TakeOver(Runs):
                 self.run_file("b", "p", owner=owner)
                 self.assertIn("several active runs: b (p), a (p)", self.refused(2, "window", "owner", "set"))
                 self.assertEqual(self.written("window", "owner", "set", "--run", "a"), ["a"])
+
+    def row_owners(self):
+        rows = json.loads((self.ws / "slots.json").read_text())["rows"]
+        return {sid: (r["owner"]["id"], r["owner"]["name"]) for sid, r in rows.items()}
+
+    def test_makes_only_that_runs_slot_rows_the_new_owners(self):
+        self.seen("window")
+        sessions.start("named", "/w", name="second hq", workspace=self.ws)
+        self.run_file("b", "q", owner="hb", hours=2)
+        self.seen("hb")
+        for sid, owner in (("window", ("window", None)), ("named", ("named", "second hq"))):
+            with self.subTest(sid=sid):
+                self.run_file("a", "p", owner="hq")
+                self.slots(sa="a", s2="a", sb="b", left="old")
+                self.assertEqual(self.written(sid, "owner", "set"), ["a"])
+                self.assertEqual(self.row_owners(),
+                                 {"sa": owner, "s2": owner, "sb": ("hq", None), "left": ("hq", None)})
+
+    def test_refused_take_over_moves_no_rows(self):
+        self.seen("ha")
+        self.run_file("a", "p", owner="ha")
+        self.slots(sa="a")
+        before = (self.ws / "slots.json").read_bytes()
+        self.refused(1, "window", "owner", "set")
+        self.assertEqual((self.ws / "slots.json").read_bytes(), before)
+
+    def test_goes_through_with_an_unreadable_slot_record_and_adopt_repairs_it(self):
+        self.run_file("a", "p", owner="hq")
+        (self.ws / "slots.json").write_text("{")
+        code, out, err = self.cli("window", "owner", "set")
+        self.assertEqual((code, out, self.owners()), (0, "", {"a": "window"}))
+        self.assertRegex(err, r"slot rows weren't moved: unreadable slot record.*slots\.py adopt --run a")
+        self.assertEqual((self.ws / "slots.json").read_text(), "{")
+        self.slots(sa="a")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "window"}):
+            self.assertEqual(slots.main(["adopt", "--run", "a", "--workspace", str(self.ws)]), 0)
+        self.assertEqual(self.row_owners(), {"sa": ("window", None)})
+
+    def test_racing_a_slot_write_keeps_both(self):
+        self.run_file("b", "q", owner="hb", hours=2)
+        self.seen("hb")
+        slot_write = ["python3", "-I", str(ROOT / "scripts/slots.py"), "end", "all", "--workspace", str(self.ws)]
+        for i in range(5):
+            self.run_file("a", "p", owner="hq")
+            self.slots(sa="a", sb="b")
+            procs = [subprocess.Popen(args, env={**os.environ, "CLAUDE_CODE_SESSION_ID": sid}) for args, sid in
+                     ((cli(self.ws, "owner", "set"), "window"), (slot_write, "hb"))]
+            try:
+                self.assertEqual([p.wait(30) for p in procs], [0, 0])
+            finally:
+                for p in procs:
+                    p.kill()
+            rows = json.loads((self.ws / "slots.json").read_text())["rows"]
+            self.assertEqual({sid: (r["owner"]["id"], r["ending"]) for sid, r in rows.items()},
+                             {"sa": ("window", False), "sb": ("hb", True)})
 
     def test_refused_while_every_run_has_a_session_in_charge(self):
         for hq in ("ha", "hb"):

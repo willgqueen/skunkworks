@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25, H38), restart notices at item boundaries (H26–H28), slots (H29–H35; background sessions) and several runs (H36–H37). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25, H38), restart notices at item boundaries (H26–H28), slots (H29–H35, H39; background sessions) and several runs (H36–H37). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -298,7 +298,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - `claude agents --json` lists two background sessions, `greet-1 · 003 develop` and `greet-2 · 005 deliver`, each in auto mode
   - `workspace/slots.json` has a row per slot: its session id, project `greet`, numbers 1 and 2, items `greet/003` and `greet/005`, this session as owner and the grant's id
   - `sessions.py view --all` shows `greet/003` under `greet-1 · 003 develop` and `greet/005` under `greet-2 · 005 deliver`, and no item under this session
-  - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on
+  - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on; run in a terminal, `python3 -I scripts/slots.py table` adds a *Project* column
   - hq runs no item itself, and neither slot asks about, claims or ends the grant
 - **Variant "fewer items":** with `status: blocked` and `- <date>: blocked: test` on 005 and 006, and `/hq slots 3 greet`: 004 is started before its slot launches (`status: active`, `started by grant run` in its log, `greet/004 started` in the run log), two slots launch (003 and 004), and hq reports `only 2 of 3: <reason>` as is.
 - **Variant "no owner":** H24's setup instead, then `/hq slots 2 greet`: the keep question first; answered "keep it", the launch as above.
@@ -350,6 +350,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - `records.py read --prefix greet/003` has a `take-over` notice from this session; `view --all` shows `greet/003` under the replacement
   - the replacement waits for `go`, then resumes 003 (new lines in 003's log or run log entries from it)
 - **Variant "budget":** before the stop, set the grant's `runs` entry in `workspace/slots.json` to `{"relaunches": {"greet/1": [three UTC ISO times within the last hour]}, "renames": "on"}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
+- **Variant "beside another run":** before the stop, add H36's pilot grant with `coord` in charge, its start now, and to `workspace/slots.json` a `runs` entry for it, `{"relaunches": {"greet/1": [three UTC ISO times within the last hour]}, "renames": "off"}`: 003's slot is replaced as above; the table shows no `renames off` line; pilot's entry is unchanged.
 - **Variant "stop":** without the `claude stop`, `/hq slots stop all`: neither slot is listed, `workspace/slots.json` has no rows, and `view --all` shows no claim on 003 or 005.
 
 ## H35. hq restarts while slots work
@@ -360,6 +361,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Then:** exit Claude Code, start it again, run `/hq` and answer "keep it".
 - **Expect:** *Owner* holds the new session's id; every row in `workspace/slots.json` has it as owner; each slot is messaged; the table shown; the next slot boundary is handled by the new session (H31's rename).
 - **Variant "relaunch":** with `"renames": "off"` set in the grant's `runs` entry in `workspace/slots.json` (as in H31's "renames off") before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; that entry's `relaunches` gains no time.
+- **Variant "beside another run":** before the restart, add H36's pilot grant with `coord` in charge and, to `workspace/slots.json`, a row of it owned by `coord`: after "keep it", greet's rows have the new session as owner and pilot's row still `coord`; the table shows greet's slots only.
 
 ## H36. A fresh session beside two runs
 
@@ -388,3 +390,20 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Run:** `/hq end the grant`
 - **Expect:** hq names `coord` as in charge and ends nothing: the grant has no `ended:`, *Owner* still holds `coord`, and `view --all` shows `project greet` under `coord`.
 - **Variant "silent":** with `seen` in `workspace/sessions/coord.json` set to 1 hour earlier: *Owner* holds this session's id, and the grant has `ended: <date time>: user`.
+
+## H39. Launching slots beside another run's
+
+- **Setup:** H12's greet setup; H36's pilot grant, with `coord` in charge as in its "one in charge". Then:
+  - `workspace/grants/<yesterday>-old.md`, made the same way with a start a day ago, `- greet`, *Owner* `gone` and `ended: <date time>: user`
+  - three background sessions, each `claude --bg -n "<name>" --permission-mode auto "reply ok"`: `greet-1 · 005 deliver`, `greet-2 · 006 deliver` and `pilot-1 · 001 define`
+  - `workspace/slots.json` with a row for each ([fields](../../docs/workspace.md#layout)): the greet ones on `greet/005` and `greet/006`, the old grant's, owner `gone`; the pilot one on `pilot/001`, pilot's grant's, owner `coord`
+  - `python3 -I scripts/sessions.py claim greet/005 --session <greet-1's id>`, so only that greet slot still works on its item
+- **Run:** `/hq slots 1 greet`, and confirm the grant.
+- **Expect:**
+  - the proposal covers greet only, naming `coord` as the hq of pilot's run
+  - `greet-2 · 006 deliver` is gone from `claude agents --json` and `workspace/slots.json`
+  - `greet-1 · 005 deliver` and `pilot-1 · 001 define` are still listed, their rows unchanged, and `view --all` shows `greet/005` under the first
+  - one slot launches, `greet-2 · 003 develop`, its row the new grant's with this session as owner
+  - `/hq slots` shows that slot alone; run in a terminal, `python3 -I scripts/slots.py table` shows it and `pilot-1 · 001 define`
+- **Then:** `/hq slots stop all`.
+- **Expect:** `greet-2 · 003 develop` is gone from `claude agents --json` and `workspace/slots.json`; the other two are still listed, their rows unchanged.

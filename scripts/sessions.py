@@ -59,10 +59,10 @@ Usage (hook commands read the hook JSON on stdin):
     python3 -I scripts/sessions.py restart-due [--session ID] [--workspace PATH]
         prints the newest restart notice, own included, posted after this session's start (its `startedAt` in
         `claude agents --json`, else its presence `started`): exit 0, or 1 with none
---replace and --holder are owner-only (scripts/slots.py): this session is CLAUDE_CODE_SESSION_ID, never --session;
-it must pass slots.py's owner check for every sid named, each in the slot record, OLD marked replaced and both rows
-on the item; else exit 1 (not the owner) or 2. The check trusts that variable, so it prevents mistakes but can't stop a
-session that sets it itself.
+--replace and --holder are for slots, each sid in the slot record (scripts/slots.py): this session is
+CLAUDE_CODE_SESSION_ID, never --session. --replace needs both rows in an active run it owns, OLD marked replaced and
+both on the item; --holder needs a row slots.py's may_write allows it; else exit 1 (not allowed, or the run has ended)
+or 2. The check trusts that variable, so it prevents mistakes but can't stop a session that sets it itself.
 A handoff or notice scope is <project>[/<id>] or all; a handoff matches its item, its item's project and all, and a
 project scope also matches every item in it.
 The session id is the hook input's session_id, else --session, else CLAUDE_CODE_SESSION_ID. Hook commands always
@@ -469,14 +469,6 @@ def claim(session_id, scope, phase=None, take_over=False, cwd=".", now=None, wor
     return code, fresh or holders
 
 
-def _slot_rows(workspace, caller, *sids):
-    """slots.py's owner check for the caller and each sid's row; the caller holds the lock."""
-    import slots  # here, not at the top: slots imports sessions
-    record = slots.load(workspace)
-    owned = slots.authorize(workspace, record, caller)
-    return [slots.row(record, owned, s) for s in sids]
-
-
 def _who(workspace, sid):
     path = _path(workspace, sid, ".json")
     return _name(_read(path), _read(path.with_suffix(".beat")), sid)
@@ -485,15 +477,19 @@ def _who(workspace, sid):
 def move(caller, old, new, scope, cwd=".", now=None, workspace=None, wait=None, limits=None):
     """hq's claim move for a dead slot's replacement, under the lock: old's claim on the item goes to new, or new
     claims it when old holds none, with a take-over notice from the caller. Returns (0, []), or changes nothing and
-    returns (3, fresh holders) or (4, stale holders other than old); slots.Refused when the caller isn't the owner."""
+    returns (3, fresh holders) or (4, stale holders other than old); slots.Refused or board.NoRun unless the caller owns
+    their active run."""
+    import slots  # here, not at the top: slots imports sessions
     if "/" not in scope or not SCOPE.fullmatch(scope):
         raise ValueError(f"bad item {scope!r}")
     now, limits = _utc(now), limits or thresholds()
     path, source = _path(workspace, new, ".json"), _path(workspace, old, ".json")
     ws = path.parent.parent
     with reserve_id.workspace_lock(ws, wait):
-        was, to = _slot_rows(ws, caller, old, new)
-        if not was["replaced"] or to["replaced"] or {was["item"], to["item"]} != {scope}:
+        record = slots.load(ws)
+        was, to = slots.row(record, old), slots.row(record, new)
+        slots.owned(ws, was["grant"], caller)
+        if not was["replaced"] or to["replaced"] or {was["item"], to["item"]} != {scope} or was["grant"] != to["grant"]:
             raise ValueError(f"{old} isn't marked replaced by {new} on {scope} in the slot record")
         everyone = read(ws, now, limits)
         holders = [s for s in everyone if s["id"] not in (old, new) and _holds(s, scope)]
@@ -515,12 +511,14 @@ def move(caller, old, new, scope, cwd=".", now=None, workspace=None, wait=None, 
 
 
 def release_holder(caller, holder, scope, now=None, workspace=None, wait=None):
-    """hq's release of its slot's claim, under the lock, with a release notice from the caller; slots.Refused when
-    the caller isn't the owner."""
+    """hq's release of a slot's claim, under the lock, with a release notice from the caller; slots.Refused when
+    slots.may_write doesn't allow the caller."""
+    import slots  # here, not at the top: slots imports sessions
     now, path = _utc(now), _path(workspace, holder, ".json")
     ws = path.parent.parent
+    listing = slots.look(ws, caller, [holder])
     with reserve_id.workspace_lock(ws, wait):
-        _slot_rows(ws, caller, holder)
+        slots.may_write(ws, slots.load(ws), caller, holder, listing)
         presence = _read(path)
         if presence and _holds(presence, scope):
             _drop(presence, scope)
@@ -1053,7 +1051,7 @@ def slot_cli(a):
             release_holder(sid, a.holder, a.scope, workspace=workspace)
             return 0
         code, holders = move(sid, a.replace, a.to, a.scope, os.getcwd(), workspace=workspace)
-    except slots.Refused as e:
+    except (slots.Refused, board.NoRun) as e:
         sys.stderr.write(f"sessions: {e}\n")
         return 1
     except ValueError as e:

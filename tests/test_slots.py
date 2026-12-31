@@ -11,9 +11,12 @@ import unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
+import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 import slots  # noqa: E402
+from tests.test_grant import Runs  # noqa: E402
 
 SCRIPT = ROOT / "scripts/slots.py"
 SESSIONS = ROOT / "scripts/sessions.py"
@@ -238,19 +241,18 @@ class OwnerOnly(SlotsCase):
         self.record({"c": row(number=3, owner="successor")})
         self.refused(1, "drop", "c", sid="hq")
         self.record({})
-        self.refused(1, "end", "all", sid="hq")
+        self.assertEqual(run(self.ws, "end", "all", sid="hq").returncode, 0)
 
-    def test_older_grants_rows_refused_after_the_end(self):
+    def test_older_grants_rows_only_by_name_after_the_end(self):
         self.grant("old", "2026-12-26 10:00", "hq (hq one)", ended=True)
         self.end_grant()
-        self.record({"x": row(grant="old")})
-        self.refused(1, "drop", "x", sid="hq")
-        self.refused(1, "end", "all", sid="hq")
         self.record({"x": row(grant="old"), "a": row()})
-        self.refused(1, "drop", "x", sid="hq")
-        self.refused(1, "end", "x", sid="hq")
         self.assertEqual(run(self.ws, "end", "all", sid="hq").returncode, 0)
         self.assertEqual({k: r["ending"] for k, r in self.record()["rows"].items()}, {"x": False, "a": True})
+        self.assertEqual(run(self.ws, "end", "x", sid="hq").returncode, 0)
+        self.assertTrue(self.record()["rows"]["x"]["ending"])
+        self.assertEqual(run(self.ws, "drop", "x", sid="hq").returncode, 0)
+        self.assertEqual(set(self.record()["rows"]), {"a"})
 
     def test_active_owner_writes_any_grants_rows(self):
         self.grant("old", "2026-12-26 10:00", "other (o)", ended=True)
@@ -272,15 +274,15 @@ class Rows(SlotsCase):
         self.assertEqual(self.record()["rows"], {"b": row(number=2, ending=True)})
         self.assertEqual(run(self.ws, "end", "gone", sid="hq").returncode, 2)
 
-    def test_adopt_moves_every_row_to_the_new_owner(self):
+    def test_adopt_moves_its_runs_rows_to_the_new_owner(self):
         self.record({"a": row(), "x": row(grant="old")})
         self.grant("g", "2026-12-27 10:00", "succ (hq two)")
         before = slots.path(self.ws).read_bytes()
         self.assertEqual(run(self.ws, "adopt", sid="hq").returncode, 1)
         self.assertEqual(slots.path(self.ws).read_bytes(), before)
         self.assertEqual(run(self.ws, "adopt", sid="succ").returncode, 0)
-        self.assertEqual({r["owner"]["id"] for r in self.record()["rows"].values()}, {"succ"})
-        self.assertEqual({r["owner"]["name"] for r in self.record()["rows"].values()}, {"hq two"})
+        self.assertEqual({k: r["owner"] for k, r in self.record()["rows"].items()},
+                         {"a": {"id": "succ", "name": "hq two"}, "x": {"id": "hq", "name": "hq one"}})
         self.assertEqual(run(self.ws, "drop", "a", sid="succ").returncode, 0)
 
     def test_owner_reads_the_callers_own_row(self):
@@ -395,7 +397,8 @@ class Plan(Picks):
     def test_fewer_items_than_n_say_why(self):
         self.assertEqual(self.plan(2), ["only 0 of 2: no other item in skunkworks waits on Claude or can start"])
         self.item("001", status="proposed", phase="discover")
-        self.assertEqual(self.plan(2, project="elsewhere"), ["only 0 of 2: elsewhere isn't in grant g"])
+        with self.assertRaisesRegex(slots.grant.NoGrant, "no active run for 'elsewhere'"):
+            self.plan(2, project="elsewhere")
         self.assertEqual(self.plan(2, now=self.NOW + datetime.timedelta(hours=12)),
                          ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
 
@@ -407,7 +410,8 @@ class Plan(Picks):
         lapsed = self.NOW + datetime.timedelta(hours=11)
         self.assertEqual(self.plan(2, now=lapsed),
                          ["only 0 of 2: the grant has lapsed (12 h since the grant started)"])
-        self.assertEqual(self.plan(2, project="elsewhere", now=lapsed), ["only 0 of 2: elsewhere isn't in grant g"])
+        with self.assertRaises(slots.grant.NoGrant):
+            self.plan(2, project="elsewhere", now=lapsed)
 
     def test_another_grant_projects_free_active_item_comes_before_a_proposed_one(self):
         self.also_grant("pilot")
@@ -446,7 +450,8 @@ class Plan(Picks):
         lapsed = self.NOW + datetime.timedelta(hours=11)
         self.assertEqual(self.plan(1, now=lapsed),
                          ["only 0 of 1: the grant has lapsed (12 h since the grant started)"])
-        self.assertEqual(self.plan(1, project="elsewhere", now=lapsed), ["only 0 of 1: elsewhere isn't in grant g"])
+        with self.assertRaises(slots.grant.NoGrant):
+            self.plan(1, project="elsewhere", now=lapsed)
 
     def test_cli_is_read_only_and_needs_the_active_grant(self):
         self.grant("g", (datetime.datetime.now() - datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
@@ -514,7 +519,7 @@ class Table(Picks):
         (self.ws / f"sessions/{sid}.json").write_text(json.dumps({"id": sid, "started": seen, "seen": seen}))
 
     def table(self, listing):
-        return slots.table(self.ws, listing, self.NOW, self.criteria)
+        return slots.table(self.ws, listing, self.NOW, self.criteria, "hq")
 
     def test_joins_the_listing_session_files_and_board_items(self):
         self.item("001")
@@ -618,8 +623,8 @@ class Slots(Picks):
         return {p.name: p.read_bytes() for p in [slots.path(self.ws), *self.ws.glob("sessions/*.json")]
                 } | {"records": [r["text"] for r in sessions.notices(self.ws, None, self.NOW, full=True)]}
 
-    def check(self, listing, now=None):
-        return slots.check(self.ws, listing, now or self.NOW, self.criteria)
+    def check(self, listing, now=None, sid="hq"):
+        return slots.check(self.ws, listing, now or self.NOW, self.criteria, sid)
 
     def ago(self, minutes):
         return (self.NOW - datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).isoformat()
@@ -729,9 +734,10 @@ class RunEntries(Slots):
         slots.path(self.ws).write_text(json.dumps({"rows": rows, "renames": "off",
                                                    "relaunches": {"skunkworks/1": [self.ago(1)] * 3}, **top}))
 
-    def read(self):
-        """The dead slot's action and whether the table reports renames off."""
-        return self.check([])[-1].split()[0], self.OFF in slots.table(self.ws, [], self.NOW, self.criteria)
+    def read(self, sid="hq"):
+        """The dead slot's action and whether the table reports renames off, in sid's run."""
+        return (self.check([], sid=sid)[-1].split()[0],
+                self.OFF in slots.table(self.ws, [], self.NOW, self.criteria, sid))
 
     def test_a_one_run_record_is_read_as_its_runs_and_written_as_an_entry(self):
         self.item("001")
@@ -763,7 +769,7 @@ class RunEntries(Slots):
         slots.add(self.ws, "hq2", "demo-1 · 002 develop", "demo/002", wait=0,
                   listing=lambda: [{"name": "demo-1 · 002 develop", "sessionId": "b"}])
         self.assertEqual(self.record()["runs"], {"g": mine})
-        self.assertEqual(self.read(), ("replace", False))
+        self.assertEqual((self.read(), self.read("hq2")), (("escalate", True), ("replace", False)))
         slots.add(self.ws, "hq2", "demo-1 · 002 develop", "demo/002", replaces="b", wait=0, listing=lambda: [])
         found = self.record()["runs"]
         self.assertEqual((found["g"], list(found["demo"]["relaunches"]), found["demo"]["renames"]),
@@ -801,7 +807,7 @@ class RunEntries(Slots):
         self.record({"a": row()}, renames="off")
         self.end_grant()
         slots.drop(self.ws, "hq", "a")
-        self.assertEqual(slots.table(self.ws, [], self.NOW, self.criteria), f"No slots.\n{self.OFF}")
+        self.assertEqual(slots.table(self.ws, [], self.NOW, self.criteria, "hq"), f"No slots.\n{self.OFF}")
 
 
 class Move(Slots):
@@ -1211,7 +1217,7 @@ class Rename(Slots):
         self.assertEqual(self.calls, [RESUME, ("rm", "a")])
         record = self.record()
         self.assertEqual((record["runs"], list(record["rows"])), ({}, ["c"]))
-        self.assertNotIn("renames off", slots.table(self.ws, [copy], self.NOW, self.criteria))
+        self.assertNotIn("renames off", slots.table(self.ws, [copy], self.NOW, self.criteria, "hq"))
 
     def test_a_dead_or_unlisted_slot_or_another_item_refused_with_nothing_run(self):
         before = self.snapshot()
@@ -1246,6 +1252,480 @@ class Rename(Slots):
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             self.assertEqual(slots.main(["rename", "c", "skunkworks/156", "--workspace", str(self.ws)]), 4)
         self.assertEqual(stdout.getvalue(), "renames off\n")
+
+
+class SeveralRuns(Runs):
+    """Run a, of project p and owned by ha, with slot sa on p/001; run b, of q and owned by hb, with sb on q/001. Each
+    project also has the active items 002 and 003."""
+
+    HQS = (("ha", "a", "p", "sa", "sb"), ("hb", "b", "q", "sb", "sa"))
+
+    def setUp(self):
+        super().setUp()
+        for project in "pq":
+            for n in ("001", "002", "003"):
+                self.item(project, n)
+            (self.ws / f"projects/{project}/project.md").write_text("## Mode\nAutonomy allowed: yes\n")
+        self.calls, self.listing = [], []
+        for name, value in (("claude", self.claude),
+                            ("numbers", lambda *args: {**NUMBERS, "launch wait": 0, "rename wait": 0})):
+            patch = mock.patch.object(slots, name, side_effect=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(sessions, "agents", side_effect=lambda: self.listing)
+        self.agents = patch.start()
+        self.addCleanup(patch.stop)
+
+    def claude(self, *args):
+        self.calls.append(args)
+        if args[0] == "rm":
+            self.listing = [e for e in self.listing or [] if e["sessionId"] != args[1]]
+
+    def item(self, project, n, status="active"):
+        folder = self.ws / f"projects/{project}/items/{n}-x"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: develop\n'
+                                        f"size: S\ncreated: 2026-12-01\n---\n\n## Log\n- 2026-12-01: created\n")
+
+    def both(self, hours, **b):
+        sessions._unlink(*self.ws.glob("sessions/*.json"))
+        self.run_file("a", "p", owner="ha", hours=hours["a"])
+        self.run_file("b", "q", owner="hb", hours=hours["b"], **b)
+        self.record(sa=self.row("a"), sb=self.row("b"))
+        self.hold("sa", "p/001")
+        self.hold("sb", "q/001")
+        self.listing = [self.lists("sa", "p-1 · 001 develop"), self.lists("sb", "q-1 · 001 develop")]
+        self.calls.clear()
+
+    def row(self, run, project=None, number=1, item="001", owner=None, **extra):
+        project = project or {"a": "p", "b": "q"}[run]
+        return {"project": project, "number": number, "name": f"{project}-{number} · {item or '001'} develop",
+                "item": item and f"{project}/{item}", "owner": {"id": owner or f"h{run}", "name": None}, "grant": run,
+                "listed": True, "replaced": False, "ending": False, **extra}
+
+    def record(self, runs=None, **rows):
+        slots.path(self.ws).write_text(json.dumps({"rows": rows, "runs": runs or {}}))
+
+    def rows(self):
+        return json.loads(slots.path(self.ws).read_text())["rows"]
+
+    def hold(self, sid, *items, minutes=1):
+        seen = self.ago(minutes=minutes).isoformat()
+        (self.ws / "sessions").mkdir(exist_ok=True)
+        (self.ws / f"sessions/{sid}.json").write_text(json.dumps(
+            {"id": sid, "started": seen, "seen": seen, "projects": [],
+             "items": [{"scope": i, "phase": "develop"} for i in items]}))
+
+    def held(self, sid):
+        return [i["scope"] for i in json.loads((self.ws / f"sessions/{sid}.json").read_text())["items"]]
+
+    @staticmethod
+    def lists(sid, name="x", state="working"):
+        return {"sessionId": sid, "name": name, "state": state}
+
+    def cli(self, sid, *args):
+        """(exit code, stdout, stderr) of the slots.py, or for claim and release sessions.py, command run by sid."""
+        out, err = io.StringIO(), io.StringIO()
+        module = sessions if args[0] in ("claim", "release") else slots
+        with mock.patch.dict(os.environ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            if sid:
+                os.environ["CLAUDE_CODE_SESSION_ID"] = sid
+            code = module.main([*args, "--workspace", str(self.ws)])
+        return code, out.getvalue(), err.getvalue()
+
+    def state(self):
+        return self.files(), slots.path(self.ws).read_bytes(), {
+            p.name: p.read_bytes() for p in self.ws.glob("sessions/*.json")}
+
+    def refused(self, code, sid, *args):
+        """Runs the command, which must exit with code, changing nothing, and returns its stderr."""
+        before = self.state()
+        self.calls.clear()
+        got, out, err = self.cli(sid, *args)
+        self.assertEqual((got, out), (code, ""), err)
+        self.assertTrue(err)
+        self.assertEqual((self.state(), self.calls), (before, []))
+        return err
+
+    def does(self, sid, *args):
+        """Runs the command, which must exit 0 with nothing on stderr, and returns its stdout."""
+        code, out, err = self.cli(sid, *args)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+
+class OwnRun(SeveralRuns):
+    def each(self):
+        """Each hq with its run, project and slot, and the other run's slot; both runs as set up, either the newer."""
+        for hours in self.ORDERS:
+            for case in self.HQS:
+                self.both(hours)
+                others = self.rows()[case[4]]
+                yield case
+                self.assertEqual((self.rows()[case[4]], self.held(case[4])), (others, [others["item"]]), (hours, case))
+
+    def test_table_and_check_cover_the_callers_run(self):
+        for hq, run, p, mine, other in self.each():
+            for sid in (hq, mine):
+                lines = self.does(sid, "table").splitlines()
+                self.assertEqual((lines[0].split(" | ")[0], len(lines)), ("| Slot", 3))
+                self.assertIn(f"| {p}-1 · 001 develop | {p}/001 |", lines[2])
+            self.listing = []
+            for sid in (hq, mine):
+                self.assertEqual(self.does(sid, "check"), f"remove {mine}\nreplace {mine} {p}/001\n")
+            self.assertEqual(self.does(mine, "owner"), f"{hq} {hq}\n")
+
+    def test_plan_add_next_and_rename(self):
+        for hq, run, p, mine, _ in self.each():
+            self.assertEqual(self.does(hq, "plan", p, "1"), f"{p}/002 active {p}-2 · 002 develop\n")
+            self.listing.append(self.lists("new", f"{p}-2 · 002 develop"))
+            self.assertEqual(self.does(hq, "add", f"{p}-2 · 002 develop", f"{p}/002"), "new\n")
+            self.assertEqual(self.rows()["new"], self.row(run, number=2, item="002"))
+            self.assertEqual(self.does(hq, "next", mine), f"{p}/003 active {p}-1 · 003 develop\n")
+            self.assertEqual(self.rows()[mine]["item"], f"{p}/003")
+            self.listing = [self.lists("copy", f"{p}-1 · 003 develop"), self.lists(mine)]
+            self.assertEqual(self.does(hq, "rename", mine, f"{p}/003"), "copy\n")
+            self.assertEqual(self.rows()["copy"], self.row(run, item="003", name=f"{p}-1 · 003 develop"))
+            self.assertNotIn(mine, self.rows())
+
+    def test_replacing_a_slot(self):
+        for hq, run, p, mine, _ in self.each():
+            self.listing = [self.lists("new", f"{p}-1 · 001 develop")]
+            self.does(hq, "add", f"{p}-1 · 001 develop", f"{p}/001", "--replaces", mine)
+            self.does(hq, "claim", f"{p}/001", "--replace", mine, "--to", "new")
+            self.assertEqual((self.held(mine), self.held("new")), ([], [f"{p}/001"]))
+            self.does(hq, "drop", mine)
+            self.assertEqual(self.rows()["new"], self.row(run))
+            runs = json.loads(slots.path(self.ws).read_text())["runs"]
+            self.assertEqual({k: list(v["relaunches"]) for k, v in runs.items()}, {run: [f"{p}/1"]})
+
+    def test_end_release_and_stop_one_slot(self):
+        for hq, _, p, mine, _ in self.each():
+            self.does(hq, "end", mine)
+            self.assertTrue(self.rows()[mine]["ending"])
+            self.does(hq, "release", f"{p}/001", "--holder", mine)
+            self.assertEqual(self.held(mine), [])
+            self.does(hq, "stop", mine)
+            self.assertEqual(self.calls, [("stop", mine), ("rm", mine)])
+            self.assertNotIn(mine, self.rows())
+
+    def test_adopt_end_all_and_stop_all_take_only_the_callers_rows(self):
+        for hq, run, _, mine, other in self.each():
+            self.record(**{mine: self.row(run, owner="before"), other: self.rows()[other]})
+            self.does(hq, "adopt")
+            self.assertEqual(self.rows()[mine]["owner"]["id"], hq)
+            self.does(hq, "end", "all")
+            self.assertTrue(self.rows()[mine]["ending"])
+            self.does(hq, "stop", "all")
+            self.assertEqual((self.calls, list(self.rows())), ([("stop", mine), ("rm", mine)], [other]))
+
+    def test_another_active_runs_slot_is_refused(self):
+        for hq, _, p, mine, other in self.each():
+            q = "q" if p == "p" else "p"
+            for state in ("in charge", "silent"):
+                self.seen(f"h{'b' if hq == 'ha' else 'a'}", self.SEEN[state])
+                self.listing = []
+                for args in (("next", other), ("rename", other, f"{q}/001"), ("end", other), ("stop", other),
+                             ("drop", other), ("add", f"{q}-1 · 001 develop", f"{q}/001", "--replaces", other),
+                             ("add", f"{q}-1 · 001 develop", f"{q}/001", "--renames", other),
+                             ("add", f"{q}-2 · 002 develop", f"{q}/002"),
+                             ("release", f"{q}/001", "--holder", other),
+                             ("claim", f"{q}/001", "--replace", other, "--to", mine)):
+                    with self.subTest(args=args, state=state):
+                        self.assertIn("is in charge" if state == "in charge" else "take it over first",
+                                      self.refused(1, hq, *args))
+
+    def test_a_replacement_stays_in_its_slots_project_and_run(self):
+        self.both(self.ORDERS[0])
+        self.assertIn("sa isn't a slot of q",
+                      self.refused(2, "ha", "add", "q-1 · 001 develop", "q/001", "--replaces", "sa"))
+        self.run_file("b", "q", owner="ha")
+        self.record(sa=self.row("a", replaced=True), new={**self.row("b", owner="ha"), "item": "p/001"})
+        self.refused(2, "ha", "claim", "p/001", "--replace", "sa", "--to", "new")
+
+
+class WhichRun(SeveralRuns):
+    def test_table_from_a_plain_terminal_covers_every_active_run(self):
+        self.both(self.ORDERS[0])
+        self.run_file("old", "r", owner="ha", ended=True, hours=9)
+        self.record({"b": {"relaunches": {}, "renames": "off"}}, sa=self.row("a"), sb=self.row("b"),
+                    left=self.row("old", "r", owner="ha"))
+        self.hold("sb", "q/001", minutes=40)
+        self.assertEqual(self.does(None, "table").splitlines(), [
+            "| Project | Slot | Item | Phase | State | Status | Seen | Waiting on |",
+            "|---|---|---|---|---|---|---|---|",
+            "| p | p-1 · 001 develop | p/001 | develop | working | - | 1m ago | claude |",
+            "| q | q-1 · 001 develop | q/001 | develop | working | - | 40m ago (stale) | claude |",
+            "renames off in b: slot rename doesn't take effect"])
+        self.assertEqual(self.does(None, "table", "--run", "p"), self.does("ha", "table"))
+        for run in "ab":
+            self.run_file(run, "p", owner=f"h{run}", ended=True)
+        self.assertEqual(self.does(None, "table"), "No slots.\n")
+
+    def test_several_runs_are_listed_never_guessed(self):
+        self.both(self.ORDERS[0])
+        listed = "several active runs: b (q), a (p); name a project or run id with --run"
+        for args in (("table",), ("check",), ("end", "all"), ("stop", "all"), ("adopt",)):
+            self.run_file("b", "q", owner="hb")
+            with self.subTest(args=args):
+                self.assertIn(listed, self.refused(2, "window", *args))
+                self.run_file("b", "q", owner="ha")
+                self.assertIn(listed, self.refused(2, "ha", *args))
+        self.assertIn(listed, self.refused(2, None, "check"))
+
+    def test_run_names_the_run_acted_on(self):
+        for named, mine, other in (("a", "sa", "sb"), ("p", "sa", "sb"), ("b", "sb", "sa")):
+            with self.subTest(named=named):
+                self.both(self.ORDERS[0])
+                self.run_file("b", "q", owner="ha")
+                self.listing = []
+                self.assertEqual(self.does("ha", "table", "--run", named).splitlines()[2].split(" | ")[0],
+                                 f"| {self.rows()[mine]['name']}")
+                self.assertTrue(self.does("ha", "check", "--run", named).startswith(f"remove {mine}\nreplace {mine} "))
+                self.does("ha", "adopt", "--run", named)
+                self.does("ha", "end", "all", "--run", named)
+                self.assertEqual({k: r["ending"] for k, r in self.rows().items()}, {mine: True, other: False})
+                self.does("ha", "stop", "all", "--run", named)
+                self.assertEqual(list(self.rows()), [other])
+        self.refused(2, "ha", "end", "sa", "--run", "a")
+        for args in (("table",), ("check",), ("end", "all"), ("stop", "all"), ("adopt",)):
+            with self.subTest(args=args):
+                self.assertIn("no active run for 'r'", self.refused(3, "ha", *args, "--run", "r"))
+
+    def test_a_project_no_active_run_holds_has_no_active_run(self):
+        self.both(self.ORDERS[0], ended=True)
+        for sid in ("ha", "hb"):
+            for args in (("plan", "q", "1"), ("add", "q-2 · 002 develop", "q/002")):
+                with self.subTest(sid=sid, args=args):
+                    self.assertIn("no active run for 'q'", self.refused(3, sid, *args))
+
+    def test_an_ended_runs_hq_and_slot_see_only_its_rows(self):
+        self.both(self.ORDERS[0], ended=True)
+        self.listing = []
+        for sid in ("hb", "sb"):
+            with self.subTest(sid=sid):
+                self.assertEqual(self.does(sid, "table").splitlines()[2].split(" | ")[0], "| q-1 · 001 develop")
+                self.assertEqual(self.does(sid, "check"), "remove sb\nreplace sb q/001\n")
+        for args in (("next", "sb"), ("rename", "sb", "q/001"), ("adopt",),
+                     ("add", "q-1 · 001 develop", "q/001", "--replaces", "sb")):
+            with self.subTest(args=args):
+                self.assertIn("no active run", self.refused(3, "hb", *args))
+        self.does("hb", "stop", "all")
+        self.assertEqual((list(self.rows()), self.does("hb", "table"), self.does("hb", "check")),
+                         (["sa"], "No slots.\n", ""))
+        for command in ("end", "stop"):
+            self.does("hb", command, "all")
+        self.assertEqual(self.rows(), {"sa": self.row("a")})
+
+    def test_an_hq_with_leftover_rows_acts_on_the_run_it_takes_over(self):
+        self.both(self.ORDERS[0], ended=True)
+        self.run_file("c", "r", owner="hb")
+        self.assertEqual(self.does("hb", "table"), "No slots.\n")
+        self.does("hb", "end", "all")
+        self.assertFalse(self.rows()["sb"]["ending"])
+        self.does("hb", "end", "sb")
+        self.assertTrue(self.rows()["sb"]["ending"])
+
+    def test_the_only_active_run_shows_to_a_session_with_none(self):
+        self.both(self.ORDERS[0], ended=True)
+        self.assertEqual(self.does("window", "table"), self.does("ha", "table"))
+        self.assertIn("take it over first", self.refused(1, "window", "end", "all"))
+        self.run_file("a", "p", owner="ha", ended=True)
+        for command in ("table", "check"):
+            self.assertIn("no active run", self.refused(3, "window", command))
+
+    def test_older_overlapping_run_starts_nothing_in_the_shared_project(self):
+        self.run_file("a", "p", "q", owner="ha", hours=2)
+        self.run_file("new", "p", owner="hn", hours=1)
+        self.item("q", "001", "proposed")
+        for n in ("002", "003"):
+            self.item("q", n, "done")
+        self.record(s1=self.row("a", item=None), s2=self.row("a", "q", item=None))
+        self.assertEqual(self.does("ha", "next", "s1"), "none\n")
+        self.assertEqual(self.does("ha", "plan", "q", "1"), "q/001 proposed q-2 · 001 develop\n")
+        self.assertEqual(self.does("ha", "next", "s2"), "q/001 proposed q-1 · 001 develop\n")
+        self.listing = [self.lists("s3", "p-2 · 001 develop")]
+        self.refused(1, "ha", "add", "p-2 · 001 develop", "p/001")
+        self.does("hn", "add", "p-2 · 001 develop", "p/001")
+        self.assertEqual(self.rows()["s3"]["grant"], "new")
+
+
+class Leftovers(SeveralRuns):
+    """The rows of run b, which has ended, beside ha's active run a."""
+
+    SLOTS = {"working": ("q/001", "working"), "finished": (None, "idle"), "dead": ("q/001", "stopped"),
+             "itemless": ("q/001", "working")}
+
+    def left(self, slot, owner="in charge", listing=True):
+        """Slot sb of the ended run in that state, its owner hb in that one."""
+        self.both(self.ORDERS[0], ended=True)
+        self.seen("hb", self.SEEN[owner])
+        holds, state = self.SLOTS[slot]
+        self.hold("sb", *[holds] if holds else [])
+        self.record(sa=self.row("a"), sb=self.row("b", item=None if slot == "itemless" else "001"))
+        self.listing = [self.lists("sa"), self.lists("sb", state=state)] if listing else None
+
+    def clears(self, sid, slot, owner, listing, new=False):
+        """Whether sid may end, drop, release and stop the slot: all four or none. With new, hc owns an active run c of
+        the project."""
+        done = []
+        for args in (("end", "sb"), ("drop", "sb"), ("release", "q/001", "--holder", "sb"), ("stop", "sb")):
+            self.left(slot, owner, listing)
+            if new:
+                self.run_file("c", "q", owner="hc")
+            before = self.state(), []
+            code, _, err = self.cli(sid, *args)
+            self.assertIn(code, (0, 1), err)
+            if code:
+                self.assertEqual((self.state(), self.calls), before)
+            elif args[0] == "end":
+                self.assertEqual(self.rows()["sb"]["owner"]["id"], sid)
+            elif args[0] == "drop":
+                self.assertEqual(list(self.rows()), ["sa"])
+            done.append(not code)
+        self.assertEqual(len(set(done)), 1, done)
+        return done[0]
+
+    def cases(self):
+        for owner in self.SEEN:
+            for slot in self.SLOTS:
+                for listing in (True, False):
+                    yield owner, slot, listing, slot in ("finished", "itemless") or slot == "dead" and listing
+
+    def test_the_named_owner_clears_any_and_another_hq_only_an_absent_ones_idle_or_dead(self):
+        for owner, slot, listing, idle in self.cases():
+            with self.subTest(owner=owner, slot=slot, listing=listing):
+                got = {sid: self.clears(sid, slot, owner, listing) for sid in ("hb", "ha", "window")}
+                self.assertEqual(got, {"hb": True, "ha": owner != "in charge" and idle, "window": False})
+
+    def test_once_a_new_run_holds_the_project_only_its_owner_clears(self):
+        for owner, slot, listing, idle in self.cases():
+            with self.subTest(owner=owner, slot=slot, listing=listing):
+                got = {sid: self.clears(sid, slot, owner, listing, new=True) for sid in ("hc", "hb", "ha")}
+                self.assertEqual(got, {"hc": idle, "hb": False, "ha": False})
+        self.run_file("c", "q")
+        self.assertIn("take it over first", self.refused(1, "hb", "stop", "sb"))
+
+    def test_a_silent_slot_that_isnt_dead_and_holds_its_item_is_left_to_finish(self):
+        self.left("working", "gone")
+        self.hold("sb", "q/001", minutes=40)
+        self.assertIn("sb still works on q/001", self.refused(1, "ha", "stop", "sb"))
+
+    def test_a_slot_whose_run_file_is_gone_is_left_over_too(self):
+        self.left("finished", "silent")
+        (self.ws / "grants/b.md").unlink()
+        self.does("ha", "end", "sb")
+        self.assertEqual(self.rows()["sb"]["owner"]["id"], "ha")
+
+    def test_another_hq_stops_a_dead_slot_to_the_end(self):
+        self.left("dead", "gone")
+        self.does("ha", "stop", "sb")
+        self.assertEqual((self.calls, list(self.rows()), self.held("sb")), ([("stop", "sb"), ("rm", "sb")], ["sa"], []))
+
+    def test_a_row_taken_to_clear_stays_the_takers_when_its_owner_returns(self):
+        self.left("dead", "silent")
+        self.does("ha", "end", "sb")
+        for hq in ("ha", "hb"):
+            self.seen(hq)
+        self.listing = None
+        self.assertIn("ha's to clear", self.refused(1, "hb", "end", "sb"))
+        self.does("ha", "release", "q/001", "--holder", "sb")
+        self.does("ha", "drop", "sb")
+
+    def test_all_takes_the_rows_allowed_and_refuses_when_none_is(self):
+        self.run_file("b", "q", "r", owner="hb", ended=True)
+        self.run_file("c", "r", owner="hc")
+        rows = {"sq": self.row("b"), "sr": self.row("b", "r")}
+        for command in ("end", "stop"):
+            with self.subTest(command=command):
+                self.record(**rows)
+                self.does("hb", command, "all")
+                self.assertEqual(self.rows(), {"sr": rows["sr"], **({"sq": {**rows["sq"], "ending": True}}
+                                                                    if command == "end" else {})})
+                self.record(sr=rows["sr"])
+                self.assertIn("doesn't own run c", self.refused(1, "hb", command, "all"))
+
+    def test_the_listing_is_read_only_when_needed_and_never_under_the_lock(self):
+        def unlocked():
+            with reserve_id.workspace_lock(self.ws, 0):
+                return self.listing
+        self.agents.side_effect = unlocked
+        for slot, sid, reads in (("dead", "ha", 1), ("finished", "ha", 0), ("dead", "hb", 0), ("dead", "window", 0)):
+            for args in (("end", "sb"), ("drop", "sb"), ("release", "q/001", "--holder", "sb")):
+                with self.subTest(slot=slot, sid=sid, args=args):
+                    self.left(slot, "gone")
+                    self.agents.reset_mock()
+                    self.assertEqual(self.cli(sid, *args)[0], int(sid == "window"))
+                    self.assertEqual(self.agents.call_count, reads)
+
+    def test_a_claim_moves_only_within_an_active_run(self):
+        self.left("dead")
+        self.record(sb=self.row("b", replaced=True), new=self.row("b"))
+        self.assertIn("has ended", self.refused(1, "hb", "claim", "q/001", "--replace", "sb", "--to", "new"))
+
+
+class Limits(SeveralRuns):
+    """What one run comes to leaves the other's slots as they were."""
+
+    def seen_by(self, hq, project, slot):
+        """What the hq reads of its run, and its next pick, on a copy of the record."""
+        kept = slots.path(self.ws).read_bytes()
+        got = [self.does(hq, *args) for args in (("table",), ("check",), ("plan", project, "3"), ("next", slot))]
+        slots.path(self.ws).write_bytes(kept)
+        data = json.loads(kept)
+        return got, data["rows"][slot], data["runs"].get({"ha": "a", "hb": "b"}[hq])
+
+    def started(self, run, project):
+        path = self.ws / f"grants/{run}.md"
+        path.write_text(path.read_text().replace("## Ended", "".join(
+            f"- 2026-12-27 10:30: {project}/{n} started\n" for n in range(100, 105)) + "\n## Ended"))
+
+    def test_an_end_a_lapse_a_limit_or_a_failure_in_one_run_changes_nothing_in_the_other(self):
+        def replacements(hq, run, p, mine):
+            for _ in range(3):
+                self.cli(hq, "add", f"{p}-1 · 001 develop", f"{p}/001", "--replaces", mine)
+            self.assertIn("escalate", self.does(hq, "check"))
+
+        def renames(hq, run, p, mine):
+            alive, self.listing = self.listing, [self.lists(mine)]
+            self.assertEqual(self.cli(hq, "rename", mine, f"{p}/001")[0], 4)
+            self.listing = alive
+        changes = {
+            "ended": lambda hq, run, p, mine: self.run_file(run, p, owner=hq, ended=True),
+            "ended, rows cleared": lambda hq, run, p, mine: (
+                self.run_file(run, p, owner=hq, ended=True), self.does(hq, "stop", "all")),
+            "lapsed": lambda hq, run, p, mine: self.run_file(run, p, owner=hq, hours=13),
+            "future start": lambda hq, run, p, mine: self.run_file(run, p, owner=hq, hours=-1),
+            "starts cap": lambda hq, run, p, mine: self.started(run, p),
+            "restart budget": replacements, "renames off": renames}
+        for hours in self.ORDERS:
+            for (hq, run, p, mine, _), (hq2, run2, q, other, _) in (self.HQS, self.HQS[::-1]):
+                for name, change in changes.items():
+                    with self.subTest(hours=hours, run=run, change=name):
+                        self.both(hours)
+                        for project in "pq":
+                            self.item(project, "003", "proposed")
+                        self.listing = []
+                        self.record({r: {"relaunches": {f"{x}/1": [self.ago(minutes=5).isoformat()]}, "renames": "on"}
+                                     for r, x in (("a", "p"), ("b", "q"))}, sa=self.row("a"), sb=self.row("b"))
+                        before = self.seen_by(hq2, q, other)
+                        self.assertEqual(before[0][1:], [
+                            f"remove {other}\nreplace {other} {q}/001\n",
+                            f"{q}/002 active {q}-2 · 002 develop\n{q}/003 proposed {q}-3 · 003 develop\n"
+                            f"only 2 of 3: no other item in {q} waits on Claude or can start\n",
+                            f"{q}/002 active {q}-1 · 002 develop\n"])
+                        change(hq, run, p, mine)
+                        self.assertEqual(self.seen_by(hq2, q, other), before)
+
+    def test_a_lapsed_runs_dead_slots_are_released_whichever_run_is_newer(self):
+        for lapsed in (13, -1):
+            with self.subTest(lapsed=lapsed):
+                self.both({"a": lapsed, "b": 1})
+                self.listing = []
+                self.assertEqual(self.does("ha", "check"), "remove sa\nrelease sa p/001\ndrop sa\n")
+                self.assertTrue(self.does("ha", "plan", "p", "1").startswith("only 0 of 1: the grant has lapsed"))
+                self.assertEqual(self.does("ha", "next", "sa"), "none\n")
 
 
 class Atomic(SlotsCase):

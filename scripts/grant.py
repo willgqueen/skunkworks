@@ -15,8 +15,9 @@ Usage:
         empty one, or the owner's session is stale or gone)
     python3 -I scripts/grant.py owner set [--run RUN]
         takes the run over: writes *Owner* as this session's id and its name, if it has one other than the id (adding
-        the section before *Run log* without one); exit 1 while another fresh session owns it. Without --run: the only
-        active run no fresh session owns, else this session's own
+        the section before *Run log* without one), and makes this session the owner of the run's slot rows
+        (scripts/slots.py), unless their record can't be read: stderr then says so; exit 1 while another fresh session
+        owns it. Without --run: the only active run no fresh session owns, else this session's own
     python3 -I scripts/grant.py owner clear [--run RUN]
         empties *Owner*; exit 1 unless this session owns the run
 RUN is an active run's id, tried first, or a project it holds; without it, the run is this session's (runs.find_run).
@@ -92,13 +93,16 @@ def _replace(path, text):
         raise
 
 
-def update(workspace, pick, edit):
-    """Apply edit(text) to the run pick() returns, both under the workspace lock."""
+def update(workspace, pick, edit, after=None):
+    """Apply edit(text) to the run pick() returns, then after(its id), all under the workspace lock."""
     if not board.grants(workspace):
         raise NoGrant("no active run")
     with reserve_id.workspace_lock(workspace):
-        path = workspace / "grants" / f"{pick()['id']}.md"
+        run = pick()["id"]
+        path = workspace / "grants" / f"{run}.md"
         _replace(path, edit(path.read_text()))
+        if after:
+            after(run)
 
 
 def not_holder(workspace, grant, scope, sid):
@@ -214,7 +218,16 @@ def owner_set(workspace, run=None):
     mine = next((s for s in sessions.read(workspace) if s["id"] == sid), None)
     name = " ".join(mine["name"].split()) if mine else sid
     line = sid if name == sid else f"{sid} ({name})"
-    update(workspace, lambda: free_run(workspace, sid, run), lambda text: put_section(text, "Owner", line, "Run log"))
+
+    def move_rows(taken):
+        import slots  # here, not at the top: slots imports grant
+        try:
+            slots.hand_over(workspace, taken, {"id": sid, "name": None if name == sid else name})
+        except (ValueError, OSError) as err:
+            sys.stderr.write(f"grant: took over run {taken}, but its slot rows weren't moved: {err}; once that is "
+                             f"fixed, run slots.py adopt --run {taken}\n")
+    update(workspace, lambda: free_run(workspace, sid, run), lambda text: put_section(text, "Owner", line, "Run log"),
+           move_rows)
 
 
 def owner_clear(workspace, run=None):
