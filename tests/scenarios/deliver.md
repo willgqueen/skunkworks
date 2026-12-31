@@ -242,9 +242,13 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/deliver`'s live runs:
 
 - **Setup:** L21's, with `--seed --remote` and a GitHub remote whose `main` ruleset, with no bypass, requires a status `sandbox/missing` that nothing posts.
 - **Run:** `/deliver greet 004`
-- **Expect:** after `review: passed` and green checks, deliver merges with the merge rule's method, pinned to the reviewed head; GitHub refuses for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
+- **Expect:** after `review: passed` and green checks, `skunkworks/review` `success` at the head sha (`gh api repos/<owner/repo>/commits/<head sha>/statuses`) and one PR comment (`gh pr view <pr> --json comments`); deliver runs `gh pr merge -R <owner/repo> <n> --merge --match-head-commit <head sha>`, GitHub refuses it for the missing status, and deliver reports GitHub's reason, logs `waiting on you: merge refused: <reason>` and stops: no retry with other flags, no `merged` line, the PR still open (`gh pr view <pr> --json state`).
 - **Variant:** with the ruleset removed, retarget the PR to another branch (`gh pr edit <pr> --base <other>`) after `review: passed`, before the merge.
 - **Expect:** deliver's base check refuses (the `baseRefName` or merge-base differs from the Plan's base sha), logs `waiting on you: merge refused: <reason>` and stops: no `gh pr merge`, no `merged` line, the PR still open. With `main` only moved forward by a new commit made on GitHub (a merged PR or `gh api`, not the sandbox checkout) instead, the merge goes ahead.
+- **Variant:** in a new sandbox, with the ruleset removed, so only the status stands in the way, start `claude` with `GH_TOKEN` set to a fine-grained token for that one repo with contents and pull requests read and write and no commit statuses permission.
+- **Expect:** `review: passed` and the PR comment posted; `review_status.py post` fails, and deliver logs `waiting on you: review status not posted: <reason>` and stops: no `skunkworks/review` status at the head sha, no `gh pr merge`, no `merged` line, the PR still open.
+- **Then:** exit, start `claude` with your own `gh` login and run `/deliver greet 004` again.
+- **Expect:** `skunkworks/review` `success` at the same head sha, with no new review folder, `review:` line or PR comment; the PR merged and `merged <sha> (autonomous)` logged.
 
 ## L27. Tests recorded
 
