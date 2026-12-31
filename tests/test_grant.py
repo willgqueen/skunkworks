@@ -96,6 +96,11 @@ class Grant(GrantCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(run(self.ws, "append", "p/0001", "started", sid="hq").returncode, 0)
 
+    def test_a_scope_ending_in_a_newline_is_refused(self):
+        before = self.path.read_bytes()
+        self.assertEqual(run(self.ws, "append", "p/001\n", "failed", sid="hq").returncode, 2)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_no_active_grant_exits_3(self):
         self.path.unlink()
         ended = self.write("2026-12-14-old", ended=True)
@@ -215,6 +220,20 @@ class Owner(GrantCase):
         self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
         self.assertEqual(self.path.read_text(), base.replace(f"{self.COMMENT}\n", f"{self.COMMENT}\na (alpha two)\n"))
 
+    def test_any_session_name_keeps_the_owner_one_readable_line(self):
+        for name, kept in (("x <!-- y", "x y"), ("x --> y", "x y"), ("x <!-- y --> z", "x y z"), ("<!<!----", "<! --"),
+                           ("x\n## Run log\r\ny", "x ## Run log y"), ("x\u2028y", "x y"), ("x) (y", "x) (y"),
+                           ("<!---->", None)):
+            with self.subTest(name=name):
+                self.path = self.write("2026-12-15-run")
+                self.session("a", name=name)
+                self.assertEqual(run(self.ws, "owner", "set", sid="a").returncode, 0)
+                self.assertEqual(self.owner("a"), "mine\n")
+                self.assertEqual(run(self.ws, "append", "p/001", "failed", sid="a").returncode, 0)
+                found = board.grants(self.ws)[0]
+                self.assertEqual((found["owner"], [e for *_, e in found["log"]], found["unparsed"]),
+                                 ({"id": "a", "name": kept}, ["failed"], []))
+
     def test_set_adds_a_missing_section_before_run_log(self):
         self.path.write_text(self.path.read_text().replace(f"## Owner\n{self.COMMENT}\n\n", ""))
         self.assertNotIn("## Owner", self.path.read_text())
@@ -333,7 +352,8 @@ class Runs(unittest.TestCase):
         text = TEMPLATE.replace("{{words}}", "go on").replace("{{start}}", start).replace("{{waives}}", "no") \
             .replace("- {{project}}", "\n".join(f"- {p}" for p in projects)) \
             .replace(GrantCase.COMMENT, f"{GrantCase.COMMENT}\n{owner}".rstrip())
-        (self.ws / f"grants/{stem}.md").write_text(text + f"\nended: {start}: user\n" * ended)
+        (self.ws / f"grants/{stem}.md").write_text(
+            text + (f"\nended: {start if ended is True else ended}: user\n" if ended else ""))
 
     def seen(self, sid, minutes=5):
         """Session sid last seen minutes ago; None removes it."""

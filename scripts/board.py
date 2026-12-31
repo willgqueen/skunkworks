@@ -46,7 +46,8 @@ from common import (PHASE_EVENT, ids, is_done_line, item_paths, item_ref, local_
 from leftovers import VERDICT, deliver_plan, leftovers, log_checks, review_rounds  # noqa: E402
 from runs import (RUN_CAPS, RUN_EVENTS, RUN_LIMITS, NoRun, SeveralRuns, backlog_next, effective, find_run,  # noqa: E402
                   grant_age, grants, holding, in_charge, lapse, lapsed, policies, project_policy, render_policy,
-                  run_caps, run_limits, run_stop, slot_rows, unclaimed, unreserved, unstated_limits, warn_unparsed)
+                  run_caps, run_limits, run_stop, slot_rows, startable, unclaimed, unreserved, unstated_limits,
+                  warn_unparsed)
 from staleness import (STALE_DAYS, aged_deferral_days, aged_deferrals, calibration_due, consolidation_due,  # noqa: E402
                        inbox_flags, memory_dir, memory_meta, stale_days, stale_memory, stale_projects)
 

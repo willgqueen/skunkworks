@@ -2346,7 +2346,8 @@ class SeveralRuns(unittest.TestCase):
         (self.ws / f"grants/{stem}.md").write_text(
             f"# Grant\n\n## Words\ngo on {stem}\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects)
             + f"\n## Waives gates\n{waives}\n\n## Owner\n{owner}\n\n## Run log\n"
-            + "".join(f"- {start}: {e}\n" for e in events) + "\n## Ended\n" + f"ended: {start}: user\n" * ended)
+            + "".join(f"- {start}: {e}\n" for e in events) + "\n## Ended\n"
+            + (f"ended: {start if ended is True else ended}: user\n" if ended else ""))
         return start
 
     def slots(self, **rows):
@@ -2434,6 +2435,25 @@ class SeveralRuns(unittest.TestCase):
         self.assertEqual((self.found("hq"), self.found("hq", rows=True)), ("b", "mine"))
         self.run_file("c", "p", owner="hq")
         self.assertEqual((self.found("hq"), self.found("hq", rows=True)), ("c", "c"))
+
+    def test_a_former_owners_slot_commands_act_on_the_run_that_ended_last(self):
+        early, late = "2026-12-15 10:00", "2026-12-15 11:00"
+        for hours in self.ORDERS:
+            newer = min(hours, key=hours.get)
+            for a, b, expected in ((late, early, "a"), (early, late, "b"), (early, "?", "a"), ("?", early, "b"),
+                                   (late, late, newer), ("?", "?", newer)):
+                with self.subTest(hours=hours, a=a, b=b):
+                    self.run_file("a", "p", hours=hours["a"], owner="hq", ended=a)
+                    self.run_file("b", "q", hours=hours["b"], owner="hq", ended=b)
+                    self.assertEqual(self.found("hq", rows=True), expected)
+
+    def test_only_slot_commands_name_an_ended_run_and_only_by_its_id(self):
+        self.run_file("gone", "r", owner="hq", ended=True)
+        self.run_file("a", "p", owner="hq")
+        for named, rows, expected in (("gone", True, "gone"), ("gone", False, "none"), ("r", True, "none"),
+                                      ("a", True, "a"), ("p", True, "a")):
+            with self.subTest(named=named, rows=rows):
+                self.assertEqual(self.found("hq", named, rows), expected)
 
     def test_slot_of_an_ended_run_has_no_active_run(self):
         self.run_file("mine", "p", hours=4, owner="hq", ended=True)

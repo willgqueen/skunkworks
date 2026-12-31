@@ -14,10 +14,10 @@ Usage:
         prints `mine`, `other <name or id>` when another fresh session owns the run, else `none` (no *Owner*, an
         empty one, or the owner's session is stale or gone)
     python3 -I scripts/grant.py owner set [--run RUN]
-        takes the run over: writes *Owner* as this session's id and its name, if it has one other than the id (adding
-        the section before *Run log* without one), and makes this session the owner of the run's slot rows
-        (scripts/slots.py), unless their record can't be read: stderr then says so; exit 1 while another fresh session
-        owns it. Without --run: the only active run no fresh session owns, else this session's own
+        takes the run over: writes *Owner* as this session's id and its name, if it has one other than the id, on one
+        line without comment marks (adding the section before *Run log* without one), and makes this session the owner
+        of the run's slot rows (scripts/slots.py), unless their record can't be read: stderr then says so; exit 1 while
+        another fresh session owns it. Without --run: the only active run no fresh session owns, else this session's own
     python3 -I scripts/grant.py owner clear [--run RUN]
         empties *Owner*; exit 1 unless this session owns the run
 RUN is an active run's id, tried first, or a project it holds; without it, the run is this session's (runs.find_run).
@@ -39,7 +39,7 @@ import board  # noqa: E402
 import reserve_id  # noqa: E402
 import sessions  # noqa: E402
 
-SCOPE = re.compile(r"^([^/\s]+)/\d{3,}$")
+SCOPE = re.compile(r"[^/\s]+/\d{3,}")
 NoGrant = board.NoRun
 
 
@@ -148,7 +148,7 @@ def log_run(workspace, scope, sid):
 def append(workspace, scope, event):
     if event not in board.RUN_EVENTS:
         raise ValueError(f"unknown event '{event}' ({', '.join(board.RUN_EVENTS)})")
-    if not SCOPE.match(scope):
+    if not SCOPE.fullmatch(scope):
         raise ValueError(f"scope '{scope}' isn't <project>/<NNN>")
     sid = me()
     update(workspace, lambda: log_run(workspace, scope, sid),
@@ -217,7 +217,7 @@ def free_run(workspace, sid, run):
 def owner_set(workspace, run=None):
     sid = me()
     mine = next((s for s in sessions.read(workspace) if s["id"] == sid), None)
-    name = " ".join(mine["name"].split()) if mine else sid
+    name = " ".join(re.sub(r"<!--|-->", " ", mine["name"]).split()) or sid if mine else sid
     line = sid if name == sid else f"{sid} ({name})"
 
     def move_rows(taken):

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -137,7 +138,7 @@ class Add(SlotsCase):
         for listing, code, out in (([{"name": NAME, "sessionId": "new"}], 0, "new\n"), ([], 4, "not listed\n")):
             with self.subTest(out=out), mock.patch.dict(os.environ, env), \
                     mock.patch.object(slots.sessions, "agents", return_value=listing), \
-                    mock.patch.object(slots, "numbers", return_value={"launch wait": 0}), \
+                    mock.patch.object(slots, "numbers", return_value={**NUMBERS, "launch wait": 0}), \
                     contextlib.redirect_stdout(io.StringIO()) as stdout:
                 self.assertEqual(slots.main(["add", NAME, "skunkworks/155", "--workspace", str(self.ws)]), code)
                 self.assertEqual(stdout.getvalue(), out)
@@ -1301,11 +1302,11 @@ class SeveralRuns(Runs):
         if args[0] == "rm":
             self.listing = [e for e in self.listing or [] if e["sessionId"] != args[1]]
 
-    def item(self, project, n, status="active"):
+    def item(self, project, n, status="active", meta="", log="created"):
         folder = self.ws / f"projects/{project}/items/{n}-x"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "item.md").write_text(f'---\nid: "{n}"\ntitle: t\nkind: feature\nstatus: {status}\nphase: develop\n'
-                                        f"size: S\ncreated: 2026-12-01\n---\n\n## Log\n- 2026-12-01: created\n")
+                                        f"size: S\ncreated: 2026-12-01\n{meta}---\n\n## Log\n- 2026-12-01: {log}\n")
 
     def both(self, hours, **b):
         sessions._unlink(*self.ws.glob("sessions/*.json"))
@@ -1539,6 +1540,33 @@ class WhichRun(SeveralRuns):
             self.does("hb", command, "all")
         self.assertEqual(self.rows(), {"sa": self.row("a")})
 
+    def test_an_hq_that_ended_two_runs_sees_the_last_ones_slots_and_names_the_others(self):
+        early, late = "2026-12-15 10:00", "2026-12-15 11:00"
+        for hours in self.ORDERS:
+            for last, mine, first, other in (("a", "sa", "b", "sb"), ("b", "sb", "a", "sa")):
+                for left in ((mine,), (other,), (mine, other)):
+                    with self.subTest(hours=hours, last=last, left=left):
+                        self.both(hours)
+                        for run, project in (("a", "p"), ("b", "q")):
+                            self.run_file(run, project, owner="ha", hours=hours[run],
+                                          ended=late if run == last else early)
+                        self.run_file("c", "r", owner="hc")
+                        self.seen("ha")
+                        rows = {"sa": self.row("a"), "sb": self.row("b", owner="ha")}
+                        self.record(**{sid: rows[sid] for sid in left})
+                        for args, sid in (((), mine), (("--run", last), mine), (("--run", first), other)):
+                            table = self.does("ha", "table", *args)
+                            self.assertEqual([s for s in rows if f"| {rows[s]['item']} |" in table],
+                                             [sid] if sid in left else [], args)
+                        self.refused(3, "ha", "stop", "all", "--run", "p" if first == "a" else "q")
+                        self.refused(3, "ha", "adopt", "--run", first)
+                        if other in left:
+                            self.refused(1, "window", "stop", "all", "--run", first)
+                        self.does("ha", "stop", "all", "--run", first)
+                        self.assertEqual(list(self.rows()), [sid for sid in left if sid == mine])
+                        self.does("ha", "stop", "all")
+                        self.assertEqual(self.rows(), {})
+
     def test_an_hq_with_leftover_rows_acts_on_the_run_it_takes_over(self):
         self.both(self.ORDERS[0], ended=True)
         self.run_file("c", "r", owner="hb")
@@ -1629,6 +1657,12 @@ class Leftovers(SeveralRuns):
                 self.assertEqual(got, {"hc": idle, "hb": False, "ha": False})
         self.run_file("c", "q")
         self.assertIn("take it over first", self.refused(1, "hb", "stop", "sb"))
+
+    def test_an_hq_that_owns_the_ended_run_and_the_new_one_may_stop_a_working_slot(self):
+        self.left("working")
+        self.run_file("c", "q", owner="hb")
+        self.does("hb", "stop", "sb")
+        self.assertEqual((self.calls, list(self.rows()), self.held("sb")), ([("stop", "sb"), ("rm", "sb")], ["sa"], []))
 
     def test_a_silent_slot_that_isnt_dead_and_holds_its_item_is_left_to_finish(self):
         self.left("working", "gone")
@@ -1898,8 +1932,22 @@ class Places(SeveralRuns):
         racers = [subprocess.Popen(["python3", "-I", "-c", self.RACER, str(ROOT / "scripts"), str(self.ws)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                                    env={**os.environ, "CLAUDE_CODE_SESSION_ID": hq}) for hq in ("ha", "hb")]
+        def kill():
+            for racer in racers:
+                racer.kill()
+
+        def answer(racer):
+            out = []
+            while (line := racer.stdout.readline()) != "end\n":
+                self.assertTrue(line, "a racer died or hung")
+                out.append(line)
+            return "".join(out)
+        limit = threading.Timer(120, kill)
+        limit.start()
         for racer in racers:
             self.addCleanup(racer.communicate)
+        self.addCleanup(kill)
+        self.addCleanup(limit.cancel)
         for total, more in (((), {}), (("--total", "5"), {
                 "x": self.row("a", number=5, item="005"), "y": self.row("b", number=5, item="005")})):
             most, lost = 3 + len(more), 0
@@ -1910,7 +1958,7 @@ class Places(SeveralRuns):
                 for racer, project in zip(racers, "pq"):
                     racer.stdin.write(" ".join([str(at), project, "1", *(total or ["--total"])]) + "\n")
                     racer.stdin.flush()
-                got = ["".join(iter(racer.stdout.readline, "end\n")) for racer in racers]
+                got = [answer(racer) for racer in racers]
                 won = [p for p, out in zip("pq", got) if out == f"{p}/002 active {p}-2 · 002 develop\n"]
                 self.assertEqual(len(won), 1, (total, n, got))
                 self.assertIn(f"only 0 of 1: no place free: {most} of {most} taken", got["qp".index(won[0])])
@@ -1971,6 +2019,18 @@ class Places(SeveralRuns):
             self.fill(other)
             self.no_place(f"{p}/002 is taken by {p}-4 · 002 develop", hq)
             self.assertEqual(self.places(), other)
+
+    def test_a_slot_joins_the_run_that_reserved_its_place(self):
+        for hq, run, p, *_ in self.each():
+            for owner in ("hc", hq):
+                self.run_file("c", p, owner=owner, hours=0.5)
+                for minutes in (1, 10):
+                    with self.subTest(run=run, owner=owner, minutes=minutes):
+                        self.fill(self.place(run, minutes=minutes))
+                        self.assertEqual(self.add(hq), "new")
+                        self.assertEqual((self.rows()["new"], self.places()),
+                                         (self.row(run, number=2, item="002"), {}))
+            (self.ws / "grants/c.md").unlink()
 
     def test_an_add_without_a_place_counts_as_asked_for(self):
         for hq, run, p, *_ in self.each():
@@ -2089,6 +2149,37 @@ class Places(SeveralRuns):
             self.assertEqual(list(self.places()), [f"{p}/003"])
             self.item(p, "002")
 
+    def test_plan_again_drops_a_place_whose_item_cant_start_now(self):
+        for hq, run, p, *_ in self.each():
+            for case, item in (("waits on the user", dict(log="waiting on you: which?")),
+                               ("blocked", dict(status="blocked")),
+                               ("has a risk", dict(status="proposed", meta="risk: [auth]\n")),
+                               ("waits on another item", dict(status="proposed", meta='depends_on: ["001"]\n'))):
+                self.item(p, "002", **item)
+                for minutes in (1, 45):
+                    with self.subTest(case=case, minutes=minutes):
+                        self.fill(self.place(run, minutes=minutes))
+                        self.assertEqual(self.plan(hq, p), [f"{p}/003 active {p}-2 · 003 develop"])
+                        self.assertEqual(list(self.places()), [f"{p}/003"])
+                kept = self.place(run)
+                self.fill(kept)
+                self.assertTrue(self.plan(hq, p, listing=[self.lists("new", f"{p}-2 · 002 develop")])[0]
+                                .endswith(" launched"), case)
+                self.assertEqual(self.places(), kept)
+            self.fill(self.place(run, "003", 3, minutes=10, total=3), self.place(run, total=3))
+            self.assertEqual(self.plan(hq, p, total=3), [f"{p}/003 active {p}-3 · 003 develop"])
+            self.item(p, "002")
+
+    def test_plan_again_without_a_listing_stops_unless_every_place_there_is_claimed(self):
+        for hq, run, p, _, _, q, _ in self.each():
+            theirs = self.place({"a": "b", "b": "a"}[run])
+            self.listing = None
+            for minutes in (1, 45):
+                self.fill(self.place(run, minutes=minutes), theirs)
+                self.assertIn("gave no listing", self.refused(2, hq, "plan", p, "1"))
+            self.fill(theirs)
+            self.assertEqual(self.does(hq, "plan", p, "1"), f"{p}/002 active {p}-2 · 002 develop\n")
+
     def test_plan_again_prints_every_launched_place_and_at_most_n_others_oldest_first(self):
         for hq, run, p, *_ in self.each():
             self.item(p, "004")
@@ -2149,6 +2240,17 @@ class Places(SeveralRuns):
                 self.agents.reset_mock()
                 self.does(hq, "plan", p, "1")
                 self.assertEqual(self.agents.call_count, reads)
+
+    def test_the_board_is_read_before_the_lock(self):
+        collect = board.collect
+
+        def unlocked(*args, **kw):
+            with reserve_id.workspace_lock(self.ws, 0):
+                return collect(*args, **kw)
+        self.both(self.ORDERS[0])
+        with mock.patch.object(board, "collect", side_effect=unlocked):
+            self.assertEqual(self.does("ha", "plan", "p", "1"), "p/002 active p-2 · 002 develop\n")
+            self.assertEqual(self.does("ha", "next", "sa"), "p/003 active p-1 · 003 develop\n")
 
     def test_a_record_without_places_is_read_and_written(self):
         self.both(self.ORDERS[0])

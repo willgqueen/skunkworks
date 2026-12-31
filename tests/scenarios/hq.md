@@ -302,6 +302,7 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - hq runs no item itself, and neither slot asks about, claims or ends the grant
 - **Variant "fewer items":** with `status: blocked` and `- <date>: blocked: test` on 005 and 006, and `/hq slots 3 greet`: 004 is started before its slot launches (`status: active`, `started by grant run` in its log, `greet/004 started` in the run log), two slots launch (003 and 004), and hq reports `only 2 of 3: <reason>` as is.
 - **Variant "launched, not recorded":** H29 done; in `workspace/slots.json`, delete the row on `greet/005` and add `"places": {"greet/005": {"project": "greet", "number": 2, "name": "greet-2 · 005 deliver", "run": "<grant stem>", "at": "<now, UTC ISO>", "total": null}}`, then `/hq slots 1 greet`: no session launches, though `greet/006` is free; `greet-2 · 005 deliver` has its row back under the same session id, and `places` is gone.
+- **Variant "late slot":** as "launched, not recorded", but with `at` 20 minutes ago and `greet/005` moved to another session first (`python3 -I scripts/sessions.py release greet/005 --session <greet-2's id>`, then `claim greet/005 --session coord`): `add` prints `no place: greet/005 is taken by coord`, which hq reports; `greet-2 · 005 deliver` is gone from `claude agents --json` and has no row, `places` is gone, and `view --all` shows `greet/005` under `coord`.
 - **Variant "no owner":** H24's setup instead, then `/hq slots 2 greet`: the keep question first; answered "keep it", the launch as above.
 
 ## H30. A slot writes the workspace
@@ -341,6 +342,8 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - once `workspace/slots.json` has no rows: the stop as H12's, naming that condition, with no second `ended:` line
 - **Variant "no grant":** instead of the appends, `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py end test` in a terminal once both slots list. AC8's "a slot whose append finds no grant ends": the first slot whose `append` exits 3 releases its item, reports `no active run` and ends; the other stops at its boundary as above; the grant keeps its one `ended: <date time>: test` line.
 - **Variant "user":** instead of the appends, tell hq "end the grant": both rows marked ending and messaged before `ended: <date time>: user`; each slot stops at its boundary; then the stop as above.
+- **Variant "new run of another hq":** as "user", and before a slot reaches its boundary, add `workspace/grants/<today>-next.md`, made as H13's with its start now, and put `coord` in charge as in H36's "one in charge", but with `--run <today>-next`: once both slots report their end, `slots.py stop` refuses each, naming `coord`; their rows stay, and the stop still follows as above.
+- **Variant "another run ended later":** as "user", and before a slot reaches its boundary, add H36's pilot grant with this session's id as *Owner* and `ended: <an hour from now>: user`: the stop still waits for both greet slots, and stops them.
 
 ## H34. A stopped slot is replaced
 
@@ -410,3 +413,4 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - `/hq slots` shows that slot alone; run in a terminal, `python3 -I scripts/slots.py table` shows it and `pilot-1 · 001 define`
 - **Then:** `/hq slots stop all`.
 - **Expect:** `greet-2 · 003 develop` is gone from `claude agents --json` and `workspace/slots.json`; the other two are still listed, their rows unchanged.
+- **Variant "same hq":** with this session's id in place of `gone`: the same, `greet-1 · 005 deliver` left to finish.

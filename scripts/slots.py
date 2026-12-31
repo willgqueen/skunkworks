@@ -16,23 +16,25 @@ not replaced and of the open places. An item is free when neither has it, nor a 
 Usage:
     python3 -I scripts/slots.py add <name> <project>/<id> [--replaces SID | --renames SID]
         waits up to the launch wait for the name to list in `claude agents --json` under a session id not in the
-        record, then records its row, in the run that applies to the project (with an option, SID's run), and prints
-        the id; else prints `not listed`, recording no row and freeing the item's place, exit 4. Without an open place
-        of the run, no other row or open place may have the item; past its place's limit or with --renames, nor may a
-        fresh session claim it, and that place must still fit its total. Else it records no row, drops that place,
-        prints `no place: <reason>`, names the session to stop on stderr, exit 5. --replaces
-        records an attempt for the slot's number either way, and marks SID's row replaced once the new slot lists;
-        --renames moves SID's item to the new slot and marks SID's row ending, in one write, without counting
+        record, then records its row and prints the id; else prints `not listed`, recording no row and freeing the
+        item's place, exit 4. The run is this session's active one that has the item's place, else the one that
+        applies to the project; with an option, SID's. Without an open place of the run, no other row or open place
+        may have the item; past its place's limit or with --renames, nor may a fresh session claim it, and that place
+        must still fit its total. Else it records no row, drops that place, prints `no place: <reason>`, names the
+        session to stop on stderr, exit 5. --replaces records an attempt for the slot's number either way, and marks
+        SID's row replaced once the new slot lists; --renames moves SID's item to the new slot and marks SID's row
+        ending, in one write, without counting
     python3 -I scripts/slots.py plan <project> <n> [--total [T]]
         reserves and prints up to n of the project's items for new slots, each `<project>/<id> <status> <name>`.
         First, oldest first, the run's own places there: as they are while open, else reserved again if they still
         fit; one already launched (another fresh session claims its item, or its name lists) always, with ` launched`
-        at the end, its status `closed` once the item is; other places of closed items go. Then new picks, by
-        docs/criteria.md's Carry-on start rule (board.py --next-start's), free ones only, the run's proposed places
-        and picks counted against the starts cap; none under a lapsed run, and no proposed one while another project
-        the run applies to has a free active item waiting on Claude. --total, for starts the user didn't ask for (no
-        caller yet), reserves only while fewer than T (default the slot total) items are taken. With fewer than n,
-        then `only <k> of <n>: <reason>`
+        at the end, its status `closed` once the item is. The others go once their item is neither active and waiting
+        on Claude nor a proposed one the run may start. Exit 2 when the listing fails and no other fresh session
+        claims a place's item. Then new picks, by docs/criteria.md's Carry-on start rule (board.py --next-start's),
+        free ones only, the run's proposed places and picks counted against the starts cap; none under a lapsed run,
+        and no proposed one while another project the run applies to has a free active item waiting on Claude.
+        --total, for starts the user didn't ask for (no caller yet), reserves only while fewer than T (default the
+        slot total) items are taken. With fewer than n, then `only <k> of <n>: <reason>`
     python3 -I scripts/slots.py next <sid>
         assigns the slot plan's first new pick, whatever the total, printing its line, else prints `none` and clears
         its item
@@ -75,8 +77,8 @@ Usage:
         `renames off: slot rename doesn't take effect` once the run's renames are off. With no session id and no
         --run, every active run's slots, with their project, and the runs whose renames are off. Exit 2 when the
         listing fails
-RUN is an active run's id, tried first, or a project it holds; without it, all, adopt, check and table act on this
-session's run (runs.find_run), its newest ended one included.
+RUN is a run's id, tried first, or a project an active run holds; without it, all, adopt, check and table act on this
+session's active run, else the ended one of its own that ended last, else the only active one (runs.find_run).
 This session is CLAUDE_CODE_SESSION_ID. plan, next, rename, adopt, add and its two options need an active run this
 session owns. end, stop, drop and sessions.py's release --holder follow may_write: an active run's rows are its
 owner's; an ended run's are those of the owner of the run that applies to their project now, else of the session they
@@ -224,8 +226,8 @@ def assigned(record):
 
 def reserved(record, now=None, criteria_path=CRITERIA):
     """The open places by item."""
-    return {item: p for item, p in record["places"].items() if counts(
-        p["at"], sessions._utc(now) - datetime.timedelta(minutes=numbers(criteria_path)["place limit"]))}
+    since = sessions._utc(now) - datetime.timedelta(minutes=numbers(criteria_path)["place limit"])
+    return {item: p for item, p in record["places"].items() if counts(p["at"], since)}
 
 
 def taken(record, now=None, criteria_path=CRITERIA):
@@ -343,7 +345,10 @@ def add(workspace, sid, name, item, replaces=None, renames=None, listing=None, w
         raise ValueError(f"{old} isn't a slot of {project}")
     if renames and row(record, old)["item"] != item:
         raise ValueError(f"item '{item}' isn't {old}'s assigned item")
-    run = row(record, old)["grant"] if old else (board.holding(board.grants(workspace), project) or {}).get("id")
+    active, kept = board.grants(workspace), record["places"].get(item, {}).get("run")
+    run = row(record, old)["grant"] if old else (
+        next((g for g in active if g["id"] == kept and g["owner"] and g["owner"]["id"] == sid), None)
+        or board.holding(active, project) or {}).get("id")
     if not run:
         raise grant.NoGrant(f"no active run for {project!r}")
     owned(workspace, run, sid)
@@ -449,6 +454,10 @@ def picks(workspace, live, project, record, items, me, n, now=None, criteria_pat
     return out, f"no other item in {project} waits on Claude or can start"
 
 
+def pickable(workspace, item):
+    return item["status"] == "active" and item["waiting_on"] == "claude" or board.startable(workspace, item)
+
+
 def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA, total=None, listing=None):
     """The lines plan prints, their places reserved; total is None for a start the user asked for."""
     for label, value in (("n", n), ("the total", total)):
@@ -462,10 +471,10 @@ def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA, total=Non
         return sorted(((item, p) for item, p in record["places"].items()
                        if (p["run"], p["project"]) == (live["id"], project)), key=lambda kv: kv[1]["at"])
     agents = (listing or sessions.agents)() if places(load(workspace)) else None
+    items = board.collect(workspace, criteria_path=criteria_path)[0]
 
     def edit(record):
         run = owned(workspace, live["id"], sid)
-        items = board.collect(workspace, criteria_path=criteria_path)[0]
         on_board, claimed = {ref(i): i for i in items}, sessions.claimed_elsewhere(workspace, sid, now)
         lapsed, cap = board.lapsed(run, now, criteria_path), board.run_caps(criteria_path)[1]
         lines, waiting = [], 0
@@ -476,16 +485,20 @@ def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA, total=Non
                 "project": project, "number": k, "name": slot_name(project, k, pad(item["id"]), item["phase"]),
                 "run": run["id"], "at": sessions._utc(now).isoformat(), "total": limit}
             lines.append(line(item, k))
-        for key, place in places(record):
-            item = on_board.get(key)
-            launched = key in claimed or listed(agents, place["name"], record["rows"])
-            limit = None if total is None else place["total"]
-            if not launched and not item:
+        mine = places(record)
+        if agents is None and any(key not in claimed for key, _ in mine):
+            raise ValueError("claude agents --json gave no listing")
+        running = {key for key, p in mine if key in claimed or listed(agents, p["name"], record["rows"])}
+        for key, _ in mine:
+            if key not in running and not (key in on_board and pickable(workspace, on_board[key])):
                 del record["places"][key]
-            elif launched or waiting < n and not lapsed and key in reserved(record, now, criteria_path):
+        for key, place in places(record):
+            item, launched = on_board.get(key), key in running
+            limit = None if total is None else place["total"]
+            if launched or waiting < n and not lapsed and key in reserved(record, now, criteria_path):
                 place["total"] = limit
                 lines.append(f"{key} {item['status'] if item else 'closed'} {place['name']}"
-                             + " launched" * bool(launched))
+                             + " launched" * launched)
                 waiting += not launched
             elif waiting < n and not lapsed and not full(record, limit, now, criteria_path) and (
                     item["status"] != "proposed" or starts(run, record, items, now, criteria_path) < cap):
@@ -506,9 +519,10 @@ def plan(workspace, sid, project, n, now=None, criteria_path=CRITERIA, total=Non
 
 def assign(workspace, sid, target, now=None, criteria_path=CRITERIA):
     """The target slot's new line, its item set; None, its item cleared, with no item left."""
+    items = board.collect(workspace, criteria_path=criteria_path)[0]
+
     def edit(record):
         r = row(record, target)
-        items = board.collect(workspace, criteria_path=criteria_path)[0]
         found = picks(workspace, owned(workspace, r["grant"], sid), r["project"], record, items, sid, 1, now,
                       criteria_path)[0]
         r["item"] = ref(found[0]) if found else None

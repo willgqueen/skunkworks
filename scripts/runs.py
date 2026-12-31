@@ -130,15 +130,17 @@ def slot_rows(workspace, strict=False):
 
 
 def find_run(workspace, sid=None, named=None, rows=False, now=None, criteria_path=ROOT / "docs/criteria.md"):
-    """The run a command of session sid acts on, as grants(include_ended=True) gives it. With named, the active run of
-    that id, else the one holding that project. Without, the first of: sid's active run (its slot's or one it owns);
-    the newest ended run it owned or has a slot row of; the only active run. The ended one is returned only for rows
-    (the slot commands); otherwise its slot has no active run, and its former owner goes on to the last.
+    """The run a command of session sid acts on, as grants(include_ended=True) gives it. With named, the active (for
+    rows, the slot commands, also ended) run of that id, else the active one holding that project. Without, the first
+    of: sid's active run (its slot's or one it owns); of the ended runs it owned or has a slot row of, the one that
+    ended last (an unreadable time last, then the newest start); the only active run. The ended one is returned only
+    for rows; otherwise its slot has no active run, and its former owner goes on to the last.
     Raises NoRun, or SeveralRuns naming them."""
     found = grants(workspace, include_ended=True)
     active = [g for g in found if not g["ended"]]
     if named is not None:
-        run = next((g for g in active if g["id"] == named), None) or holding(active, named, now, criteria_path)
+        run = next((g for g in (found if rows else active) if g["id"] == named), None) or \
+            holding(active, named, now, criteria_path)
         if not run:
             raise NoRun(f"no active run for {named!r}")
         return run
@@ -146,9 +148,10 @@ def find_run(workspace, sid=None, named=None, rows=False, now=None, criteria_pat
     mine = [g for g in found if sid and (g["id"] == slot or g["owner"] and g["owner"]["id"] == sid)]
     left = [g for g in mine if not g["ended"]]
     if mine and not left:
+        last = max(mine, key=lambda g: (g["ended"] != "?", g["ended"]))
         if rows:
-            return mine[0]
-        if mine[0]["id"] == slot:
+            return last
+        if last["id"] == slot:
             raise NoRun("no active run")
     left = left or active
     if not left:
@@ -247,18 +250,25 @@ def slot_items(workspace, grant):
         i["scope"] for s in sessions.read(workspace) if s["id"] in mine for i in sessions._items(s)}
 
 
+def startable(workspace, item):
+    """Whether a grant run may start the `proposed` item: it waits on Claude, has no risk area, its dependencies are met
+    and its project still allows autonomy."""
+    return (item["status"] == "proposed" and item["waiting_on"] == "claude" and item.get("risk") == []
+            and bool(item.get("deps_met"))
+            and project_policy(workspace, item["project"], active=[])["autonomy_allowed"])
+
+
 def backlog_next(workspace, grant, items, criteria_path=ROOT / "docs/criteria.md", me=None, now=None):
     """The `proposed` item the grant run starts next (docs/criteria.md#operating-modes), or None while an `active`
-    item in its effective projects waits on Claude, the starts cap is reached, or none is eligible. Its project must
-    still allow autonomy. Items another fresh session claims are left out."""
+    item in its effective projects waits on Claude, the starts cap is reached, or none is startable. Items another
+    fresh session claims are left out."""
     projects = effective(workspace, grant, now, criteria_path)
     mine = [i for i in unclaimed(workspace, items, me, now)
             if i["project"] in projects and i["waiting_on"] == "claude"]
     started = [e for _, _, e in grant["log"]].count("started")
     if any(i["status"] == "active" for i in mine) or started >= run_caps(criteria_path)[1]:
         return None
-    return next((i for i in mine if i["status"] == "proposed" and i.get("risk") == [] and i.get("deps_met")
-                 and project_policy(workspace, i["project"], active=[])["autonomy_allowed"]), None)
+    return next((i for i in mine if startable(workspace, i)), None)
 
 
 def run_stop(workspace, grant, items, now, criteria_path=ROOT / "docs/criteria.md", me=None):

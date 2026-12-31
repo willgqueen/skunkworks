@@ -171,12 +171,14 @@ class RunsAnywhere(unittest.TestCase):
             ("review_status", ["--help"], "usage: review_status.py"),
             ("sandbox", ["--help"], "usage: sandbox.py"),
             ("sessions", ["view"], "Sessions:\n- builder, seen 1h ago\n  - demo/002 (deliver)\n"),
-            ("slots", ["--help"], "usage: slots.py"),
+            ("slots", ["plan", "demo", "1"], "demo/002 active demo-1 · 002 deliver\n"),
             ("statusline", [], "context 12% · supervised\n"),
             ("viewer", ["--help"], "usage: viewer.py"))
         data = json.dumps({"session_id": ME, "context_window": {"used_percentage": 12}})
         with concurrent.futures.ThreadPoolExecutor(5) as pool:
-            results = pool.map(lambda r: repo.run(script(r[0]), *r[1], cwd=cwd, stdin=data, CLAUDE_CODE_SESSION_ID=ME), runs)
+            results = pool.map(lambda r: repo.run(
+                script(r[0]), *r[1], cwd=cwd, stdin=data,
+                CLAUDE_CODE_SESSION_ID="session-other" if r[0] == "slots" else ME), runs)
         for (name, args, expected), (code, out, err) in zip(runs, results):
             with self.subTest(script=name):
                 out = out.split(" [")[0] if args == ["--help"] else out
