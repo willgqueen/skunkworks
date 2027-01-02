@@ -21,7 +21,7 @@ WARNING = "warning: first run log line 2 not counted: - {{time-1h}}: demo/002 pa
 
 
 class Repo:
-    """A temporary checkout: all of scripts/, the fixture's docs, and its workspace with each overlay copied over it.
+    """A temporary checkout: all of scripts/, the fixture's README and docs, and its workspace with each overlay copied over it.
     `{{date-20d}}`, `{{time-2h}}`, `{{utc-90m}}` and `{{target}}` are filled in, in the fixture and in expected output."""
 
     def __init__(self, test, *overlays):
@@ -36,6 +36,7 @@ class Repo:
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "CLAUDE_CONFIG_DIR": str(config),
                     "TZ": f"TST{offset:+d}", **GIT}
         shutil.copytree(ROOT / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(FIXTURE / "README.md", self.root)
         memory = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.root)) / "memory"
         workspace = self.root / "workspace"
         for source, dest in (("docs", self.root / "docs"), ("memory", memory), ("workspace", workspace),
@@ -160,7 +161,7 @@ class RunsAnywhere(unittest.TestCase):
             ("board", ["--policy", "skunkworks"],
              "mode: supervised · gate: manual · merge: manual · standing: no · autonomy allowed: no\n"),
             ("agent_log", ["open", "--scope", "demo/002", "--phase", "define"], "researcher-1 stalled\n"),
-            ("check_docs", [], "7 markdown files checked, 0 problems\n"),
+            ("check_docs", [], "9 markdown files checked, 0 problems\n"),
             ("grant", ["owner"], "other builder\n"),
             ("ledger", [], ledger),
             ("lint_skills", [], "lint: 0 problems\n"),
