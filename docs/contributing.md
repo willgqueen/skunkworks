@@ -8,7 +8,7 @@ These add to [CLAUDE.md's rules](../CLAUDE.md#rules).
 
 1. **Track it.** Every change starts as an item (`/new-item skunkworks <description>`), sized by [criteria.md](criteria.md#size), and goes through its phases and gates.
 2. **Update the docs in the same change.** If you change what something does, update every doc that describes it: [skills.md](skills.md), [agents.md](agents.md), [templates.md](templates.md), [how-to.md](how-to.md), [getting-started.md](getting-started.md), the README, CLAUDE.md. Then run the checks (see [Testing](#testing)).
-3. **Reach `main` through a PR.** `ci-ok / ok`, the `skunkworks/review` status and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
+3. **Reach `main` through a PR.** `ci-ok / ok` and the force-push and deletion blocks apply to everyone; others' PRs need the owner's approval, and the owner merges their own through the admin bypass, deliberately skipping the code-owner review ([branch protection](ci.md#rules)).
 
 ## Adding or changing a skill
 
