@@ -187,6 +187,24 @@ class CheckDocs(unittest.TestCase):
         self.assertEqual(self.index(folder="See [b](b.md).\n"),
                          ["page not in docs/architecture/README.md: docs/architecture/b.md"])
 
+    def test_index_architecture_page_also_listed_directly(self):
+        twice = "page listed more than once in README.md's Where next: docs/architecture/b.md"
+        listing = self.INDEX + "  - [b](docs/architecture/b.md)\n"
+        self.assertEqual(self.index(listing), [f"{twice} (Reference, Rules)"])
+        self.assertEqual(self.index(listing.replace("**Rules:**", "**Lore:**")), [
+            f"{twice} (Reference, Lore)",
+            "page under a kind docs/contributing.md doesn't define: docs/architecture/b.md (Lore)",
+            "page under a kind docs/contributing.md doesn't define: docs/contributing.md (Lore)"])
+
+    def test_index_architecture_folder_under_undefined_kind_reported_once(self):
+        folder = "  - [architecture](docs/architecture/)\n"
+        listing = self.INDEX.replace(folder, "") + "- **Lore**\n" + folder
+        undefined = "page under a kind docs/contributing.md doesn't define: docs/architecture/README.md (Lore)"
+        self.assertEqual(self.index(listing), [undefined])
+        self.assertEqual(self.index(listing + "- **Rules**\n  - [b](docs/architecture/b.md)\n"), [
+            undefined,
+            "page listed more than once in README.md's Where next: docs/architecture/b.md (Lore, Rules)"])
+
     def test_index_link_in_another_entrys_text_is_not_a_listing(self):
         self.assertEqual(self.index(self.INDEX.replace("(docs/a.md)", "(docs/a.md): see [c](docs/contributing.md)")), [])
 

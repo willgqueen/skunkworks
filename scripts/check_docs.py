@@ -141,16 +141,18 @@ def check_index(root=ROOT):
     problems = []
     for path in sorted((root / "docs").rglob("*.md")):
         name = path.relative_to(root).as_posix()
+        under = direct = listed.get(path.resolve(), [])
         if path.parent == arch and path.name != "README.md":
             if path.resolve() not in in_arch:
                 problems.append(f"page not in docs/architecture/README.md: {name}")
-            continue
-        under = listed.get(path.resolve(), [])
+            if not direct:
+                continue
+            under = listed.get((arch / "README.md").resolve(), []) + direct
         if not under:
             problems.append(f"page not in README.md's Where next: {name}")
         elif len(under) > 1:
             problems.append(f"page listed more than once in README.md's Where next: {name} ({', '.join(under)})")
-        problems += [f"page under a kind docs/contributing.md doesn't define: {name} ({k})" for k in under if k not in kinds]
+        problems += [f"page under a kind docs/contributing.md doesn't define: {name} ({k})" for k in direct if k not in kinds]
     return problems
 
 
