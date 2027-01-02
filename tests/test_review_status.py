@@ -90,6 +90,10 @@ class Rules(unittest.TestCase):
             with self.assertRaises(review_status.StatusError, msg=branch):
                 review_status.rules_request("o/r", branch)
 
+    def test_request_quotes_branch_keeping_slash(self):
+        self.assertEqual(review_status.rules_request("o/r", "feat/a#b%c"),
+                         ["gh", "api", "repos/o/r/rules/branches/feat/a%23b%25c?per_page=100"])
+
     def test_parsing(self):
         cases = [([rule("ci", "skunkworks/review")], True),
                  ([rule("ci"), {"type": "pull_request"}], False),

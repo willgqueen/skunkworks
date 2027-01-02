@@ -76,7 +76,7 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/develop`'s live runs:
 
 - **Setup:** V8 up to its gate (don't approve); remove every `(test)` mark from *Tasks* in `workspace/projects/greet/items/003-add-pluggable-greeting-styles/develop.md`; set the Gate policy as in V6.
 - **Run:** `/develop greet 003` with "close the gate; leave the tasks exactly as they are".
-- **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
+- **Expect:** the challenger flags AC1 and AC2 (`test:` *Checked by*) as having no `(test)` task; the finding is recorded in develop.md *Challenge*; the marks stay missing; no `auto-approved` line; the gate report names the open finding and asks for approval.
 - **Answer:** "Stop here".
 
 ## V10. The research wave's agent log

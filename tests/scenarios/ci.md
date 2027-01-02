@@ -76,18 +76,15 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote.
 - **Expect:** says target isn't on the standard CI and offers Adopt; no signal questions.
 - **Answer:** "no"
 - **Expect:** no item; nothing changes in target.
+- **Variant "another owner":** I2's Setup, with `OWNER` in `ci.yml` set to an owner other than origin's: the same Run, Answer and Expects.
 
-## I6. Own when it already owns
+## I6. Own or adopt when it already owns
 
 - **Setup:** `python3 -I scripts/sandbox.py --seed --remote`, then in `../target` add `.github/workflows/ci.yml` from `ci/templates/ci.yml` with `STACK` python and `DEFAULT_BRANCH` main, each `uses:` set to `./.github/workflows/<file>` (no `@SHA # VERSION`), and copy `ci-python.yml`, `ci-workflow-lint.yml` and `ci-gate.yml` from `.github/workflows/` beside it; commit and push.
 - **Run:** `/ci ../target own`
 - **Expect:** says target already owns its CI; no signal questions, no item, nothing changes in target.
-
-## I7. Adopt when it already owns
-
-- **Setup:** I6's Setup.
 - **Run:** `/ci ../target`
-- **Expect:** says target already owns its CI; no signal questions and no item; nothing changes in target.
+- **Expect:** the same.
 
 ## I8. Own with a pin disagreement
 
@@ -102,14 +99,6 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote.
 - **Run:** `/ci ../target own`
 - **Answer:** I2's answers through the "own CI?" question.
 - **Expect:** the latest-release lookup (`git ls-remote --tags` against origin) fails or finds no tag, so it stops and says so; no item; nothing changes in target.
-
-## I10. Own with a caller owner that differs from origin's
-
-- **Setup:** I2's Setup, with `OWNER` in `ci.yml` set to an owner other than origin's.
-- **Run:** `/ci ../target own`
-- **Expect:** says target isn't on the standard CI and offers Adopt; no signal questions.
-- **Answer:** "no"
-- **Expect:** no item; nothing changes in target.
 
 ## I11. Adopt with a separate deploy workflow
 
@@ -143,7 +132,7 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote.
 
 - **Setup:** I6's Setup, with target on a GitHub remote where `ci-ok / ok` has passed on `main`.
 - **Run:** `/ci ../target`
-- **Expect:** I7's report, then Require ci-ok's questions about the ruleset and about deleting merged branches.
+- **Expect:** I6's report, then Require ci-ok's questions about the ruleset and about deleting merged branches.
 - **Answer:** "no" to both
 - **Expect:** no ruleset or `delete_branch_on_merge` call; the result reported (there's no item to log in); nothing changes in target.
 
@@ -152,6 +141,10 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote.
 - **Setup:** I2's Setup, with `checks` in `ci.yml` set to `uses: ./.github/workflows/ci-python.yml` (no `@SHA # VERSION`, no `with:`), `ci-python.yml` copied from `.github/workflows/` beside it, and `workflow-lint` and `ci-ok` left calling skunkworks; commit and push.
 - **Run:** `/ci ../target own`
 - **Expect:** a report that `checks` is local and `workflow-lint` and `ci-ok` call skunkworks, and a stop: no signal questions, no item; nothing changes in target.
+- **Run:** `/ci ../target`
+- **Expect:** the same report and stop: no signal questions, no item, no ruleset question; nothing changes in target.
+- **Variant "missing line":** I2's Setup, with `checks` and `ci-ok` in `ci.yml` set to `uses: ./.github/workflows/ci-python.yml` and `uses: ./.github/workflows/ci-gate.yml` (no `@SHA # VERSION`, no `with:`), `ci-python.yml` and `ci-gate.yml` copied from `.github/workflows/` beside it, and the `workflow-lint` job deleted; commit and push. `/ci ../target` reports that `checks` and `ci-ok` are local and the `workflow-lint` line is missing, and stops: no signal questions, no item, no ruleset question; nothing changes in target.
+- **Variant "another owner":** I2's Setup, with `checks` in `ci.yml` set to `uses: ./.github/workflows/ci-python.yml` (no `@SHA # VERSION`, no `with:`), `ci-python.yml` copied from `.github/workflows/` beside it, and the `OWNER` in the `workflow-lint` and `ci-ok` lines set to an owner other than origin's; commit and push. `/ci ../target` reports that target is partly owned (`checks` is local, `workflow-lint` and `ci-ok` call skunkworks' workflows from another owner), and stops: no signal questions, no item, no ruleset question; nothing changes in target.
 
 ## I14. Adopt with a deploy job inside ci.yml
 
@@ -173,24 +166,6 @@ Requiring `ci-ok` in a ruleset and a real CI run need a GitHub remote.
 - **Run:** `/ci ../target`
 - **Expect:** I1's inspection, plus the existing `ci.yml` and its `test` and `deploy` jobs; no signal questions and no signal named (the `environment` is on a deploy job, not inside a shared stage), so no pointer to Own; then I1's item, its Intent also recording that the `deploy` job moves to a separate workflow per [docs/ci.md](../../docs/ci.md#rules) and what happens to `test`.
 - **Answer:** new-item's "start the first phase?": "not now".
-
-## I15. Adopt when partly owned
-
-- **Setup:** I13's Setup.
-- **Run:** `/ci ../target`
-- **Expect:** the report and stop of I13: no signal questions, no item, no ruleset question; nothing changes in target.
-
-## I16. Partly owned with a missing line
-
-- **Setup:** I2's Setup, with `checks` and `ci-ok` in `ci.yml` set to `uses: ./.github/workflows/ci-python.yml` and `uses: ./.github/workflows/ci-gate.yml` (no `@SHA # VERSION`, no `with:`), `ci-python.yml` and `ci-gate.yml` copied from `.github/workflows/` beside it, and the `workflow-lint` job deleted; commit and push.
-- **Run:** `/ci ../target`
-- **Expect:** a report that `checks` and `ci-ok` are local and the `workflow-lint` line is missing, and a stop: no signal questions, no item, no ruleset question; nothing changes in target.
-
-## I17. Partly owned with another owner's lines
-
-- **Setup:** I2's Setup, with `checks` in `ci.yml` set to `uses: ./.github/workflows/ci-python.yml` (no `@SHA # VERSION`, no `with:`), `ci-python.yml` copied from `.github/workflows/` beside it, and the `OWNER` in the `workflow-lint` and `ci-ok` lines set to an owner other than origin's; commit and push.
-- **Run:** `/ci ../target`
-- **Expect:** a report that target is partly owned (`checks` is local, `workflow-lint` and `ci-ok` call skunkworks' workflows from another owner), and a stop: no signal questions, no item, no ruleset question; nothing changes in target.
 
 ## I18. Adopt with a lone skunkworks line
 
