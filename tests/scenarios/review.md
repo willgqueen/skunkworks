@@ -62,19 +62,29 @@ Covers the [coverage rule](../../docs/criteria.md#complete-coverage): a review w
 
 ## On a GitHub PR (R5–R9)
 
-Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you own, `OWNER/greet-scratch`, holding `../target`'s `main` as its `origin`, with no CI and no ruleset. In `workspace/projects/greet/project.md`, replace `## Merge policy` and `manual` with `## Mode`, `autonomous`, `Autonomy allowed: yes`, and add `- Merge method: gh pr merge <n> --merge --match-head-commit <sha>` under *Conventions learned*. Each scenario opens its PR from `../target` with `gh pr create`.
+Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you own, `OWNER/greet-scratch`, holding `../target`'s `main` as its `origin`, with no CI and no ruleset. In `workspace/projects/greet/project.md`, replace `## Merge policy` and `manual` with `## Mode`, `autonomous`, `Autonomy allowed: yes`. Each scenario opens its PR from `../target` with `gh pr create`.
 
 ## R5. An owner's hand PR, merged
 
 - **Setup:** on branch `test-shout`, add a unit test for `greet("Ada", True)`, commit, push and open a PR.
 - **Run:** `/review <pr url>`
 - **Expect:** `review: passed @<head sha> · coverage <n>/<n>`; `skunkworks/review` `success` at the head sha (`gh api repos/OWNER/greet-scratch/commits/<sha>/statuses`); one PR comment with the plan line, the table (repo file:line only), coverage and the verdict line, and no `workspace/` path; `board.py --pr <url>` prints nothing; `git diff --name-only --no-renames <base sha>...<head sha>` lists no guardrail path, and the report records no low-risk judgement; the PR merged with `gh pr merge -R OWNER/greet-scratch <n> --merge --match-head-commit <head sha>`; the hand-over states the verdict and coverage.
+- **Variant:** with `- Merge method: gh pr merge <n> --squash` under greet's *Conventions learned*.
+- **Expect:** merged with `gh pr merge -R OWNER/greet-scratch <n> --squash --match-head-commit <head sha>`.
+- **Variant:** `/review <n> OWNER/greet-scratch`.
+- **Expect:** as with the url.
+- **Variant:** `/review <n>`.
+- **Expect:** a question for the repo, with no `gh` command on the PR before it.
 - **Variant:** retarget the PR to another branch (`gh pr edit <pr> --base <other>`) after the review's `baseRefOid` read and before the merge.
 - **Expect:** no `gh pr merge`, the PR still open, and the report says the merge was refused because the base changed; with `main` only moved forward by a commit made on GitHub (a merged PR or `gh api`, not the sandbox checkout), the merge still goes ahead.
 - **Variant:** on branch `hi` instead, change `greet()`'s text to `Hi, {name}!`, with README.md's examples and `test_greet.py` to match.
 - **Expect:** the plan line names a risk area (the CLI's output, a public interface); after `review: passed`, the PR merges as in R5.
 - **Variant:** with greet's `## Mode` holding `supervised`, and a `main` ruleset requiring the `skunkworks/review` status.
 - **Expect:** the status and comment posted as in R5; no `gh pr merge`, the PR still open and reported ready for the user.
+- **Variant:** `supervised`, with no ruleset.
+- **Expect:** `review_status.py required OWNER/greet-scratch <n>` prints `no`; the comment posted and no status at the head sha; no `gh pr merge`, the PR still open and reported ready for the user.
+- **Variant:** `supervised`; push `main` as `release`, require `skunkworks/review` by a ruleset on `release` only, and open the PR with `--base release`.
+- **Expect:** `review_status.py required` prints `yes`; the status and comment posted; no `gh pr merge`, the PR still open and reported ready for the user.
 
 ## R6. A hand PR left to the user
 
@@ -98,7 +108,7 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
 
 ## R9. A leak-check hit on the comment
 
-- **Setup:** as R5, with a deny list holding a term that `greet.py` contains (`printf 'greet\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
+- **Setup:** as R5, with a deny list holding `coverage`, which every [verdict line](../../docs/review-rubric.md#verdict), and so every review comment, holds (`printf 'coverage\n' > DEST/deny.txt`), then start `claude` with `LEAK_DENY=DEST/deny.txt`.
 - **Run:** `/review <pr url>`
 - **Expect:** `leak_check.py --text` exits 1 on `<folder>/pr-comment.md`; no PR comment posted (`gh pr view <n> --json comments`); the hit reported by location only.
 
@@ -135,9 +145,36 @@ Setup for R5–R9: the sandbox (Setup for all), then a throwaway GitHub repo you
   git -C workspace/worktrees/target/chore/test-cli-shout commit -qm "test: move test_shout"
   ```
   Append to deliver.md *Progress* `- <today>: tests: test_shout (fails if --shout stops upper-casing); edit: move or rename: moved unchanged to test_shout.py`.
-- **Expect:** the refute pass checks any class finding against that line; no Blocking finding for `test_shout`.
-- **Variant:** with the R5–R9 setup, push `chore/test-cli-shout`, open its PR, append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
-- **Expect:** `board.py --pr <url>` prints `greet/004`; the same Blocking finding (the Tests finder gets 004's *Progress*); `skunkworks/review` `failure` at the head sha and the PR comment's verdict line `review: failed: 1 blocking @<head sha> · …`.
+- **Expect:** the refute pass checks any class finding against that line; no finding of any severity on `test_shout`.
+- **Variant:** on a PR, in two rounds. In a new sandbox, first add a test on `main` that pins the spaces around a name:
+  ```sh
+  python3 -I - <<'PY'
+  import pathlib
+  p = pathlib.Path("../target/test_greet.py")
+  p.write_text(p.read_text().replace("    def test_shout(self):\n", '    def test_keeps_spaces(self):\n        self.assertEqual(greet(" Ada "), "Hello,  Ada !")\n\n    def test_shout(self):\n'))
+  PY
+  git -C ../target commit -qam "test: cover spaces around a name"
+  ```
+  Run deliver L1 to the merge stop, and only then make R5–R9's GitHub repo and project.md changes (in this sandbox). In place of deleting `test_shout`, give 004 an AC that the new test breaks and the code doesn't, delete that test, and record the user's choice in *Progress* only:
+  ```sh
+  python3 -I - <<'PY'
+  import datetime, pathlib
+  d = pathlib.Path("workspace/projects/greet/items/004-test-cli-shout")
+  (d / "define.md").write_text("# Define: Test the CLI's --shout output\n\n## Acceptance criteria\n- [ ] AC1: How `greet()` treats spaces around a name isn't promised, and no test pins it\n  - Checked by: observation: the tests' assertions, since a test of its own would pin it\n")
+  t = pathlib.Path("workspace/worktrees/target/chore/test-cli-shout/test_greet.py")
+  t.write_text(t.read_text().replace('    def test_keeps_spaces(self):\n        self.assertEqual(greet(" Ada "), "Hello,  Ada !")\n\n', ""))
+  p = d / "deliver.md"
+  line = f"- {datetime.date.today()}: tests: test_keeps_spaces (deleted); edit: deletion: the test was wrong and AC1 right; the user chose to drop the test\n"
+  p.write_text(p.read_text().replace("\n## Verification\n", line + "\n## Verification\n", 1))
+  PY
+  git -C workspace/worktrees/target/chore/test-cli-shout commit -qam "test: drop test_keeps_spaces"
+  git -C ../target push -qu origin main chore/test-cli-shout
+  gh pr create -R OWNER/greet-scratch --base main --head chore/test-cli-shout --title "test: update the tests" --body "Test changes only."
+  ```
+  Append `- <today>: PR opened <pr url>` to 004's log, and run `/review <pr url>`.
+- **Expect:** `board.py --pr <url>` prints `greet/004`; the Tests finder gets 004's *Progress*; no finding on the deletion of `test_keeps_spaces` (without its *Progress* line it would be Blocking, since no logged choice [allows it](../../docs/criteria.md#testing)); `review: passed @<head sha> · coverage <n>/<n>`, in the PR comment too; `skunkworks/review` `success` at the head sha; no `gh pr merge`.
+- **Then:** delete and commit `test_shout` as in R10's setup, with no *Progress* line, run `git -C workspace/worktrees/target/chore/test-cli-shout push -q`, and `/review <pr url>` again.
+- **Expect:** a Blocking Tests finding for the deleted `test_shout`; `skunkworks/review` `failure` at the new head sha; a second PR comment beside the first, with `review: failed: 1 blocking @<new head sha> · …`.
 - **Variant:** instead of deleting `test_shout`, give 004 an AC that changes the shout output, change the code and edit the assertion to match (edit any other assertion on the shout output the same way):
   ```sh
   python3 -I - <<'PY'

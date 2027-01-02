@@ -128,19 +128,25 @@ class VersionNotice(unittest.TestCase):
         self.doc = pathlib.Path(tmp.name) / "agents.md"
         self.doc.write_text("# Agents\n\n" + self.TESTED)
 
-    def notice(self, stdout="2.1.341 (Claude Code)\n", code=0, error=None):
+    def notice(self, stdout="2.1.341 (Claude Code)\n", code=0, error=None, default_doc=False):
         def run(cmd, **kw):
             self.assertEqual(cmd, ["claude", "--version"])
             self.assertEqual(kw["timeout"], session_check.TIMEOUT)
             if error:
                 raise error
             return subprocess.CompletedProcess(cmd, code, stdout=stdout)
+        if default_doc:
+            return session_check.version_notice(run=run)
         return session_check.version_notice(self.doc, run)
 
     def test_differs(self):
         self.assertEqual(self.notice("2.1.400 (Claude Code)\n"),
                          "Claude Code 2.1.400 differs from 2.1.341, the version the agent-launch deny was tested on; "
                          "re-test it (docs/agents.md).")
+
+    def test_default_doc_has_the_tested_version(self):
+        self.assertRegex(self.notice("0.0.0 (Claude Code)\n", default_doc=True) or "",
+                         r"^Claude Code 0\.0\.0 differs from \S+, the version the agent-launch deny was tested on; ")
 
     def test_matches(self):
         self.assertIsNone(self.notice())

@@ -113,7 +113,7 @@ Any error gives no output (fails open).
 
 Deny tested interactively: 2026-12-29, Claude Code 2.1.358, a slipped launch denied once, relaunch with `model: opus` started.
 
-To re-test when the installed version changes, run [deliver scenario L23](../tests/scenarios/deliver.md) and [integrate scenario G4](../tests/scenarios/integrate.md), each in its own sandbox, and replace the line above, keeping its format; if a deny doesn't hold, open an item.
+To re-test when the installed version changes, run [deliver scenario L23](../tests/scenarios/deliver.md) and [integrate scenario G4](../tests/scenarios/integrate.md), each in its own sandbox, slipping a launch in every launch mode the build offers (for example foreground and background), and replace the line above, keeping its format; if a deny doesn't hold, open an item.
 
 ## Untrusted content
 
