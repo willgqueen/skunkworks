@@ -6,9 +6,9 @@ The single source for every condition skills and the process branch on.
 
 ## Building blocks
 
-- **Public interface:** anything used outside the module or repo that changes it: HTTP/RPC endpoints, CLI commands, flags and output, a library's exported API, config and env var formats, DB schema, event and message formats, on-disk file formats. Internal functions don't.
+- **Public interface:** anything used outside the module or repo that changes it: HTTP/RPC endpoints, CLI commands, flags and output, a library's exported API, DB schema, and config, env var, event, message and on-disk file formats; never internal functions.
 - **Risk area:** stored data (schema, migrations, data backfills), auth, permissions and secrets, payments or money, deletion of user data, deploy and infra config, public interfaces.
-- **Item risk:** item.md's `risk:` is `none` or a list of risk areas; missing or blank means `none` on an S item, a risk area on M or L.
+- **Item risk:** item.md's `risk:`, `none` or a list of risk areas; missing or blank means `none` on S, a risk area on M or L.
 - **Generated files** (only scripts write them): `CHANGELOG.md`.
 - **Hard to reverse:** undoing it takes more than a revert: written or migrated data, a published interface others depend on, external side effects (a deploy, release, sent messages), or a choice other code builds on (framework, datastore, core abstraction).
 - **Host change:** installing, upgrading or removing software, interpreters or packages outside a repo's worktree, or changing system or user configuration (shell profiles, global git config, system settings, local config).
@@ -17,19 +17,19 @@ The single source for every condition skills and the process branch on.
   - It needs the user's explicit approval; deliver's per-item authorization covers none but a local-config item's listed local-config changes. That approval, and one for any unlisted change (even a fix), is asked at once, never parked or standing.
 - **Local config:** exactly the skunkworks checkout's gitignored `.claude/settings.local.json`, `~/.claude/skunkworks/`, `~/.claude/agents/`, `~/.claude/settings*.json`, and `~/.claude.json` changed only through `claude mcp`. Never Claude's own state or a credential file: `.env*`, a token or key file, any local-config file or `claude mcp` server entry holding an `env` or header value or text `scripts/ledger.py` refuses as secret.
 - **Local-config item:** a feature or task whose item.md says `repos: []` (not a missing key). Rules here read its applied changes as commits, their change id as a sha.
-- **Boring technology first:** a language, datastore, framework or runtime not already in the project's stack (project.md *Stack*) spends one of about three innovation tokens per project *(provisional)*, justified by the product's differentiator and recorded in the decision ([guide](architecture/language-and-framework-selection.md#boring-technology)).
+- **Boring technology first:** a language, datastore, framework or runtime not in the project's stack (project.md *Stack*) spends one of about three innovation tokens per project *(provisional)*, justified by the product's differentiator and recorded in the decision.
 - **On the standard CI:** the CI caller's three `uses:` lines (stack, `ci-workflow-lint.yml`, `ci-gate.yml`) call skunkworks' workflows from the owner of skunkworks' `origin`.
-- **Owns its CI:** all three `uses:` lines call local `./.github/workflows/` files.
+- **Owns its CI:** all three call local `./.github/workflows/` files.
 - **Partly owned:** a caller with a local `./.github/workflows/` `uses:` line that doesn't own its CI: other lines call skunkworks' workflows (any owner), or a standard line is missing.
-- **CI ownership:** a repo should [own its CI](ci.md#owning-your-ci) when any of these holds:
-  - something that must run in the shared workflows' lint, test or audit stage needs secrets or an `environment` they can't receive; a separate caller job (such as `integration.yml`'s) and deploy and release stages don't count
-  - it overrides over half of its stack's [stage commands](ci.md#shared-workflows) *(provisional)*; setting one to empty counts, unless its default is already empty
+- **CI ownership:** a repo should own its CI when any of these holds:
+  - something that must run in the shared workflows' lint, test or audit stage needs secrets or an `environment` they can't receive; a separate caller job and deploy and release stages don't count
+  - it overrides over half of its stack's [stage commands](ci.md#shared-workflows) *(provisional)*; setting one to empty counts, unless its default is empty
   - it has its own maintainers who change CI on their own schedule: CODEOWNERS covers `.github/`
 
   Never automatic: `/ci` recommends it; the user approves per repo, even with no signal.
-- **Sensitive content:** never allowed in commit messages, PR text, branch names or code comments in a target repo:
+- **Sensitive content:** never in commit messages, PR text, branch names or code comments in a target repo:
   - secrets: keys, tokens, passwords, connection strings
-  - personal data about anyone other than the author's own attribution
+  - personal data, except the author's own attribution
   - local machine details: absolute home paths, hostnames
   - internal URLs
   - in skunkworks: client-specific names on the [private deny list](integrations.md#local-overlays)
@@ -41,23 +41,21 @@ The single source for every condition skills and the process branch on.
 Check for L first, then S. Anything else is M.
 
 - **L** if *any* of these hold:
-  - acceptance criteria can't be written yet (the problem is unclear)
-  - there are ≥2 workable approaches with real trade-offs
+  - acceptance criteria can't be written yet
+  - ≥2 workable approaches have real trade-offs
   - it spans ≥2 repos, or ≥2 modules and changes a shared contract between them; uniform mechanical edits and docs-only changes don't count (skills and agents are code, not docs)
   - it touches a risk area
   - it needs a new dependency, service or infrastructure
   - likely more than ~6 planned tasks (not review-fix tasks) *(provisional)*
-- **S** if *all* of these hold:
+- **S** if no L condition and *all* of these hold:
   - the files can be named: ≤6 files in one module, or any number for a uniform mechanical edit *(provisional)*
   - the change fits in one sentence
-  - no new dependencies
-  - no risk area
   - one commit
 - An initiative is always L.
 
 **Too thin to size:** you can't say what changes or roughly where. Ask one question; never guess.
 
-**Re-size trigger:** at any phase, an L condition appears on an S or M item, no L condition still holds for an L item, or all S conditions hold for an M item. Recommend re-sizing; re-size only with the user's agreement, and log it ([vocabulary](workspace.md#log-vocabulary)).
+**Re-size trigger:** at any phase, an S or M item meets an L condition, an L item no longer meets any, or an M item meets every S condition. Recommend re-sizing; do it only with the user's agreement, and log it ([vocabulary](workspace.md#log-vocabulary)).
 
 ## Splitting
 
@@ -72,24 +70,14 @@ Check for L first, then S. Anything else is M.
   - no demoable state until the end
   - an unresolved unknown (split off an investigation)
   - parts that could be built in parallel
-- **Seams**, in order of preference:
-  1. user-visible workflow paths
-  2. interfaces or platforms
-  3. data variations
-  4. rules that can be deferred
-  5. a skeleton, then flesh
-  6. unknowns, as an investigation first
-  7. replaceable pieces of an existing system
+- **How to split** (seams in order of preference, order, depth): [split](../.claude/skills/split/SKILL.md#2-propose).
 - **Never split** by layer (DB, API, UI) or activity (design, build, test).
 - **A good increment** is observable, leaves the system working, is testable alone and depends on little.
-- **Order:** a thin end-to-end skeleton first where needed, then the riskiest parts. Record a dependency in `depends_on` only if a re-cut can't remove it.
-- **Depth:** detail children only as far as the idea's specificity allows; later slices can stay `proposed` with just an Intent.
+- **Dependencies:** record one in `depends_on` only if a re-cut can't remove it.
 
 ## Kind
 
-Kind is the type of work, regardless of size.
-
-- **investigation:** what's delivered is a written answer, not code.
+- **investigation:** delivers a written answer, not code.
 - **initiative:** needs ≥2 items that could each ship on their own.
 - **task:** no new intended behavior: a bug fix that restores intended behavior, a chore, a refactor, a dependency bump.
 - **feature:** new or changed intended behavior.
@@ -98,9 +86,9 @@ Kind is the type of work, regardless of size.
 
 - **Significant decision** (ask per [Gaps](#gaps), unless the [operating mode](#operating-modes) says otherwise) if *any* of these hold:
   - it's hard to reverse
-  - it touches a public interface or risk area
+  - it touches a risk area
   - ≥2 workable options exist and the choice changes other tasks or what the user sees
-  - it brings in a dependency, pattern or abstraction the repo doesn't already use
+  - it brings in a dependency, pattern or abstraction new to the repo
 - **Minor decision** (decide and record): follows a repo pattern, stays in one task, is cheap to change later.
 - **Architectural decision:** a significant decision that changes the stack (language, framework, runtime), a datastore, a service boundary or infrastructure. It goes through `/architect`.
 - If unclear, treat it as significant.
@@ -114,7 +102,7 @@ Kind is the type of work, regardless of size.
 
 Every question to the user, approvals and offers included, goes through the prompt, at most four at a time; one question covers one ask. A decision or gap offers 2–3 options with trade-offs, the recommended first, marked *(Recommended)*. Each question states, where they apply:
 - the ask it belongs to
-- each domain term or code in plain words; none, such as a ticket id or "gray band", stands alone
+- each domain term or code in plain words; none, such as a ticket id, stands alone
 - what the system does today
 - each option's concrete consequence (for an approval: what is approved, and what a yes or no leads to)
 - the evidence, apart from the recommendation
@@ -122,7 +110,7 @@ Every question to the user, approvals and offers included, goes through the prom
 
 ### Answers
 
-Every answer, wherever recorded or applied, is kept as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a [question](#questions). An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
+Every answer, wherever recorded or applied, is kept as the user gave it. Narrowing, widening, reinterpreting or applying it beyond what it covered is first asked back as a question. An answer that seems to rest on a misunderstanding is re-asked with context, never silently corrected.
 
 ## Work units
 
@@ -131,7 +119,7 @@ Every answer, wherever recorded or applied, is kept as the user gave it. Narrowi
 
 ## Phase state
 
-- **Phase approved:** `item.md`'s log has a `<phase> approved`, `<phase> waived: <reason>` or `<phase> auto-approved: <reason>` line with no later `<phase> reopened`. Only the user approves or waives, except [auto-approval](#gate-policy).
+- **Phase approved:** `item.md`'s log has a `<phase> approved`, `<phase> waived` or `<phase> auto-approved` line with no later `<phase> reopened`. Only the user approves or waives, except [auto-approval](#gate-policy).
 - **Waived:** the user skipped a phase's gate; its doc may stay unwritten. `deliver authorized` can never be waived, except by standing authorization.
 - **Phase drafted:** the log has a `<phase> drafted` line; a doc of only template text isn't drafted.
 - **Revision:** running a phase skill on a drafted phase; if approved, log `- <date>: <phase> reopened` first.
@@ -139,13 +127,10 @@ Every answer, wherever recorded or applied, is kept as the user gave it. Narrowi
 
 ## Gate policy
 
-`manual` or `auto`, set by the project's [operating mode](#operating-modes).
-
-- **Auto-approval:** under `auto`, a planning gate (discover, define, develop) passes when the [challenger](agents.md#roster) reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*, then the user decides.
+- **Auto-approval:** under `auto` ([operating modes](#operating-modes)), a planning gate (discover, define, develop) passes when the challenger reports `pass` against the [rubric](challenge-rubric.md) and no needs-user condition holds. Findings are fixed and re-challenged up to **2** times *(provisional)*, then the user decides.
 - **Needs the user**, even under `auto`: anything [hard to reverse](#building-blocks), a risk area, a host change, sensitive content, raising a size cap, an [architectural decision](#decisions), or a question only the user can answer (priorities, a scope change beyond the item's Intent or approved spec, facts Claude can't find). Everything else, including significant decisions, gaps and open questions in that scope, takes the recommendation, recorded in *Auto-decided*.
-- **Low-risk item:** no risk area and no host change.
-- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a low-risk item, covering commits, push, PR, review (with its status and PR comment) and fix re-pushes.
-  - **Lapse:** re-checked before each push; no longer low-risk, it lapses: log `waiting on you: standing authorization lapsed: <why>; approve <actions>`; push waits for normal approval.
+- **Standing authorization:** under `auto`, deliver may log `deliver authorized: standing (<actions>)` for a **low-risk item** (no risk area, no host change), covering commits, push, PR, review (with its status and PR comment) and fix re-pushes.
+  - **Lapse:** re-checked before each push; no longer low-risk, it lapses, and push waits for normal approval.
 
 ## Operating modes
 
@@ -153,12 +138,12 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 
 `supervised` sets the gate and merge policies to `manual`, `autonomous` both to `auto`.
 
-- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised. With a missing or invalid mode, a project with either old section is `custom` (it follows them as switches, a missing one reading as `manual`), else supervised. An invalid value, and autonomous not allowed, are board problems.
+- **Precedence:** a valid `## Mode` wins over the old *Gate policy* and *Merge policy* sections. `autonomous` without `Autonomy allowed: yes` counts as supervised and, like an invalid value, is a board problem. With no valid mode, a project with either old section is `custom` (they set its policies, a missing one `manual`), else supervised.
 
 | Action | supervised | autonomous, or a grant |
 |---|---|---|
 | planning gate | stop and ask | challenge; auto-approve, or park on a [needs-user](#gate-policy) condition |
-| scope question or significant decision in scope | ask | proceed and record (*Auto-decided*) |
+| scope question or significant decision in scope | ask | proceed and record |
 | needs-user question | ask | park |
 | outward action (commit, push, PR) | per-item approval | standing authorization for low-risk items, else park |
 | merge | user | [merge rule](#merge-rule), else user |
@@ -166,15 +151,15 @@ project.md's `## Mode` holds `supervised` or `autonomous`, plus `Autonomy allowe
 | between items | stop | stop; carry on only under a grant |
 
 - **Park:** log `waiting on you: <question>` with its framing or where it is ([how](process.md#park-or-ask)), don't ask.
-- **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line; with several active, only the newest applies and the board reports a problem. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
+- **Grant:** the user's words asking Claude to keep working or skip approvals, for projects with `Autonomy allowed: yes` only. It's active until it has an `ended:` line. Several can be active, each for its own projects. In one that two hold, a board problem, the newest not lapsed sets the policy and starts new work; the older's slots there finish. Past its T limit (*Run limits*) or with an unreadable or future start, it lapses, a board problem until ended.
   - It waives planning gates when the user's words ask to skip approvals: a gate passes without a challenge, needs-user questions still park.
-  - Run log events: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).
-  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude in the grant's projects, in board order. With none left, it starts the first `proposed` one with [risk](#building-blocks) `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*), listing the rest at the run's stop. It skips an item another [fresh](#context) session claims.
+  - [Run log events](workspace.md#run-log-events).
+  - **Carry-on:** when an item closes or waits on the user or on items, hq moves to the next `active` item waiting on Claude in the projects its grant applies to, in board order. With none left, it starts the first `proposed` one with risk `none` and every `depends_on` item done or dropped, up to the starts cap (*Run limits*). It skips an item another [fresh](#context) session claims.
 - **Run limits:** a grant run's progress entries are `advanced`, `closed`, `blocked` and `failed`. It stops when no `active` item in its projects waits on Claude and *Carry-on* can start none, its last **3** progress entries are all `blocked` or `failed` (K), **3** `parked` entries have come since its last `advanced` or `closed` (park breaker) with no slots at work, **15** distinct items have progress entries (N), **12** hours have passed since its start (T) *(provisional)*, a restart notice is due at its next item (`restart`), or it has lapsed (*Grant*). It starts at most **5** backlog items (starts cap) *(provisional)*.
 
 ## Definitions of done
 
-An item is done when the rule for its **kind** is met, finished the way its **repo setup** requires.
+An item is done when its kind's rule is met, finished as its repo setup requires.
 
 ### By kind
 
@@ -190,12 +175,9 @@ An item is done when the rule for its **kind** is met, finished the way its **re
 
 ### By repo setup
 
-| Setup | Finish |
-|---|---|
-| Remote + CI | Push, open PR, review, CI green, merge per the [merge rule](#merge-rule) |
-| Remote, no CI | Push, open PR, review, local checks green, merge per the merge rule |
-| Local only | No push or PR; review the branch diff, local checks green, merge locally per the merge rule |
-
+- **Remote + CI:** push, open PR, review, CI green, merge per the [merge rule](#merge-rule).
+- **Remote, no CI:** the same, with local checks green instead of CI.
+- **Local only:** no push or PR; review the branch diff, local checks green, merge locally per the merge rule.
 - **CI green:** every required check on the PR passes, and, in a repo whose `ci-ok` job calls `ci-gate.yml` (local or skunkworks'), `ci-ok / ok` passes even if no ruleset requires it.
 - **Local checks:** project.md's *Commands* test, lint and build commands, if any.
 
@@ -211,7 +193,7 @@ Also:
 - **Guardrail paths:** `.github/`, `.claude/hooks/`, `.claude/settings*.json`, `renovate.json`.
 - **Review status:** on a PR, where the merge policy is `auto` or the ruleset requires it, merging needs `skunkworks/review` `success` at the head.
 - **Owner's hand PRs:** `/review <pr>` may merge a PR by the repo owner that no item delivers when the review passed at the head, CI is green, the merge policy is `auto` and the diff changes no guardrail path. Never anyone else's (Renovate, outsiders).
-- **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`, else a merge commit: `gh pr merge <n> --merge`. A PR merge runs with `-R <owner/repo>` (or the PR url) and `--match-head-commit <reviewed head sha>`, after a base check: `gh pr view -R <owner/repo> <n> --json baseRefName,baseRefOid` must show the reviewed `baseRefName` (an item's: the default branch), and after `git fetch origin <baseRefOid>`, `git merge-base <baseRefOid> <reviewed head sha>` must be the reviewed diff's base (an item's: the Plan's base sha); a main that only moved forward passes. A refused merge (retargeted base, missing or stale status, pending or failing required check, moved head) is reported, never retried with other flags.
+- **Method:** the command in project.md's *Conventions learned* line `- Merge method: <command>`, else `gh pr merge <n> --merge`. A PR merge is pinned to the reviewed head, after a base check ([how](process.md#merge-a-pr)): the PR's `baseRefName` must be the reviewed one (an item's: the default branch), and its merge base with that head the reviewed diff's base; a main that only moved forward passes. A merge the check or GitHub refuses is reported, never retried with other flags.
 - **Every PR Claude opens** gets a full `/review` at its head before it's reported ready or merged, and after every later push.
 
 ### Deferring a check
@@ -227,9 +209,9 @@ Also:
 - **Stale memory:** a `project`-type memory file last modified more than **30** days ago *(provisional)* (`metadata.modified`, else mtime). The board flags those, and `MEMORY.md` entries whose file is missing.
 - **Aged deferral:** a `check deferred to` line more than **30** days old *(provisional)*, its follow-up item still open.
 - **Inbox triage due:** the inbox holds at least **10** entries, or an entry has an `on:` date older than **14** days. Entries kept within the last **30** days (`kept:` date) count toward neither; undated ones count only toward the entry count *(provisional)*.
-- **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while [calibration](#calibration) is due.
-- **Sessions:** a session silent for **30** minutes is stale, with its claims (claim TTL); a tool call refreshes its beat at most every **60** seconds (beat interval); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock, then skips locked writes (hook lock wait); SessionEnd waits **0.25** seconds, then deletes unlocked (end lock wait); stale presence and taken handoffs are pruned after **1** day (pruning) *(provisional)*.
-- **Slots:** a launched slot must list within **30** seconds (launch wait), a renamed copy within **30** seconds (rename wait); a slot number gets **3** replacements (restart budget) per **60** minutes (restart window) *(provisional)*.
+- **Consolidation due:** a project's open top-level items (`status: proposed`, no `parent`) reach **10**, and the last tidy was at least **7** days ago; or the last tidy was at least **30** days ago and the project has one such item *(provisional)*. The last tidy is the newest item titled `Tidy <date>`, open or archived, in any project; with none, the 7-day floor counts as passed and the 30-day interval doesn't fire. The board flags it per project, not while calibration is due.
+- **Sessions:** a session silent for **30** minutes is stale, with its claims (claim TTL); a tool call refreshes its beat at most every **60** seconds (beat interval); views fit in **2,000** characters (view budget); a hook waits at most **1** second for the workspace lock (hook lock wait), SessionEnd **0.25** seconds (end lock wait); stale presence and taken handoffs are pruned after **1** day (pruning) *(provisional)*.
+- **Slots:** a launched slot must list within **30** seconds (launch wait), a renamed copy within **30** seconds (rename wait); a slot number gets **3** replacements (restart budget) per **60** minutes (restart window); a start the user didn't ask for needs fewer than **3** items taken by a slot or a reserved place, over all runs (slot total); a reserved place no slot takes is free again after **10** minutes (place limit) *(provisional)*.
 - **Stalled agent run:** no report **30** minutes after its brief *(provisional)*.
 - **Use an Explore subagent:** the survey needs over ~10 file reads *(provisional)*, or the code spans areas you can't locate up front.
 - **Size budgets** *(provisional)*: `CLAUDE.md` at most **200 lines**, each `SKILL.md` at most **500 lines**, each skill description at most **1,536 characters**, `docs/criteria.md` at most **30,000 characters**; lint warns at **90%**.
@@ -239,24 +221,19 @@ Also:
 
 ## Testing
 
-- **Scenario budget:** about **$1** for a smoke run (one scenario) and **$10** for a full run (every scenario) *(provisional)*.
+- **Scenario budget:** about **$1** for one scenario (a smoke run) and **$10** for all (a full run) *(provisional)*.
 - **Needs a test:** in a repo with a test command (project.md's *Commands*), each AC of a feature or task about code behaviour needs a test, unless define.md records another check (command or observation) and why. In skunkworks, a [skill scenario](testing.md#skill-scenarios) counts as a test for a skill's behaviour.
-- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour some assertions check, the edit only updates those on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only; class and reason come from deliver.md's *Progress*, else the diff and its description. Weakening or deleting an assertion otherwise is [Blocking](review-rubric.md#severity).
+- **Changing a test:** an existing test may change only when: its AC was [revised](#phase-state) first; an AC of the current item changes or removes behaviour, the edit only updates assertions on changed behaviour or deletes those on removed behaviour, and its recorded reason names the AC; the edit is a test-only refactor that keeps every assertion's meaning; or the test is wrong and its AC right, and the user picks whether the code, test or AC changes ([needs the user](#gate-policy)) and the choice is logged. Each test edit is classed as behaviour change, move or rename, deletion, or setup-only. Weakening or deleting an assertion otherwise is [Blocking](review-rubric.md#severity).
 
 ## Complete coverage
 
-Every review, audit, verification or research sweep:
-1. **Builds a scope manifest first:** every file, AC or item in scope.
-2. **Accounts for every entry** before reporting: covered, or excluded with a reason.
-3. **Reports coverage** as `<covered>/<total>`.
-
-Anything less is **incomplete**, never reported as done or passed. An empty scope is reported empty, never complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)*, run in waves, never sampled or cut. A missing entry gets at most **two re-runs**. `n/a` counts as covered only with a real reason (deleted, binary, generated, or the dimension doesn't apply, and why); "not reached" or "not read" doesn't.
+Every review, audit, verification or research sweep first builds a scope manifest (every file, AC or item in scope), accounts for every entry before reporting (covered, or excluded with a reason), and reports coverage as `<covered>/<total>`. Anything less is **incomplete**, never reported as done or passed. An empty scope is reported empty, never complete. Large scopes are split into chunks of about **40 files** per finder *(provisional)*, run in waves, never sampled or cut. A missing entry gets at most **two re-runs**. `n/a` counts as covered only with a real reason (deleted, binary, generated, or the dimension doesn't apply, and why); "not reached" or "not read" doesn't.
 
 ## Agents and parallelism
 
 Skills spawn only [roster](agents.md#roster) agents, passing a model only for the upgrade below.
 
-- **Model policy:** a skill spawning a custom agent for an **L item** or one touching a **[risk area](#building-blocks)** passes `model: opus` for that run.
+- **Model policy:** a skill spawning a custom agent for an L item or one touching a [risk area](#building-blocks) passes `model: opus` for that run.
 - **Parallel cap:** at most **4** agents at once per skill *(provisional)*.
 - **Fan out**, briefed and recorded per the [contract](agents.md#briefs-and-reports), only when all of these hold, else work in sequence.
   - the pieces are independent: no shared files to edit, ordering, build output, caches, ports or databases
@@ -278,7 +255,7 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 - **Re-review severity:** a re-review reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding; an earlier unaccepted Blocking finding still open stays Blocking.
 - **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user, not fixes.
 - **Always sequential:** deliver's tasks (in dependency order) and every gate.
-- **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools; [guard](agents.md#safety-subagents-cant-act-outward)); the main session commits.
+- **Outward actions:** subagents never act outward (push, merge, unlisted MCP tools); the main session commits.
 
 ## Calibration
 
@@ -291,17 +268,18 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 | Date | Change | Evidence |
 |---|---|---|
 | 2026-10-23 | Initial values set | Starting guesses |
-| 2026-10-24 | L condition narrowed: ≥2 modules need a shared contract between them; mechanical and docs-only edits don't count | a mechanical rename sized L, other multi-folder items M; "module" was undefined |
+| 2026-10-24 | L narrowed: ≥2 modules need a shared contract between them; mechanical and docs-only edits don't count | a mechanical rename sized L, other multi-folder items M; "module" was undefined |
 | 2026-10-24 | Every provisional number kept | 15 single-repo items in one day, none split or re-sized: too little spread |
 | 2026-10-24 | Deliver logs files and lines changed per task | Unrecorded, so S file cap and ~300-line task size unchecked |
 | 2026-10-24 | Nit cap (5) moved here from the review rubric | Calibration only sees this file's numbers |
-| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | from building the skill test harness |
-| 2026-12-11 | S file cap 3 → 6 files in one module; any number for a uniform mechanical edit | 4 of 10 S items had 4–9 files (mechanical, or code plus tests and docs); none needed re-sizing |
-| 2026-12-11 | The ~6 (L) and ~8 (split) task thresholds count planned tasks, not review-fix tasks | Review-fix tasks inflated totals; planned counts stayed in cap |
-| 2026-12-11 | Calibration trigger 10 → 20 items done, and at least 14 days since the last calibration | Calibrated at 15 and 28 items; 11 once closed in a day |
+| 2026-10-24 | L condition: skills and agents are code, not docs-only; scenario budget added | Building the skill test harness |
+| 2026-12-11 | S file cap 3 → 6 files in one module; any number for a uniform mechanical edit | 4 of 10 S items had 4–9 files (mechanical, or code plus tests and docs); none re-sized |
+| 2026-12-11 | ~6 (L) and ~8 (split) task thresholds count planned, not review-fix, tasks | Review-fix tasks inflated totals; planned counts stayed in cap |
+| 2026-12-11 | Calibration trigger 10 → 20 items done, and ≥14 days since the last | Calibrated at 15 and 28 items; 11 once closed in a day |
 | 2026-12-11 | Stale items include `active`, not only `proposed` | Two waiting on the user went 31 days unflagged |
-| 2026-12-11 | criteria.md size budget 20,000 → 24,000 characters | Trims to fit 20,000 dropped meaning, later restored |
+| 2026-12-11 | criteria.md size budget 20,000 → 24,000 | Trims to fit 20,000 dropped meaning, later restored |
 | 2026-12-11 | Other provisional numbers kept | No or thin data (none on tokens, CI overrides, repo counts, hand-offs, cost) |
-| 2026-12-15 | criteria.md size budget 24,000 → 28,000 characters | The operating-modes table doesn't fit 24,000; compacting had lost meaning |
-| 2026-12-17 | criteria.md size budget 28,000 → 30,000 characters | The merge rule's review status, hand-PR and every-PR rules don't fit 28,000 |
+| 2026-12-15 | criteria.md size budget 24,000 → 28,000 | The operating-modes table doesn't fit 24,000; compacting had lost meaning |
+| 2026-12-17 | criteria.md size budget 28,000 → 30,000 | The merge rule's review status, hand-PR and every-PR rules don't fit 28,000 |
 | 2026-12-20 | Grant run limits: N 5 → 15 items, T 4 → 12 hours; other provisional numbers kept | N ended 4 of 5 grants, mostly re-visiting items waiting on the user; T one, overnight; thin data on the rest |
+| 2026-12-31 | Slot total 3 and place limit 10 minutes added | Starting values, no data yet |

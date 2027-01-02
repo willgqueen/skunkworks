@@ -17,7 +17,7 @@
 {{waives}}
 
 ## Owner
-<!-- The owning session: <session id>, or <session id> (<name>); written by grant.py owner set. -->
+<!-- The session in charge: <session id>, or <session id> (<name>); written by grant.py owner set, also to take over. -->
 
 ## Run log
 <!-- - YYYY-MM-DD HH:MM: <project>/<id> <advanced|closed|parked|started|blocked|failed> -->

@@ -99,10 +99,10 @@ class Mode(unittest.TestCase):
         (self.ws / "projects/skunkworks").mkdir(parents=True)
         (self.ws / "projects/skunkworks/project.md").write_text(f"# skunkworks\n\n{body}\n")
 
-    def grant(self, projects, hours=1):
+    def grant(self, projects, hours=1, stem="2026-12-15-run"):
         (self.ws / "grants").mkdir(exist_ok=True)
         start = (board.datetime.datetime.now() - board.datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
-        (self.ws / "grants/2026-12-15-run.md").write_text(
+        (self.ws / f"grants/{stem}.md").write_text(
             f"# Grant\n\n## Start\n{start}\n\n## Projects\n" + "".join(f"- {p}\n" for p in projects))
 
     def test_supervised(self):
@@ -117,12 +117,26 @@ class Mode(unittest.TestCase):
         self.project("## Mode\nAutonomy allowed: yes\n\n## Gate policy\nauto\n\n## Merge policy\nmanual\n")
         self.assertEqual(statusline.mode(self.ws), " · custom")
 
-    def test_any_active_grant(self):
+    def test_grant_only_while_a_run_not_lapsed_holds_the_project(self):
         self.project("## Mode\nsupervised\nAutonomy allowed: no\n")
-        self.grant(["other"])
+        plain, grant = " · supervised", " · supervised · grant"
+        for own, other, expected in ((None, None, plain), (None, 1, plain), (None, 100, plain), (1, None, grant),
+                                     (100, None, plain), (2, 1, grant), (1, 2, grant), (100, 1, plain),
+                                     (1, 100, grant), (2, -1, grant)):
+            with self.subTest(own=own, other=other):
+                for path in (self.ws / "grants").glob("*.md"):
+                    path.unlink()
+                if own:
+                    self.grant(["skunkworks"], own, "own")
+                if other:
+                    self.grant(["other"], other, "other")
+                self.assertEqual(statusline.mode(self.ws), expected)
+
+    def test_grant_while_an_older_run_still_holds_the_project(self):
+        self.project("## Mode\nsupervised\nAutonomy allowed: no\n")
+        self.grant(["skunkworks"], 2, "old")
+        self.grant(["skunkworks"], -1, "new")
         self.assertEqual(statusline.mode(self.ws), " · supervised · grant")
-        self.grant(["other"], hours=100)
-        self.assertEqual(statusline.mode(self.ws), " · supervised")
 
     def test_missing_project(self):
         self.assertEqual(statusline.mode(self.ws), "")

@@ -16,8 +16,15 @@ Otherwise, using what the caller knows (a description, discover.md, the draft sp
 
 ## 2. Propose
 
-- Find the seams, in the criteria's order of preference. Never split by layer or activity.
-- List the candidate items: title, kind, size, the seam it follows, one line of scope, and `depends_on` only where a re-cut can't remove it. Order them per the criteria, and detail only as far as the work's specificity allows.
+- Find the seams, in order of preference; never split by layer or activity:
+  1. user-visible workflow paths
+  2. interfaces or platforms
+  3. data variations
+  4. rules that can be deferred
+  5. a skeleton, then flesh
+  6. unknowns, as an investigation first
+  7. replaceable pieces of an existing system
+- List the candidate items: title, kind, size, the seam it follows, one line of scope, and `depends_on` only where a re-cut can't remove it. Order them: a thin end-to-end skeleton first where needed, then the riskiest parts. Detail them only as far as the work's specificity allows; later slices can stay `proposed` with just an Intent.
 - Name the cap or signal that fired.
 
 Ask the user to choose:

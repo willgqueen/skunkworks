@@ -12,7 +12,7 @@ Claude Code always runs from the skunkworks root, so skills refer to the workspa
 
 ```
 workspace/
-  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py, scripts/sessions.py and scripts/slots.py
+  .lock                       # the workspace lock, held by scripts/reserve_id.py, scripts/records.py, scripts/sessions.py, scripts/slots.py and scripts/grant.py
   sessions/                   # the session board (process.md#parallel-sessions)
     <session id>.json         # one per open session: id, cwd, started, seen, name, claimed projects and items with phase; written by sessions.py under the lock, removed at session end or pruned
     <session id>.beat         # its heartbeat: seen and name, written lock-free by the status line and by sessions.py tool, which keeps the name
@@ -23,9 +23,9 @@ workspace/
   records.jsonl               # shared tracking records (see Records)
   records.at                  # the newest record time issued, kept through compaction
   inbox.md                    # raw ideas, not yet triaged
-  slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), relaunches per slot number and renames on or off, both for the run (grant stem) `run`; written by slots.py under the lock
+  slots.json                  # hq's slot record (process.md#parallel-sessions): rows by session id (project, number, name, item, owner, grant, listed, replaced, ending), `places` reserved for launches by item, and `runs` by grant stem (relaunches per slot number, renames on or off; an entry is dropped once its run is over: slots.py); written by slots.py and, on a take-over, `grant.py owner set`, under the lock
   grants/
-    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end; kept once ended (criteria.md#operating-modes)
+    <date>-<slug>.md          # one per grant: words, start, projects, waived gates, owner, run log; owner, run log and `ended:` written by grant.py owner set and clear, append and end (who may: process.md#parallel-sessions); kept once ended (criteria.md#operating-modes)
   projects/
     <project>/                # one per repo or idea; slug matches the repo folder name
       project.md              # what it is, repo path(s), stack, learned conventions
@@ -112,6 +112,8 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 
 `brief` and `report` are the agent log, written by `scripts/agent_log.py` (commands in its docstring), one record per state change, scoped `<project>/<id>`. Their attrs hold `run` (`<agent>-<n>` per item and phase), `agent`, `phase` and `round` (the review folder or `wave-<n>`); `text` is the brief's objective or the report's summary. A refute run's `brief` adds its `candidates` (`id` `C<n>`, numbered per round, `severity`, `location`, `issue`, `scenario`), which its re-briefs keep. A `report` adds the envelope's `status` (`completed`, `failed`, `input-required`), `artifacts`, `coverage` and `open`, a failed parse's `reason`, and the parsed body: the verifier's `results` (`ac`, `result`, `detail`), a finder's `findings` (`severity`, `location`, `issue`, `scenario`) or a refute run's `verdicts` (`id`, `verdict`, `why`).
 
+A `notice`'s attrs hold the posting `session`, its `name` and the `event`; when hq moves or releases a slot's claim, also `holder`, the id of the slot that got it or let it go.
+
 ## Log vocabulary
 
 `item.md`'s log is the item's state history. Skills write these lines (newest last) and read them to resume:
@@ -151,3 +153,7 @@ A record expires at its kind's retention after `at`, or at the end of its `until
 Free-form lines are fine for anything else worth recording.
 
 The board prints a `Log check:` line for an open item whose log breaks this vocabulary: a `revised` after an approval with no `reopened`, a malformed `task` line (`applied` outside a local-config item and `committed` in one included), fewer `review plan:` lines in deliver.md than `review:` verdicts (items with `risk:`), or a `check deferred to <id>` to a missing item, to its own item, or with no matching `(from <id>)` line in the follow-up.
+
+### Run log events
+
+A [grant](criteria.md#operating-modes)'s run log holds one line per item event: `advanced` (a gate passed), `closed` (item done), `parked` (question parked), `started` (backlog item started), `blocked` (item logged `blocked:`) or `failed` (a check still failing after its retry, a failed review, or challenge findings past the re-run limit).

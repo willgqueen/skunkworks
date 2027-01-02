@@ -30,7 +30,7 @@ Problem: projects/demo/items/004-themes/item.md: tickets 'ABC-3' isn't an inline
 Problem: projects/demo/items/010-broken/item.md: no frontmatter
 Problem: projects/bare/project.md: invalid mode 'turbo' (supervised or autonomous)
 Problem: run limit N not stated in docs/criteria.md#operating-modes; using 15
-Problem: grants: 2 active grants; the newest (second) applies
+Problem: grants: demo is held by 2 active runs (second, first); second applies there
 Problem: inbox.md: bad on: date '2026-13-01'
 Log check: demo/007: {{date-6d}}: deferred to 005, whose log has no "check deferred to 005 (from 007)" line
 Log check: demo/007: {{date-6d}}: deferred to 099, which doesn't exist
