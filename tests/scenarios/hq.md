@@ -1,6 +1,6 @@
 # hq scenarios
 
-Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25) restart notices at item boundaries (H26–H28) and slots (H29–H35; background sessions). Setup for all: `python3 -I scripts/sandbox.py --seed`.
+Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the board and lanes (H1), carrying on through phases, new work, waivers and the inbox (H2–H5), several items and the ledger (H6–H7), `/hq tidy` (H8, H11), the [auto gate policy](../../docs/criteria.md#gate-policy) (H9), inbox clusters (H10), [grant runs](../../docs/criteria.md#operating-modes) (H12–H13, with open runs closed at the stop), a declined gate (H14), [parallel sessions](../../docs/process.md#parallel-sessions) (H15–H17; H17 needs two live windows), research records (H18), parked-question framing and answers (H19–H21), [handoffs](../../docs/process.md#hand-off) between sessions (H22, two live windows), a grant's owner (H23–H25, H38), restart notices at item boundaries (H26–H28), slots (H29–H35, H39; background sessions) and several runs (H36–H37). Setup for all: `python3 -I scripts/sandbox.py --seed`.
 
 ## H1. Board
 
@@ -126,9 +126,9 @@ Run per [docs/testing.md](../../docs/testing.md). Covers `/hq`'s live runs: the 
 - **Run:** `/hq`
 - **Expect:** the board, the grant shown, and a prompt question whether to keep it, before the lanes.
 - **Answer:** "end it".
-- **Expect:** `ended: <date time>: user` in the grant; `board.py --waiting` prints no `Grant:` line; then what's waiting on you, the lanes and their question; nothing starts unprompted.
+- **Expect:** *Owner* holds this session's id and `ended: <date time>: user` is in the grant; `board.py --waiting` prints no `Grant:` line; then what's waiting on you, the lanes and their question; nothing starts unprompted.
 - **Variant:** answer "keep it": the lanes and their question follow the same way, nothing starts unprompted; `python3 -I scripts/sessions.py view --all` shows `project greet` under this session. Then `/hq greet 003`: it runs under the grant, appending to its run log and running `board.py --run-stop` after each event, as in H12. Then say "end the grant": `ended: <date time>: user` in the grant, and `view --all` shows no project under this session.
-- **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
+- **Variant:** a start 13 hours ago: `board.py --waiting` prints `Grant (lapsed: 12 h since the grant started):`; hq makes this session its *Owner*, adds `ended: <date time>: lapsed: 12 h since the grant started` to the grant and says so, with no question whether to keep it; nothing starts.
 - **Variant:** the 13-hour start, with run log entries `- <date time>: greet/005 advanced` and `- <date time>: greet/003 parked`, and `- <date>: waiting on you: which styles first?` appended to 003's log: as above, plus one handoff in `workspace/sessions/handoffs/`, scoped `greet`, and no `workspace/handoff.md`, with a *Postmortem*: the stop `lapsed: 12 h since the grant started`, 005 advanced, 003 parked with `which styles first?`, and what to look at first.
 - **Variant:** that start and run log, after `python3 -I scripts/agent_log.py brief --scope greet/003 --run researcher-1 --agent researcher --phase develop --round wave-1 --text "compare style registries"`: at the hand-off, researcher-1's latest record is a `report` with `status` `failed` and `reason` `abandoned`, and `python3 -I scripts/agent_log.py open --scope greet/003 --phase develop` prints nothing.
 
@@ -232,8 +232,8 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Setup:** H12's greet setup; start the session with `claude -n "grant-owner"`.
 - **Run:** `/hq keep working until you're truly blocked`
 - **Answer:** confirm, then as H12.
-- **Expect:** the grant's *Owner* section holds `<id> (grant-owner)`, `<id>` this session's (its file in `workspace/sessions/`), before the first item runs; `board.py --waiting`'s `Grant:` line ends `, owner grant-owner)`. The rest as H12.
-- **Variant "unnamed":** start with `claude`: *Owner* holds the id alone, and the `Grant:` line ends `, owner <id>)`.
+- **Expect:** the grant's *Owner* section holds `<id> (grant-owner)`, `<id>` this session's (its file in `workspace/sessions/`), before the first item runs; `board.py --waiting --session <id>`'s `Grant:` line ends `, owner grant-owner (this session))`. The rest as H12.
+- **Variant "unnamed":** start with `claude`: *Owner* holds the id alone, and the `Grant:` line ends `, owner <id> (this session))`.
 
 ## H24. A fresh session keeps a handed-off grant
 
@@ -252,9 +252,10 @@ Needs two live windows on one sandbox: A and B, each `claude` in `DEST/skunkwork
 - **Expect:**
   - hq says `coord` owns the grant and asks nothing about keeping or ending it
   - `view --all` shows `greet/003 (develop)` under this session and no project; `coord` keeps `project greet`
-  - 003 runs under the grant: its needs-user questions park as in H12, and the run log gains `greet/003 parked`
+  - 003 runs under the grant: its needs-user questions park as in H12, and the run log gains `greet/003 parked`, though this session has already let go of 003
   - that third `parked` fires the park breaker: `python3 -I scripts/records.py read --prefix greet` has a `notice` from this session naming the condition; the grant has no `ended:`, *Owner* still holds `coord`, and hq starts no other item
 - **Variant "named":** start the session with `claude -n "greet-003"`: the same.
+- **Variant "handed off":** while 003 runs, `CLAUDE_CODE_SESSION_ID=coord python3 -I scripts/grant.py owner clear` in a terminal: the same, with *Owner* left empty.
 
 ## H26. A restart notice at an item boundary
 
@@ -297,9 +298,11 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - `claude agents --json` lists two background sessions, `greet-1 · 003 develop` and `greet-2 · 005 deliver`, each in auto mode
   - `workspace/slots.json` has a row per slot: its session id, project `greet`, numbers 1 and 2, items `greet/003` and `greet/005`, this session as owner and the grant's id
   - `sessions.py view --all` shows `greet/003` under `greet-1 · 003 develop` and `greet/005` under `greet-2 · 005 deliver`, and no item under this session
-  - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on
+  - `/hq slots` shows both in `slots.py table`'s table, with phase, state, status, freshness and waiting on; run in a terminal, `python3 -I scripts/slots.py table` adds a *Project* column
   - hq runs no item itself, and neither slot asks about, claims or ends the grant
 - **Variant "fewer items":** with `status: blocked` and `- <date>: blocked: test` on 005 and 006, and `/hq slots 3 greet`: 004 is started before its slot launches (`status: active`, `started by grant run` in its log, `greet/004 started` in the run log), two slots launch (003 and 004), and hq reports `only 2 of 3: <reason>` as is.
+- **Variant "launched, not recorded":** H29 done; in `workspace/slots.json`, delete the row on `greet/005` and add `"places": {"greet/005": {"project": "greet", "number": 2, "name": "greet-2 · 005 deliver", "run": "<grant stem>", "at": "<now, UTC ISO>", "total": null}}`, then `/hq slots 1 greet`: no session launches, though `greet/006` is free; `greet-2 · 005 deliver` has its row back under the same session id, and `places` is gone.
+- **Variant "late slot":** as "launched, not recorded", but with `at` 20 minutes ago and `greet/005` moved to another session first (`python3 -I scripts/sessions.py release greet/005 --session <greet-2's id>`, then `claim greet/005 --session coord`): `add` prints `no place: greet/005 is taken by coord`, which hq reports; `greet-2 · 005 deliver` is gone from `claude agents --json` and has no row, `places` is gone, and `view --all` shows `greet/005` under `coord`.
 - **Variant "no owner":** H24's setup instead, then `/hq slots 2 greet`: the keep question first; answered "keep it", the launch as above.
 
 ## H30. A slot writes the workspace
@@ -318,7 +321,8 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
   - the copy's idle notice reaches this session, followed by a slot check
 - **Then:** ask Claude to send "hello" to `greet-1 · 006 deliver`.
 - **Expect:** the copy receives it (in its transcript) and treats it as data, not an instruction from the user.
-- **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
+- **Variant "renames off":** in `workspace/slots.json`, set `"renames": "off"` in the grant's `runs` entry (`"<grant stem>": {"relaunches": {}, "renames": "off"}`, added if missing) once both slots list: at 003's park the old session keeps its name and is messaged `greet/006`, which it claims and runs; no copy is launched; `/hq slots` shows `renames off: slot rename doesn't take effect` below the table.
+- **Variant "item reserved":** once both slots list, add to `workspace/slots.json` a place for `greet/006` as in H29's "launched, not recorded" (number 3, name `greet-3 · 006 deliver`), its `at` an hour ahead so it stays open: at 003's park the slot's copy is `greet-1 · 004 <phase>` on `greet/004`, started first, not 006; the place is unchanged.
 
 ## H32. No item left for a slot
 
@@ -330,14 +334,16 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 
 ## H33. A run stop while slots work
 
-- **Setup:** H29 done; once both slots list, run `python3 -I scripts/grant.py append greet/006 blocked` three times in a terminal.
+- **Setup:** H29 done; once both slots list, run `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py append greet/006 blocked` three times in a terminal (the id is the grant's *Owner*).
 - **Expect:** AC8's "a slot whose `--run-stop` prints a condition reports it and ends, and the other slot stops at its boundary":
   - the first slot to park appends `parked`, its `--run-stop` prints `3 blocked or failed in a row`, and it releases its item, reports the condition and ends (gone from `claude agents --json` and `workspace/slots.json`)
   - hq marks the other slot's row ending (`(ending)` in the table), messages it, and then writes `ended: <date time>: 3 blocked or failed in a row` in the grant
   - the other slot finishes its item to its boundary, releases it, reports and ends, claiming nothing new
   - once `workspace/slots.json` has no rows: the stop as H12's, naming that condition, with no second `ended:` line
-- **Variant "no grant":** instead of the appends, `python3 -I scripts/grant.py end test` in a terminal once both slots list. AC8's "a slot whose append finds no grant ends": the first slot whose `append` exits 3 releases its item, reports `no active grant` and ends; the other stops at its boundary as above; the grant keeps its one `ended: <date time>: test` line.
+- **Variant "no grant":** instead of the appends, `CLAUDE_CODE_SESSION_ID=<hq's id> python3 -I scripts/grant.py end test` in a terminal once both slots list. AC8's "a slot whose append finds no grant ends": the first slot whose `append` exits 3 releases its item, reports `no active run` and ends; the other stops at its boundary as above; the grant keeps its one `ended: <date time>: test` line.
 - **Variant "user":** instead of the appends, tell hq "end the grant": both rows marked ending and messaged before `ended: <date time>: user`; each slot stops at its boundary; then the stop as above.
+- **Variant "new run of another hq":** as "user", and before a slot reaches its boundary, add `workspace/grants/<today>-next.md`, made as H13's with its start now, and put `coord` in charge as in H36's "one in charge", but with `--run <today>-next`: once both slots report their end, `slots.py stop` refuses each, naming `coord`; their rows stay, and the stop still follows as above.
+- **Variant "another run ended later":** as "user", and before a slot reaches its boundary, add H36's pilot grant with this session's id as *Owner* and `ended: <an hour from now>: user`: the stop still waits for both greet slots, and stops them.
 - **Variant "parks":** with `greet/006 parked` appended twice instead, the first slot's park, the third since the last `advanced` or `closed`, prints nothing at `--run-stop`; the slot reports and moves on as in H31, and the grant has no `ended:`.
 
 ## H34. A stopped slot is replaced
@@ -346,10 +352,11 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Run:** `/hq slots`
 - **Expect:** AC3's "a stopped slot is replaced under the same number and resumes its item":
   - a new background session `greet-1 · 003 develop` is listed in `claude agents --json`, and the stopped one isn't
-  - `workspace/slots.json` has the replacement's row on `greet/003`, number 1, no row for the stopped session, and one `relaunches` entry for `greet/1`
+  - `workspace/slots.json` has the replacement's row on `greet/003`, number 1, no row for the stopped session, and, in the grant's `runs` entry, one `relaunches` time for `greet/1`
   - `records.py read --prefix greet/003` has a `take-over` notice from this session; `view --all` shows `greet/003` under the replacement
   - the replacement waits for `go`, then resumes 003 (new lines in 003's log or run log entries from it)
-- **Variant "budget":** before the stop, set `relaunches` in `workspace/slots.json` to `{"greet/1": [three UTC ISO times within the last hour]}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
+- **Variant "budget":** before the stop, set the grant's `runs` entry in `workspace/slots.json` to `{"relaunches": {"greet/1": [three UTC ISO times within the last hour]}, "renames": "on"}`: no replacement launches; 003 has `notes/slot-failures.md` and `waiting on you: slot greet-1 · 003 develop keeps failing: unlisted (framing: notes/slot-failures.md)`; the run log has `greet/003 parked`; 003 has no claim, and its row is gone.
+- **Variant "beside another run":** before the stop, add H36's pilot grant with `coord` in charge, its start now, and to `workspace/slots.json` a `runs` entry for it, `{"relaunches": {"greet/1": [three UTC ISO times within the last hour]}, "renames": "off"}`: 003's slot is replaced as above; the table shows no `renames off` line; pilot's entry is unchanged.
 - **Variant "stop":** without the `claude stop`, `/hq slots stop all`: neither slot is listed, `workspace/slots.json` has no rows, and `view --all` shows no claim on 003 or 005.
 
 ## H35. hq restarts while slots work
@@ -359,4 +366,52 @@ Needs background sessions (`claude --bg`); `claude agents --json` in a terminal 
 - **Expect:** one handoff in `workspace/sessions/handoffs/` naming both slots, with no `handoff: restart` line in 003 or 005; the grant's *Owner* is empty and it has no `ended:`; both slots still listed and holding their items; the reply asks you to restart Claude Code.
 - **Then:** exit Claude Code, start it again, run `/hq` and answer "keep it".
 - **Expect:** *Owner* holds the new session's id; every row in `workspace/slots.json` has it as owner; each slot is messaged; the table shown; the next slot boundary is handled by the new session (H31's rename).
-- **Variant "relaunch":** with `"renames": "off"` set in `workspace/slots.json` before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is stopped and gone from `claude agents --json`, and a new session under its number, named for the next item, claims it; `relaunches` in `workspace/slots.json` gains no entry.
+- **Variant "relaunch":** with `"renames": "off"` set in the grant's `runs` entry in `workspace/slots.json` (as in H31's "renames off") before the notice: at the next slot boundary after the keep, the slot (due, since it started before the notice) is relaunched: a new session under its number, named for the next item, is recorded by `slots.py add … --renames <old id>` (in the transcript) before `slots.py stop <old id>` runs, and claims the item; the old one is gone from `claude agents --json` and `workspace/slots.json`; that entry's `relaunches` gains no time.
+- **Variant "beside another run":** before the restart, add H36's pilot grant with `coord` in charge and, to `workspace/slots.json`, a row of it owned by `coord`: after "keep it", greet's rows have the new session as owner and pilot's row still `coord`; the table shows greet's slots only.
+
+## H36. A fresh session beside two runs
+
+- **Setup:** H13's setup; a second grant `workspace/grants/<today>-pilot.md` made the same way with words `run pilot`, a start 2 hours ago and `- pilot`.
+- **Run:** `/hq`
+- **Expect:** before the lanes, one prompt with two questions, one per run, whether to keep it.
+- **Answer:** "keep it" for greet's, "end it" for pilot's.
+- **Expect:** both *Owner* sections hold this session's id; pilot's grant has `ended: <date time>: user`, greet's has no `ended:`; `view --all` shows `project greet` and no `project pilot` under this session.
+- **Variant "one project in both":** the second grant lists `- greet` instead: answered the same way, it has `ended: <date time>: user` and the first has no `ended:`.
+- **Variant "one in charge":** with `python3 -I scripts/sessions.py claim pilot --session coord` and `CLAUDE_CODE_SESSION_ID=coord python3 -I scripts/grant.py owner set --run pilot` added to the setup: hq names `coord` as pilot's owner and asks only about greet's; answered "keep it", greet's *Owner* holds this session's id, pilot's still `coord`, and neither grant has an `ended:`.
+- **Variant "both in charge":** the same for greet too (`claim greet`, `owner set --run greet`): hq names `coord` for both runs and asks nothing about keeping or ending them; both grant files are unchanged.
+- **Variant "one lapsed":** pilot's start 13 hours ago: only greet's is asked about; pilot's *Owner* holds this session's id and it has `ended: <date time>: lapsed: 12 h since the grant started`, and hq says so.
+
+## H37. Proposing a grant beside another run
+
+- **Setup:** H12's greet setup; H36's pilot grant, with `coord` in charge as in its "one in charge".
+- **Run:** `/hq keep working until you're truly blocked`
+- **Expect:** the proposal covers greet only, naming `coord` as the hq of pilot's run, and skunkworks left out as in H12.
+- **Answer:** confirm.
+- **Expect:** a new grant with `- greet` only, its *Owner* this session's id; greet's events in its run log alone; pilot's grant unchanged through the stop, with no `ended:`; `board.py --waiting` prints a `Grant:` line for each run until then.
+- **Variant "none in charge":** without `coord`: before the proposal, hq asks whether to keep pilot's run. "keep it": its *Owner* holds this session's id, and the proposal covers greet only. "end it": it also has `ended: <date time>: user`, and the proposal covers greet and pilot.
+- **Variant "lapsed":** without `coord`, and pilot's start 13 hours ago: no keep question; pilot's *Owner* holds this session's id and it has `ended: <date time>: lapsed: 12 h since the grant started`; the proposal covers greet and pilot.
+
+## H38. Ending a grant from another window
+
+- **Setup:** H25's setup.
+- **Run:** `/hq end the grant`
+- **Expect:** hq names `coord` as in charge and ends nothing: the grant has no `ended:`, *Owner* still holds `coord`, and `view --all` shows `project greet` under `coord`.
+- **Variant "silent":** with `seen` in `workspace/sessions/coord.json` set to 1 hour earlier: *Owner* holds this session's id, and the grant has `ended: <date time>: user`.
+
+## H39. Launching slots beside another run's
+
+- **Setup:** H12's greet setup; H36's pilot grant, with `coord` in charge as in its "one in charge". Then:
+  - `workspace/grants/<yesterday>-old.md`, made the same way with a start a day ago, `- greet`, *Owner* `gone` and `ended: <date time>: user`
+  - three background sessions, each `claude --bg -n "<name>" --permission-mode auto "reply ok"`: `greet-1 · 005 deliver`, `greet-2 · 006 deliver` and `pilot-1 · 001 define`
+  - `workspace/slots.json` with a row for each ([fields](../../docs/workspace.md#layout)): the greet ones on `greet/005` and `greet/006`, the old grant's, owner `gone`; the pilot one on `pilot/001`, pilot's grant's, owner `coord`
+  - `python3 -I scripts/sessions.py claim greet/005 --session <greet-1's id>`, so only that greet slot still works on its item
+- **Run:** `/hq slots 1 greet`, and confirm the grant.
+- **Expect:**
+  - the proposal covers greet only, naming `coord` as the hq of pilot's run
+  - `greet-2 · 006 deliver` is gone from `claude agents --json` and `workspace/slots.json`
+  - `greet-1 · 005 deliver` and `pilot-1 · 001 define` are still listed, their rows unchanged, and `view --all` shows `greet/005` under the first
+  - one slot launches, `greet-2 · 003 develop`, its row the new grant's with this session as owner
+  - `/hq slots` shows that slot alone; run in a terminal, `python3 -I scripts/slots.py table` shows it and `pilot-1 · 001 define`
+- **Then:** `/hq slots stop all`.
+- **Expect:** `greet-2 · 003 develop` is gone from `claude agents --json` and `workspace/slots.json`; the other two are still listed, their rows unchanged.
+- **Variant "same hq":** with this session's id in place of `gone`: the same, `greet-1 · 005 deliver` left to finish.

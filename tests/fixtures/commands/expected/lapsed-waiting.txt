@@ -11,7 +11,7 @@
 | ID | Title | Kind | Size | Phase | Status | Next action | Waiting on |
 |---|---|---|---|---|---|---|---|
 | 002 | Colours | feature | M | define | active | red or blue? (framing: notes/colours.md) | you |
-Grant (lapsed: 6 h since the grant started): Keep going and skip approvals. (demo, since {{time-8h}}, owner builder)
+Grant (lapsed: 6 h since the grant started): Keep going and skip approvals. (run first: demo, since {{time-8h}}, owner builder)
 Problem: projects/demo/items/004-themes/item.md: tickets 'ABC-3' isn't an inline list like [ABC-1]
 Problem: projects/demo/items/010-broken/item.md: no frontmatter
 Problem: projects/bare/project.md: invalid mode 'turbo' (supervised or autonomous)

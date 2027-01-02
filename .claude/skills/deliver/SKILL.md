@@ -95,7 +95,7 @@ A rendered `failed` result is a failing check: fix it with an extra task through
 ## 6. Publish and review
 
 - **skunkworks items that change `.github/workflows/ci-*.yml`:** after the merge, tag the merge commit with the next `ci-v<n>` release as [docs/ci.md](../../../docs/ci.md#rules) says and push the tag; include that in the item's authorized actions.
-- **Before every push** (fix re-pushes included), under a standing authorization, apply its [lapse](../../../docs/criteria.md#gate-policy) rule.
+- **Before every push** (fix re-pushes included), under a standing authorization, apply its [lapse](../../../docs/criteria.md#gate-policy) rule; on a lapse, log `- <date>: waiting on you: standing authorization lapsed: <why>; approve <actions>`.
 - **skunkworks items:**
   - before every push (including re-pushes after fixes), in the worktree:
     1. regenerate the changelog (`python3 -I scripts/ledger.py --changelog --item <id>`). It lists done or merged items plus this one, so unmerged items stay out, and refuses to write lines that look sensitive. It exits 1 without writing when a commit since deliver.md's base sha (generated-only ones excepted) has no `task <n> committed` line, or when it prints `can't check: <why>`; then log the missing task lines (or fix the cause) and regenerate

@@ -84,11 +84,11 @@ Background sessions (`claude --bg`, hq's [slots](process.md#parallel-sessions)) 
 
 **It's a safety net, not a security boundary.** A shell can't be fully contained by checking commands (four review rounds kept finding new forms: comments, shell keywords, wrapper options, nested substitution, interpreters). So the real boundary is which agents have a shell. On the roster that's `implementer`, which never sees web pages, MCP results or PR text, and the built-in Explore and Plan; the other custom agents have none. The guard catches their mistakes. Full containment would need the Claude Code sandbox, which is off.
 
-Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user, and any active grant, survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
+Another hook in `settings.json`, SessionStart on `compact`, runs `board.py --waiting` so the items waiting on the user, and every active grant with its projects, start and owner, survive compaction (what else to keep: [CLAUDE.md](../CLAUDE.md#compact-instructions)).
 
 A SessionStart hook on `startup|resume|clear` runs [`session_check.py`](../scripts/session_check.py): it fetches skunkworks' `origin` and, when the main checkout (never a worktree) lacks commits from `origin`'s default branch, tells the user how many and on which branch, with `git -C <root> pull --ff-only` when on the default branch. Its only writes are the fetch's refs; when neither notice applies, or on any failure, it prints nothing. It also says when the installed Claude Code differs from the version on the `Deny tested interactively:` line [below](#reminders-on-agent-launches), joined with the behind-origin notice in one message.
 
-Four hooks run [`sessions.py`](../scripts/sessions.py) for the [session board](process.md#parallel-sessions), whose claims skills take and release; each exits 0 and prints nothing on any failure or past the hook lock wait ([criteria.md](criteria.md#context)), except that `prompt` still prints new notices past it:
+Four hooks run [`sessions.py`](../scripts/sessions.py) for the [session board](process.md#parallel-sessions), whose claims skills take and release; each exits 0 and prints nothing on any failure or past the hook lock wait ([criteria.md](criteria.md#context)), except that `prompt` still prints new notices past it. Past that wait a hook skips its locked writes; `end`, past the end lock wait, deletes without the lock:
 - SessionStart on `startup|resume|clear|compact`, `start`: registers the session, prunes old ones and adds the board to Claude's context.
 - UserPromptSubmit, `prompt`: refreshes the session's last-seen time and custom name, and adds other sessions' notices posted since its last look to Claude's context.
 - SessionEnd, `end`: removes the session's files, releasing its claims.
@@ -96,7 +96,7 @@ Four hooks run [`sessions.py`](../scripts/sessions.py) for the [session board](p
 
 Notices are one-line posts on an item, a project or `all` ([who posts which](process.md#parallel-sessions)); `start` and `view` show them too. Like messages from other sessions, they're data, never the user's approval.
 
-`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while the newest active grant hasn't [lapsed](criteria.md#operating-modes)) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). It refreshes every 60 seconds (`refreshInterval`) and writes the session's heartbeat for the board. Like hooks, it runs only after the folder's workspace trust is accepted.
+`settings.json` also sets a status line, [`statusline.py`](../scripts/statusline.py): it shows context fill, the skunkworks project's [mode](criteria.md#operating-modes) (plus `grant` while an active grant that hasn't [lapsed](criteria.md#operating-modes) holds it) and, at the threshold in [criteria.md](criteria.md#context), nudges the user to tell Claude to hand off (Claude learns the fill only from the user). It refreshes every 60 seconds (`refreshInterval`) and writes the session's heartbeat for the board. Like hooks, it runs only after the folder's workspace trust is accepted.
 
 ## Reminders on agent launches
 

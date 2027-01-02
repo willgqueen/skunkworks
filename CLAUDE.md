@@ -38,4 +38,4 @@ The control center for orchestrating software work (ideation → planning → ar
 
 ## Compact instructions
 
-When compacting, keep: the active item and its phase, unmerged PRs, decisions pending with the user, the active grant, and any outward action authorized but not yet taken. A SessionStart hook re-adds what is waiting on the user and the active grant (`board.py --waiting`).
+When compacting, keep: the active item and its phase, unmerged PRs, decisions pending with the user, the active grants, and any outward action authorized but not yet taken. A SessionStart hook re-adds what is waiting on the user and the active grants (`board.py --waiting`).
