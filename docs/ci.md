@@ -4,7 +4,7 @@ The standard CI for GitHub repos. Adopt it in a repo with `/ci <repo>`.
 
 ## The one required check
 
-Every repo's CI ends with a job named **`ci-ok`** that calls the shared gate ([`ci-gate.yml`](../.github/workflows/ci-gate.yml)). The gate fails if any other job failed or was cancelled, or if the run attempt took over 10 minutes from the first job it ran (queue time, skipped jobs and jobs carried over from earlier attempts don't count). It's the one required CI check, reported as **`ci-ok / ok`**, so deliver and the [merge rule](criteria.md#merge-rule) wait on one constant CI check name in every repo (skunkworks' `main` also requires the `skunkworks/review` status, which `/review` posts). (Requiring the aggregate avoids two traps: skipped or path-filtered jobs leaving a required check pending forever, and matrix job names changing.)
+Every repo's CI ends with a job named **`ci-ok`** that calls the shared gate ([`ci-gate.yml`](../.github/workflows/ci-gate.yml)). The gate fails if any other job failed or was cancelled, or if the run attempt took over 10 minutes from the first job it ran (queue time, skipped jobs and jobs carried over from earlier attempts don't count). It's the one required CI check, reported as **`ci-ok / ok`**, so deliver and the [merge rule](criteria.md#merge-rule) wait on one constant CI check name in every repo (`/review` also posts a `skunkworks/review` status, which the merge rule needs but no ruleset requires). (Requiring the aggregate avoids two traps: skipped or path-filtered jobs leaving a required check pending forever, and matrix job names changing.)
 
 ## Stages
 
