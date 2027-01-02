@@ -1,7 +1,8 @@
 """Check the repo's docs: every relative link and #anchor resolves, and every
 skill, agent and template has an entry in its reference doc, each custom agent's
-roster row matches its frontmatter, and each skill's Calls row in docs/skills.md lists
-exactly the skills its body calls.
+roster row matches its frontmatter, each skill's Calls row in docs/skills.md lists
+exactly the skills its body calls, and README.md's Where next lists every page under
+docs/ under one of docs/contributing.md's kinds (docs/architecture/'s other pages are listed in its README.md).
 
 Usage: python3 -I scripts/check_docs.py
 See docs/contributing.md#testing.
@@ -15,6 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import common  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+LISTING = r"- \[[^\]]*\]\(([^)\s#]+)"
 
 
 def slug(heading):
@@ -117,9 +119,46 @@ def check_calls(root=ROOT):
     return problems
 
 
+def check_index(root=ROOT):
+    readme, guide = root / "README.md", root / "docs/contributing.md"
+    index = common.section(readme.read_text(), "Where next") if readme.exists() else None
+    if index is None:
+        return ["no ## Where next section in README.md"]
+    standard = common.section(guide.read_text(), "Adding or changing a doc") if guide.exists() else None
+    kinds = re.findall(r"^\| ([^|]+?) \|", standard or "", re.M)[1:]
+    if not kinds:
+        return ["no table of kinds under ## Adding or changing a doc in docs/contributing.md"]
+    listed, kind = {}, ""
+    for line in index.splitlines():
+        if line.startswith("- "):
+            kind = re.sub(r"^- \*\*(.+?):?\*\*.*", r"\1", line)
+        elif entry := re.match(r"\s+" + LISTING, line):
+            page = (root / entry[1]).resolve()
+            listed.setdefault(page / "README.md" if page.is_dir() else page, []).append(kind)
+    arch = root / "docs/architecture"
+    text = (arch / "README.md").read_text() if (arch / "README.md").exists() else ""
+    in_arch = {(arch / t).resolve() for t in re.findall(r"^\s*" + LISTING, text, re.M)}
+    problems = []
+    for path in sorted((root / "docs").rglob("*.md")):
+        name = path.relative_to(root).as_posix()
+        under = direct = listed.get(path.resolve(), [])
+        if path.parent == arch and path.name != "README.md":
+            if path.resolve() not in in_arch:
+                problems.append(f"page not in docs/architecture/README.md: {name}")
+            if not direct:
+                continue
+            under = listed.get((arch / "README.md").resolve(), []) + direct
+        if not under:
+            problems.append(f"page not in README.md's Where next: {name}")
+        elif len(under) > 1:
+            problems.append(f"page listed more than once in README.md's Where next: {name} ({', '.join(under)})")
+        problems += [f"page under a kind docs/contributing.md doesn't define: {name} ({k})" for k in direct if k not in kinds]
+    return problems
+
+
 def main():
     files = tracked_markdown()
-    problems = check_links(files) + check_coverage() + check_roster() + check_calls()
+    problems = check_links(files) + check_coverage() + check_roster() + check_calls() + check_index()
     for p in problems:
         print(p)
     print(f"{len(files)} markdown files checked, {len(problems)} problems")

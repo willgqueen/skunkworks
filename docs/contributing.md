@@ -36,6 +36,36 @@ A client-specific agent is user-scope (`~/.claude/agents/`), not committed and n
 
 Edit or add the file in `templates/workspace/` or `templates/repo/`, keep its placeholders in the [style](templates.md) of its directory, update every skill that fills it, and update [templates.md](templates.md).
 
+## Adding or changing a doc
+
+A page under `docs/` has one kind, set by its reader and the question it answers.
+
+Pick the page's kind, and list a new page under it in README's [*Where next*](../README.md#where-next), the only list of which page is which kind; [`check_docs.py`](../scripts/check_docs.py) checks the list.
+
+Changing a [skill](#adding-or-changing-a-skill), [agent](#adding-or-changing-an-agent), [template](#adding-or-changing-a-template) (listed in [templates.md](templates.md)) or [script](#adding-or-changing-a-script) also follows its own section.
+
+| Kind | Reader and question | Holds | Leaves | Layout |
+|---|---|---|---|---|
+| Walkthrough | A newcomer: "What does one piece of work look like, start to finish?" | One example: its steps in order and what each shows | Options and variants to recipes; details to reference | Numbered steps, one example throughout |
+| Recipes | Someone with one task: "How do I …?" | The command or steps, what to expect, the choices the task needs | Every option and full behaviour to reference; conditions to rules; teaching to the walkthrough | One heading per task, worded as the task; command first |
+| Reference | Someone looking something up: "What is this, and what does it do?" | Facts: every entry, its arguments, fields and limits | Steps to recipes; conditions skills branch on to rules; how to change it to the contributor guide | Mirrors what it describes; same shape for every entry; tables for repeated fields |
+| Rules | Claude and skills, and a user checking them: "What must happen, and when?" | Conditions, thresholds, definitions, steps skills share | What a part is to reference; how a user does a task to recipes; history to a record | One rule per bullet or row, name or condition first, under a linkable heading |
+| Rubric | Whoever reviews or challenges: "Does this pass?" | Checks, grades, verdict | When it runs, and its limits, to rules | Check bullets grouped by what's checked, then any grading and verdict |
+| Architecture guide | `/architect` and `/develop`: "How do we weigh this choice?" | Shared methods, checklists and notation, with sources | When they apply and thresholds to rules; a project's own decisions to its workspace | One topic per page; a table, checklist or template to fill in; sources linked, unverified ones marked |
+| Contributor guide | Someone changing skunkworks, or writing the tests its work needs: "How do I change this, and to what standard?" | Steps, standards, checks | What a part does to reference; thresholds to rules | One section per thing changed; numbered steps where order matters |
+| Record | Someone asking "What changed, when and why?" | Dated entries, only added to | The rule in force to rules | One dated row or entry each, newest last |
+
+The first three follow [Diátaxis](https://www.diataxis.fr/start-here/)'s tutorial, how-to and reference. Its fourth, explanation, gets no page: a reason goes beside what it explains.
+
+Outside `docs/`, `README.md` holds what skunkworks is, setup, first steps and the index; `CLAUDE.md` holds what Claude needs in every session.
+
+On every page:
+- The first line says what the page is for.
+- A heading names everything under it.
+- A [paragraph](https://developers.google.com/style/paragraph-structure) or bullet holds one idea, its main point first.
+- A fact has one home: the kind whose question it answers. Other pages link to it, adding at most a line of their own.
+- A reason or background takes a sentence or two beside what it explains.
+
 ## Changing a rule or threshold
 
 Edit [criteria.md](criteria.md) only. Every skill that links to the rule follows automatically. Changes to *(provisional)* numbers go through [calibration](criteria.md#calibration): a proposal citing completed items, approved by you, and recorded in the calibration history. A change that would breach a size cap first condenses the file ([rule](criteria.md#context)), unless an [audit](#condensing-at-a-size-cap) finds it already as concise as possible and you approve raising the cap; `lint_skills.py` warns as a file nears its cap.
