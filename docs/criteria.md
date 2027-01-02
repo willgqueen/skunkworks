@@ -242,15 +242,15 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 - **Review scaling** (finders per review, *provisional*). Without an item (a PR, range or working tree), use M, or L if the diff touches a risk area. With one, the first that applies:
   0. **Unchanged head:** the item's last verdict is `passed` or `failed` and names the head's sha: no finders; it stands.
   1. **Generated-only:** every diff file is generated: S, even on a risk area.
-  2. **Risk area** (item risk): L.
-  3. **Re-review** (commits after an earlier `passed` or `failed` verdict), scaled by the fix diff: S if its non-generated files are within the [S file cap](#size) (code with its tests and docs is one module), else M.
+  2. **Re-review** (commits after an earlier `passed` or `failed` verdict), scaled by the fix diff: S if its non-generated files are within the [S file cap](#size) (code with its tests and docs is one module), else M; on a risk area (item risk), always M.
+  3. **Risk area** (item risk): L.
   4. The item's size.
 
   - S: one finder, every dimension
   - M: two finders: correctness + tests; security + performance and reliability
   - L: one finder per dimension, in waves up to the cap
 
-  **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 3.
+  **Fallback**, when `review_plan.py` can't plan: skip cases 0, 1 and 2.
 - **Nit cap:** at most **5** [nits](review-rubric.md#severity) per review *(provisional)*; drop the rest, not to the inbox.
 - **Re-review severity:** a re-review reports Blocking findings and Non-blocking defects (wrong behavior, crashes, error handling, concurrency, security), whatever dimension raised them; no other Non-blocking findings (design, abstraction, docs, test gaps) and no nits. It never repeats an earlier round's Non-blocking, nit, refuted or user-accepted finding; an earlier unaccepted Blocking finding still open stays Blocking.
 - **Review round cap:** **3** rounds per item *(provisional)*, counting its log's `review: passed` and `review: failed` verdicts (not `incomplete`); from the 3rd, a `failed` round goes to the user, not fixes.
@@ -283,3 +283,4 @@ Skills spawn only [roster](agents.md#roster) agents, passing a model only for th
 | 2026-12-17 | criteria.md size budget 28,000 → 30,000 | The merge rule's review status, hand-PR and every-PR rules don't fit 28,000 |
 | 2026-12-20 | Grant run limits: N 5 → 15 items, T 4 → 12 hours; other provisional numbers kept | N ended 4 of 5 grants, mostly re-visiting items waiting on the user; T one, overnight; thin data on the rest |
 | 2026-12-31 | Slot total 3 and place limit 10 minutes added | Starting values, no data yet |
+| 2026-12-31 | Re-reviews on a risk area: 4 finders → 2 | A replay of 45 past fix rounds: two finders on each halves the runs (180 → 90); a single finder would probably have missed one security hole |
