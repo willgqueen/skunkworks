@@ -88,11 +88,11 @@ class Plan(unittest.TestCase):
         self.commit(*[f"g{i}.py" for i in range(5)])
         self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · default")
 
-    def test_rereview_on_risk_area_stays_l(self):
+    def test_rereview_on_risk_area_takes_two_finders(self):
         reviewed = self.commit("a.py")
         self.item("L", "[public interfaces]", [f"review: passed @{reviewed} · coverage 1/1"])
         self.commit("a.py")
-        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · opus")
 
     def test_generated_only_on_risk_area(self):
         reviewed = self.commit("a.py")
@@ -251,14 +251,14 @@ class LocalConfigPlan(unittest.TestCase):
         self.create(1)
         self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · default")
 
-    def test_a_risk_area_takes_every_finder(self):
+    def test_a_risk_area_takes_every_finder_then_two_on_a_re_review(self):
         self.create(1)
         self.item(risk="[permissions]")
         self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
         self.verdict("passed")
         self.create(1)
         self.item(risk="[permissions]")
-        self.assertPlan(f"risk area · 4 finders ({L_GROUPS}) · opus")
+        self.assertPlan(f"re-review · 2 finders ({M_GROUPS}) · opus")
 
     def test_an_incomplete_verdict_leaves_the_size(self):
         self.create(1)

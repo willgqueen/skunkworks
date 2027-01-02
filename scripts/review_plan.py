@@ -114,10 +114,10 @@ def plan(docs, workspace=None, project=None, item_id=None, repo=".", rng=None, r
         own = [f for f in files if f not in generated]
         if files and not own:
             return "generated-only", groups["S"], model
+    if rereview:
+        return "re-review", groups["M" if risky or len(own) > cap else "S"], model
     if risky:
         return "risk area", groups["L"], model
-    if rereview:
-        return "re-review", groups["S" if len(own) <= cap else "M"], model
     return f"size {meta['size']}", groups[meta["size"]], model
 
 
